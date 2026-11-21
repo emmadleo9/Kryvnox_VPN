@@ -1,9 +1,6 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'native/vpn_daemon_bridge.dart';
-import 'models/vpn_config.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 
@@ -13,8 +10,7 @@ const kDark = Color(0xFF0A0E14);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Hive.initFlutter();
-  Hive.registerAdapter(VpnConfigAdapter());
+  await SharedPreferences.getInstance();
   await StorageService.instance.init();
   runApp(const KryvnoxApp());
 }
@@ -157,7 +153,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 hintText: '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
                 hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
                 filled: true,
-                fillColor: Colors.white.withOpacity(0.04),
+                fillColor: Colors.white.withValues(alpha: 0.04),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
@@ -192,7 +188,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(color: kBrandCyan, width: 2),
-                  boxShadow: [BoxShadow(color: kBrandCyan.withOpacity(0.4), blurRadius: 30)],
+                  boxShadow: [BoxShadow(color: kBrandCyan.withValues(alpha: 0.4), blurRadius: 30)],
                 ),
                 alignment: Alignment.center,
                 child: const Text('K',
@@ -213,9 +209,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.04),
+                  color: Colors.white.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withOpacity(0.1)),
+                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
                 ),
                 child: Column(
                   children: [
@@ -254,7 +250,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         : const LinearGradient(colors: [Color(0xFF16202B), Color(0xFF16202B)]),
                     border: Border.all(color: _connected ? Colors.transparent : kBrandCyan, width: 3),
                     boxShadow: [BoxShadow(
-                        color: (_connected ? kBrandPink : kBrandCyan).withOpacity(0.35), blurRadius: 40)],
+                        color: (_connected ? kBrandPink : kBrandCyan).withValues(alpha: 0.35), blurRadius: 40)],
                   ),
                   alignment: Alignment.center,
                   child: _busy

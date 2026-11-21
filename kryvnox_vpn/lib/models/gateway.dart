@@ -1,22 +1,10 @@
-import 'package:hive/hive.dart';
+import 'hop_config.dart';
 
-part 'gateway.g.dart';
-
-@HiveType(typeId: 2)
-class Gateway extends HiveObject {
-  @HiveField(0)
+class Gateway {
   String id;
-
-  @HiveField(1)
   List<HopConfig> hops;
-
-  @HiveField(2)
   DateTime createdAt;
-
-  @HiveField(3)
   DateTime expiresAt;
-
-  @HiveField(4)
   bool isActive;
 
   Gateway({
@@ -26,4 +14,20 @@ class Gateway extends HiveObject {
     required this.expiresAt,
     this.isActive = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'hops': hops.map((h) => h.toJson()).toList(),
+        'createdAt': createdAt.toIso8601String(),
+        'expiresAt': expiresAt.toIso8601String(),
+        'isActive': isActive,
+      };
+
+  factory Gateway.fromJson(Map<String, dynamic> json) => Gateway(
+        id: json['id'],
+        hops: (json['hops'] as List).map((h) => HopConfig.fromJson(h)).toList(),
+        createdAt: DateTime.parse(json['createdAt']),
+        expiresAt: DateTime.parse(json['expiresAt']),
+        isActive: json['isActive'],
+      );
 }
