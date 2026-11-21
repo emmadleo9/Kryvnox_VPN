@@ -31,7 +31,7 @@ android {
 
     defaultConfig {
         applicationId "dev.kryvnox.vpn"
-        minSdk 23
+        minSdkVersion flutter.minSdkVersion
         targetSdk 35
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
