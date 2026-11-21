@@ -41,11 +41,11 @@
                 <action android:name="android.net.VpnService"/>
             </intent-filter>
         </service>
-
-        <queries>
-            <intent>
-                <action android:name="android.intent.action.PROVIDER_INFO"/>
-            </intent>
-        </queries>
     </application>
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROVIDER_INFO"/>
+        </intent>
+    </queries>
 </manifest>
