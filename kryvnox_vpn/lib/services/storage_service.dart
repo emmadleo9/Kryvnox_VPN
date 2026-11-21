@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:io';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
 import '../models/gateway.dart';
@@ -8,37 +8,45 @@ class StorageService {
   static StorageService? _instance;
   static StorageService get instance => _instance ??= StorageService._();
 
-  SharedPreferences? _prefs;
+  Directory? _dir;
   StorageService._();
 
   Future<void> init() async {
-    _prefs = await SharedPreferences.getInstance();
+    _dir = Directory.current;
+    final data = Directory('${_dir!.path}/kryvnox_data');
+    if (!data.existsSync()) await data.create(recursive: true);
+    _dir = data;
   }
+
+  File _file(String key) => File('${_dir!.path}/$key.json');
 
   // ---- VpnConfig ----
   Future<void> saveConfig(VpnConfig config) async {
-    final key = 'vpn_config_${config.id}';
-    await _prefs?.setString(key, jsonEncode(config.toJson()));
+    await _file('vpn_config_${config.id}').writeAsString(jsonEncode(config.toJson()));
   }
 
   VpnConfig? getConfig(String id) {
-    final key = 'vpn_config_$id';
-    final json = _prefs?.getString(key);
-    if (json == null) return null;
-    return VpnConfig.fromJson(jsonDecode(json));
+    final f = _file('vpn_config_$id');
+    if (!f.existsSync()) return null;
+    return VpnConfig.fromJson(jsonDecode(f.readAsStringSync()));
   }
 
   List<VpnConfig> getAllConfigs() {
-    final keys = _prefs?.getKeys().where((k) => k.startsWith('vpn_config_')).toList() ?? [];
-    return keys.map((k) => VpnConfig.fromJson(jsonDecode(_prefs!.getString(k)!))).toList();
+    final dir = _dir!;
+    if (!dir.existsSync()) return [];
+    return dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.startsWith('${dir.path}/vpn_config_'))
+        .map((f) => VpnConfig.fromJson(jsonDecode(f.readAsStringSync())))
+        .toList();
   }
 
   Future<void> deleteConfig(String id) async {
-    final key = 'vpn_config_$id';
-    await _prefs?.remove(key);
+    final f = _file('vpn_config_$id');
+    if (f.existsSync()) await f.delete();
   }
 
-  // ---- Reputation / scoring ----
   Future<void> updateReputation(String id, int score, int failCount) async {
     final config = getConfig(id);
     if (config != null) {
@@ -57,22 +65,22 @@ class StorageService {
 
   // ---- Gateway ----
   Future<void> saveGateway(Gateway gateway) async {
-    await _prefs?.setString('active_gateway', jsonEncode(gateway.toJson()));
+    await _file('active_gateway').writeAsString(jsonEncode(gateway.toJson()));
   }
 
   Gateway? getActiveGateway() {
-    final json = _prefs?.getString('active_gateway');
-    if (json == null) return null;
-    return Gateway.fromJson(jsonDecode(json));
+    final f = _file('active_gateway');
+    if (!f.existsSync()) return null;
+    return Gateway.fromJson(jsonDecode(f.readAsStringSync()));
   }
 
   Future<void> rotateGateway() async {
-    await _prefs?.remove('active_gateway');
+    final f = _file('active_gateway');
+    if (f.existsSync()) await f.delete();
   }
 
   // ---- HopConfig ----
   Future<void> saveHop(HopConfig hop) async {
-    final key = 'hop_config_${hop.id}';
-    await _prefs?.setString(key, jsonEncode(hop.toJson()));
+    await _file('hop_config_${hop.id}').writeAsString(jsonEncode(hop.toJson()));
   }
 }

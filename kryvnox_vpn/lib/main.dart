@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
@@ -10,7 +9,6 @@ const kDark = Color(0xFF0A0E14);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SharedPreferences.getInstance();
   await StorageService.instance.init();
   runApp(const KryvnoxApp());
 }
