@@ -13,11 +13,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 
-/**
- * KryvnoxVpnService - Android VpnService implementation.
- * Provides TUN interface for kill switch and traffic routing.
- * Kill switch: all traffic must go through TUN; non-TUN traffic is dropped.
- */
 public class KryvnoxVpnService extends VpnService {
     private static final String TAG = "KryvnoxVpnService";
     private static final int MTU = 1420;
@@ -48,8 +43,8 @@ public class KryvnoxVpnService extends VpnService {
         Builder builder = new Builder();
         builder.setMtu(MTU);
         builder.addAddress("172.19.0.1", 30);
-        builder.addRoute("0.0.0.0", 0); // Route all traffic through TUN (kill switch)
-        builder.addDnsServer("1.1.1.1"); // DoH upstream
+        builder.addRoute("0.0.0.0", 0);
+        builder.addDnsServer("1.1.1.1");
 
         vpnInterface = builder.establish();
         if (vpnInterface == null) {
@@ -81,9 +76,6 @@ public class KryvnoxVpnService extends VpnService {
             try {
                 int len = vpnInput.read(buffer.array());
                 if (len > 0) {
-                    // In Day 1, packets are forwarded to the local Go daemon via FFI/socket.
-                    // The daemon handles encryption and sends back encrypted packets.
-                    // Here we simply acknowledge receipt (placeholder for sing-box integration).
                     buffer.clear();
                 }
             } catch (Exception e) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,10 +26,9 @@ class VpnDaemonBridge {
   /// Start the Go daemon process.
   Future<bool> startDaemon() async {
     try {
-      // Path to compiled Go daemon binary
       String daemonPath;
       if (Platform.isAndroid) {
-        daemonPath = 'assets/daemon/kryvnox_daemon'; // bundled in APK
+        daemonPath = 'assets/daemon/kryvnox_daemon';
       } else {
         daemonPath = './kryvnox_daemon';
       }
@@ -37,26 +37,24 @@ class VpnDaemonBridge {
           workingDirectory: Directory.current.path,
           mode: ProcessStartMode.normal);
 
-      // Read stdout line by line
-      _process.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _process!.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         if (line.isEmpty) return;
         try {
           final msg = jsonDecode(line) as Map<String, dynamic>;
           _stdout.add(msg);
           _handleDaemonMessage(msg);
         } catch (e) {
-          // Ignore non-JSON lines (logs go to stderr)
+          // Ignore non-JSON lines
         }
       });
 
-      // Read stderr for logging
-      _process.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _process!.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         if (line.isNotEmpty) {
           print('Daemon: $line');
         }
       });
 
-      _process.exitCode.then((code) {
+      _process!.exitCode.then((code) {
         print('Daemon exited with code: $code');
         _isConnected = false;
         _currentProtocol = '';
@@ -107,20 +105,17 @@ class VpnDaemonBridge {
         break;
 
       case 'rotate_response':
-        // Rotation complete
         break;
     }
   }
 
-  /// Send a message to the daemon.
   Future<void> _send(Map<String, dynamic> message) async {
-    if (_process == null || !_process.stdout.hasListener) {
+    if (_process == null) {
       throw StateError('Daemon not running');
     }
     _stdin.sink.add(jsonEncode(message));
   }
 
-  /// Connect with a WireGuard config (Day 1).
   Future<bool> connect(String protocol, String configText) async {
     try {
       await _send({
@@ -130,7 +125,6 @@ class VpnDaemonBridge {
           'config': configText,
         },
       });
-      // Wait briefly for response
       await Future.delayed(const Duration(seconds: 3));
       return _isConnected;
     } catch (e) {
@@ -140,7 +134,6 @@ class VpnDaemonBridge {
     }
   }
 
-  /// Disconnect the VPN.
   Future<void> disconnect() async {
     try {
       await _send({'type': 'disconnect', 'payload': {}});
@@ -152,7 +145,6 @@ class VpnDaemonBridge {
     onConnectionChanged?.call(false);
   }
 
-  /// Get current status from daemon.
   Future<void> pollStatus() async {
     try {
       await _send({'type': 'status', 'payload': {}});
@@ -161,7 +153,6 @@ class VpnDaemonBridge {
     }
   }
 
-  /// Rotate to a new gateway (7-min rotation).
   Future<void> rotate() async {
     try {
       await _send({'type': 'rotate', 'payload': {}});
@@ -173,7 +164,6 @@ class VpnDaemonBridge {
     }
   }
 
-  /// Stop the daemon process.
   Future<void> stop() async {
     await disconnect();
     _process?.kill(ProcessSignal.sigterm);

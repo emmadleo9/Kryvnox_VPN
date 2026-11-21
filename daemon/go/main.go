@@ -10,13 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
-	"golang.org/x/net/proxy"
 )
-
-// Kryvnox VPN Local Daemon (Go)
-// Communicates with Flutter UI via stdin/stdout JSON messages
-// Runs sing-box engine for protocol chaining
 
 type DaemonMessage struct {
 	Type    string          `json:"type"`
@@ -25,13 +19,13 @@ type DaemonMessage struct {
 
 type ConnectRequest struct {
 	Protocol string `json:"protocol"`
-	Config   string `json:"config"` // full config text
+	Config   string `json:"config"`
 }
 
 type ConnectResponse struct {
-	Success  bool   `json:"success"`
-	Error    string `json:"error"`
-	GatewayIP string `json:"gateway_ip,omitempty"`
+	Success    bool   `json:"success"`
+	Error      string `json:"error,omitempty"`
+	GatewayIP  string `json:"gateway_ip,omitempty"`
 }
 
 type StatusResponse struct {
@@ -52,7 +46,6 @@ func main() {
 	log.SetFlags(0)
 	log.SetOutput(os.Stderr)
 
-	// Handle graceful shutdown
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -121,7 +114,6 @@ func handleConnect(encoder *json.Encoder, req ConnectRequest) {
 	cancelConn = cancel
 
 	go func() {
-		// Attempt connection based on protocol
 		success := attemptConnection(ctx, req.Protocol, req.Config)
 		connected = success
 		if success {
@@ -132,9 +124,7 @@ func handleConnect(encoder *json.Encoder, req ConnectRequest) {
 			startTime = time.Time{}
 		}
 
-		resp := ConnectResponse{
-			Success: success,
-		}
+		resp := ConnectResponse{Success: success}
 		if !success {
 			resp.Error = "connection failed"
 		}
@@ -143,32 +133,27 @@ func handleConnect(encoder *json.Encoder, req ConnectRequest) {
 }
 
 func attemptConnection(ctx context.Context, protocol, config string) bool {
-	// Validate config is not empty
 	if config == "" {
 		return false
 	}
 
-	// For Day 1: WireGuard only. Validate basic structure.
 	if protocol == "wireguard" {
 		return validateWireGuard(config)
 	}
 
-	// Placeholder for other protocols - return false until implemented
 	log.Printf("protocol %s not yet implemented in daemon", protocol)
 	return false
 }
 
 func validateWireGuard(config string) bool {
-	// Basic validation: must contain [Interface] and [Peer] sections
 	hasInterface := containsSection(config, "Interface")
-	hasPeer := containsSection(config, "Endpoint")
+	hasPeer := containsSection(config, "Peer")
 
 	if !hasInterface || !hasPeer {
 		log.Printf("WireGuard config missing [Interface] or [Peer] section")
 		return false
 	}
 
-	// Parse endpoint to validate it's reachable format
 	endpoint := extractValue(config, "Endpoint")
 	if endpoint == "" {
 		log.Printf("WireGuard config missing Endpoint")
@@ -181,7 +166,6 @@ func validateWireGuard(config string) bool {
 		return false
 	}
 
-	// Basic port validation
 	port := 0
 	fmt.Sscanf(portStr, "%d", &port)
 	if port <= 0 || port > 65535 {
@@ -265,13 +249,4 @@ func sendResponse(encoder *json.Encoder, msgType string, payload interface{}) {
 		Payload: payloadBytes,
 	}
 	_ = encoder.Encode(resp)
-	_ = flushStdout()
 }
-
-func flushStdout() error {
-	// Go's json.Encoder writes to os.Stdout which is buffered
-	// We can't easily flush, but Encoder writes line by line
-	return nil
-}
-
-var _ = proxy.Direct // placeholder to ensure import is used

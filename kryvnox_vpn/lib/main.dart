@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
-import '../native/vpn_daemon_bridge.dart';
-import '../models/vpn_config.dart';
-import '../services/storage_service.dart';
-import '../services/ip_service.dart';
+import 'native/vpn_daemon_bridge.dart';
+import 'models/vpn_config.dart';
+import 'services/storage_service.dart';
+import 'services/ip_service.dart';
 
 const kBrandCyan = Color(0xFF00E5FF);
 const kBrandPink = Color(0xFFFF2D95);
@@ -187,7 +187,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
           child: Column(
             children: [
               const Spacer(),
-              // Neon K logo mark
               Container(
                 width: 110, height: 110,
                 decoration: BoxDecoration(
