@@ -34,6 +34,7 @@ android {
         targetSdk 35
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
+        ndkVersion = ""
     }
 
     buildTypes {
