@@ -49,10 +49,6 @@ android {
     }
 }
 
-afterEvaluate {
-    tasks.named('stripDebugDebugSymbols') { enabled = false }
-}
-
 flutter {
     source '../..'
 }
