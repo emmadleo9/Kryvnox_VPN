@@ -17,7 +17,8 @@ def flutterVersionName = localProperties.getProperty('flutter.versionName') ?: '
 
 android {
     namespace "dev.kryvnox.vpn"
-    compileSdk 35
+    compileSdk 36
+    ndkVersion "28.2.13676358"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -31,10 +32,9 @@ android {
     defaultConfig {
         applicationId "dev.kryvnox.vpn"
         minSdkVersion flutter.minSdkVersion
-        targetSdk 35
+        targetSdk 36
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
-        ndkVersion = ""
     }
 
     buildTypes {
