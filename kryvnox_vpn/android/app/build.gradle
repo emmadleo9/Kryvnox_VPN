@@ -49,6 +49,10 @@ android {
     }
 }
 
+afterEvaluate {
+    tasks.matching { it.name == 'stripDebugDebugSymbols' }.each { it.enabled = false }
+}
+
 flutter {
     source '../..'
 }
