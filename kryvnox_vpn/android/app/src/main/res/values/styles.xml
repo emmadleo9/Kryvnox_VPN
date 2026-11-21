@@ -1,0 +1,12 @@
+resources {
+    resValue "string", "app_name", "KRYVNOX VPN"
+}
+
+<resources>
+    <style name="LaunchTheme" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+    <style name="NormalTheme" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+</resources>
