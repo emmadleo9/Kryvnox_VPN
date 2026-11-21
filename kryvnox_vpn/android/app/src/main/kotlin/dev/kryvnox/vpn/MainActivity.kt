@@ -1,4 +1,4 @@
-package com.example.kryvnox_vpn
+package dev.kryvnox.vpn
 
 import io.flutter.embedding.android.FlutterActivity
 
