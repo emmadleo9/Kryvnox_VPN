@@ -2,13 +2,13 @@
 
 ## *Prerequisites*
 
-| Tool | Version | Purpose |
-|------|---------|---------|
-| Flutter SDK | 3.50.1 | Dart UI framework |
-| Android SDK | 36.0.0 | Android build tools |
-| Go | 1.21+ | sing-box daemon compilation |
-| Git | 2.x | Version control |
-| Real Android phone | USB debugging | Day 1 testing |
+| Tool               | Version | Purpose                     |
+| ------------------ | ------- | --------------------------- |
+| Flutter SDK        | 3.50.1  | Dart UI framework           |
+| Android SDK        | 36.0.0  | Android build tools         |
+| Go                 | 1.21+   | sing-box daemon compilation |
+| Git                | 2.x     | Version control             |
+| Real Android phone | USB debugging | Day 1 testing         |
 
 Flutter is confirmed installed: `Flutter 3.50.1, Dart 3.14.0`.
 
@@ -116,13 +116,13 @@ APK at: `build/app/outputs/flutter-apk/app-release.apk`
 
 ## *Troubleshooting*
 
-| Problem | Fix |
-|---------|-----|
-| `flutter` not found | Add Flutter bin to PATH |
-| `No pubspec.yaml` | Run from `D:\Kryvnox VPN\kryvnox_vpn\` |
-| Go daemon not found | Compile with `go build`, place binary in assets |
-| VPN permission not granted | User taps "Allow" on Android dialog |
-| IP doesn't change | Verify WireGuard config, check daemon stderr |
+| Problem                    | Fix                                             |
+| -------------------------- | ----------------------------------------------- |
+| `flutter` not found        | Add Flutter bin to PATH                         |
+| `No pubspec.yaml`          | Run from `D:\Kryvnox VPN\kryvnox_vpn\`          |
+| Go daemon not found        | Compile with `go build`, place binary in assets |
+| VPN permission not granted | User taps "Allow" on Android dialog             |
+| IP doesn't change          | Verify WireGuard config, check daemon stderr    |
 
 ---
 

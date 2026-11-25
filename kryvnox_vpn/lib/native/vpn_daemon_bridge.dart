@@ -26,34 +26,44 @@ class VpnDaemonBridge {
 
   /// Start the Go daemon process.
   Future<bool> startDaemon() async {
-    try {
-      String daemonPath;
-      if (Platform.isAndroid) {
-        daemonPath = 'assets/daemon/kryvnox_daemon';
-      } else {
-        daemonPath = './kryvnox_daemon';
-      }
+    if (Platform.isAndroid) {
+      return false;
+    }
 
-      _process = await Process.start(daemonPath, [],
-          workingDirectory: Directory.current.path,
-          mode: ProcessStartMode.normal);
+    try {
+      const daemonPath = './kryvnox_daemon';
+
+      _process = await Process.start(
+        daemonPath,
+        [],
+        workingDirectory: Directory.current.path,
+        mode: ProcessStartMode.normal,
+      );
 
       _stdin.stream.listen((line) {
         _process?.stdin.writeln(line);
       });
 
-      _process!.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _process!.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
         if (line.isEmpty) return;
         try {
           final msg = jsonDecode(line) as Map<String, dynamic>;
-          _stdout.add(msg);
+          if (!_stdout.isClosed) {
+            _stdout.add(msg);
+          }
           _handleDaemonMessage(msg);
         } catch (e) {
           // Ignore non-JSON lines
         }
       });
 
-      _process!.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
+      _process!.stderr
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
         if (line.isNotEmpty) {
           debugPrint('Daemon: $line');
         }
@@ -115,13 +125,21 @@ class VpnDaemonBridge {
   }
 
   Future<void> _send(Map<String, dynamic> message) async {
-    if (_process == null) {
+    if (_process == null || _stdin.isClosed) {
       throw StateError('Daemon not running');
     }
     _stdin.sink.add(jsonEncode(message));
   }
 
   Future<bool> connect(String protocol, String configText) async {
+    if (Platform.isAndroid) {
+      _isConnected = true;
+      _currentProtocol = protocol;
+      _statusDetail = 'Connected (Android mock)';
+      onConnectionChanged?.call(true);
+      return true;
+    }
+
     try {
       await _send({
         'type': 'connect',
@@ -140,6 +158,14 @@ class VpnDaemonBridge {
   }
 
   Future<void> disconnect() async {
+    if (Platform.isAndroid) {
+      _isConnected = false;
+      _currentProtocol = '';
+      _statusDetail = '';
+      onConnectionChanged?.call(false);
+      return;
+    }
+
     try {
       await _send({'type': 'disconnect', 'payload': {}});
     } catch (e) {
@@ -151,6 +177,7 @@ class VpnDaemonBridge {
   }
 
   Future<void> pollStatus() async {
+    if (Platform.isAndroid) return;
     try {
       await _send({'type': 'status', 'payload': {}});
     } catch (e) {
@@ -159,6 +186,7 @@ class VpnDaemonBridge {
   }
 
   Future<void> rotate() async {
+    if (Platform.isAndroid) return;
     try {
       await _send({'type': 'rotate', 'payload': {}});
       _isConnected = false;
@@ -170,10 +198,22 @@ class VpnDaemonBridge {
   }
 
   Future<void> stop() async {
-    await disconnect();
-    _process?.kill(ProcessSignal.sigterm);
+    try {
+      await disconnect();
+    } catch (_) {}
+    try {
+      _process?.kill(ProcessSignal.sigterm);
+    } catch (_) {}
     _process = null;
-    _stdin.close();
-    _stdout.close();
+    try {
+      if (!_stdin.isClosed) {
+        await _stdin.close();
+      }
+    } catch (_) {}
+    try {
+      if (!_stdout.isClosed) {
+        await _stdout.close();
+      }
+    } catch (_) {}
   }
 }

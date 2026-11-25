@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
 import '../models/gateway.dart';
@@ -12,39 +13,79 @@ class StorageService {
   StorageService._();
 
   Future<void> init() async {
-    _dir = Directory.current;
-    final data = Directory('${_dir!.path}/kryvnox_data');
-    if (!data.existsSync()) await data.create(recursive: true);
-    _dir = data;
+    try {
+      final baseDir = await getApplicationDocumentsDirectory();
+      final data = Directory('${baseDir.path}/kryvnox_data');
+      if (!data.existsSync()) {
+        await data.create(recursive: true);
+      }
+      _dir = data;
+    } catch (_) {
+      _dir = null;
+    }
   }
 
-  File _file(String key) => File('${_dir!.path}/$key.json');
+  File? _file(String key) {
+    final dir = _dir;
+    if (dir == null) return null;
+    return File('${dir.path}/$key.json');
+  }
 
   // ---- VpnConfig ----
   Future<void> saveConfig(VpnConfig config) async {
-    await _file('vpn_config_${config.id}').writeAsString(jsonEncode(config.toJson()));
+    final f = _file('vpn_config_${config.id}');
+    if (f == null) return;
+    try {
+      await f.writeAsString(jsonEncode(config.toJson()));
+    } catch (_) {}
   }
 
   VpnConfig? getConfig(String id) {
     final f = _file('vpn_config_$id');
-    if (!f.existsSync()) return null;
-    return VpnConfig.fromJson(jsonDecode(f.readAsStringSync()));
+    if (f == null) return null;
+    try {
+      if (!f.existsSync()) return null;
+      return VpnConfig.fromJson(
+        jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   List<VpnConfig> getAllConfigs() {
-    final dir = _dir!;
-    if (!dir.existsSync()) return [];
-    return dir
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.startsWith('${dir.path}/vpn_config_'))
-        .map((f) => VpnConfig.fromJson(jsonDecode(f.readAsStringSync())))
-        .toList();
+    final dir = _dir;
+    if (dir == null) return [];
+    try {
+      if (!dir.existsSync()) return [];
+      final configs = <VpnConfig>[];
+      for (final entity in dir.listSync()) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty
+            ? entity.uri.pathSegments.last
+            : '';
+        if (!name.startsWith('vpn_config_') || !name.endsWith('.json')) {
+          continue;
+        }
+        try {
+          final json = jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
+          configs.add(VpnConfig.fromJson(json));
+        } catch (_) {
+          // Skip unreadable or corrupted config files
+        }
+      }
+      return configs;
+    } catch (_) {
+      return [];
+    }
   }
 
   Future<void> deleteConfig(String id) async {
     final f = _file('vpn_config_$id');
-    if (f.existsSync()) await f.delete();
+    if (f == null) return;
+    try {
+      if (f.existsSync()) await f.delete();
+    } catch (_) {}
   }
 
   Future<void> updateReputation(String id, int score, int failCount) async {
@@ -65,22 +106,40 @@ class StorageService {
 
   // ---- Gateway ----
   Future<void> saveGateway(Gateway gateway) async {
-    await _file('active_gateway').writeAsString(jsonEncode(gateway.toJson()));
+    final f = _file('active_gateway');
+    if (f == null) return;
+    try {
+      await f.writeAsString(jsonEncode(gateway.toJson()));
+    } catch (_) {}
   }
 
   Gateway? getActiveGateway() {
     final f = _file('active_gateway');
-    if (!f.existsSync()) return null;
-    return Gateway.fromJson(jsonDecode(f.readAsStringSync()));
+    if (f == null) return null;
+    try {
+      if (!f.existsSync()) return null;
+      return Gateway.fromJson(
+        jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> rotateGateway() async {
     final f = _file('active_gateway');
-    if (f.existsSync()) await f.delete();
+    if (f == null) return;
+    try {
+      if (f.existsSync()) await f.delete();
+    } catch (_) {}
   }
 
   // ---- HopConfig ----
   Future<void> saveHop(HopConfig hop) async {
-    await _file('hop_config_${hop.id}').writeAsString(jsonEncode(hop.toJson()));
+    final f = _file('hop_config_${hop.id}');
+    if (f == null) return;
+    try {
+      await f.writeAsString(jsonEncode(hop.toJson()));
+    } catch (_) {}
   }
 }

@@ -8,12 +8,12 @@ Kryvnox VPN is a free Android VPN built on **3 hops, 3 different protocols, 3 di
 
 ## Architecture
 
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| UI | Flutter (Dart) | CONNECT button, presets, settings, leak test |
-| VPN Engine | Go + sing-box | Local daemon, all protocol chaining |
-| TUN / Kill Switch | Android VpnService | Routes all traffic through tunnel, blocks leaks |
-| Storage | Hive (Dart) | Server configs, reputation scores, sticky IP timers |
+| Layer            | Technology         | Purpose                                             |
+| ---------------- | ------------------ | --------------------------------------------------- |
+| UI               | Flutter (Dart)     | CONNECT button, presets, settings, leak test        |
+| VPN Engine       | Go + sing-box      | Local daemon, all protocol chaining                 |
+| TUN / Kill Switch| Android VpnService | Routes all traffic through tunnel, blocks leaks     |
+| Storage          | Hive (Dart)        | Server configs, reputation scores, sticky IP timers |
 
 ---
 
@@ -50,12 +50,12 @@ Kryvnox VPN is a free Android VPN built on **3 hops, 3 different protocols, 3 di
 
 ## Free Pool Sources
 
-| Source | Share | Protocol |
-|--------|-------|----------|
-| VPNGate | 60% | OpenVPN (4000-7000 servers) |
-| GitHub v2rayfree | 25% | VLESS / Shadowsocks / Trojan |
-| GitHub v2ray-sub | 10% | Backup list |
-| PublicVPNList | 5% | Emergency backup |
+| Source           | Share | Protocol                    |
+| ---------------- | ----- | --------------------------- |
+| VPNGate          | 60%   | OpenVPN (4000-7000 servers) |
+| GitHub v2rayfree | 25%   | VLESS / Shadowsocks / Trojan|
+| GitHub v2ray-sub | 10%   | Backup list                 |
+| PublicVPNList    | 5%    | Emergency backup            |
 
 **Total pool: 50,000+ public configs.**
 

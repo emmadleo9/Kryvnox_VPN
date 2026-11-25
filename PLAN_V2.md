@@ -36,12 +36,12 @@ We own no private servers. Only public pool. Every 7 minutes: destroy old gatewa
 
 ## *4. LANGUAGES - LOCKED*
 
-| Layer | Language | Purpose |
-|-------|----------|---------|
-| UI | Dart (Flutter) | UI, CONNECT button, presets, settings |
-| VPN Engine | Go | sing-box library, all protocols |
-| Storage | Dart (Hive) | Configs, reputation scores |
-| Background | Dart (isolate) | Auto-scraper, pinging |
+| Layer      | Language       | Purpose                               |
+| ---------- | -------------- | ------------------------------------- |
+| UI         | Dart (Flutter) | UI, CONNECT button, presets, settings |
+| VPN Engine | Go             | sing-box library, all protocols       |
+| Storage    | Dart (Hive)    | Configs, reputation scores            |
+| Background | Dart (isolate) | Auto-scraper, pinging                 |
 
 *NOT:* Kotlin, Java, Python for the VPN itself.
 
@@ -49,12 +49,12 @@ We own no private servers. Only public pool. Every 7 minutes: destroy old gatewa
 
 ## *5. FREE POOL*
 
-| Source | Share | Protocol |
-|--------|-------|----------|
-| VPNGate | 60% | OpenVPN (4000-7000 servers) |
-| GitHub v2rayfree | 25% | VLESS / SS / Trojan |
-| GitHub v2ray-sub | 10% | Backup |
-| PublicVPNList | 5% | Emergency |
+| Source           | Share | Protocol                    |
+| ---------------- | ----- | --------------------------- |
+| VPNGate          | 60%   | OpenVPN (4000-7000 servers) |
+| GitHub v2rayfree | 25%   | VLESS / SS / Trojan         |
+| GitHub v2ray-sub | 10%   | Backup                      |
+| PublicVPNList    | 5%    | Emergency                   |
 
 **Total: 50,000+ public configs.**
 
