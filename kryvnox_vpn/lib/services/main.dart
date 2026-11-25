@@ -1,3 +1,4 @@
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'services/storage_service.dart';
