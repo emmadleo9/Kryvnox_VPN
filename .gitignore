@@ -1,0 +1,27 @@
+# Flutter / Android build artifacts
+*.iml
+.idea/
+.build/
+.android/
+**/jniLibs/
+**/*.so
+**/*.aar
+
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+pubspec.lock
+
+# Android
+android/app/build/
+android/build/
+android/local.properties
+android/key.properties
+android/**/*.keystore
+android/**/*.jks
+
+# OS
+.DS_Store
+Thumbs.db

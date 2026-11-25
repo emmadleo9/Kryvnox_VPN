@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 
 /// Bridge between Flutter UI and the local Go daemon (sing-box engine).
 /// Communicates via stdin/stdout JSON messages over a spawned process.
@@ -37,6 +38,10 @@ class VpnDaemonBridge {
           workingDirectory: Directory.current.path,
           mode: ProcessStartMode.normal);
 
+      _stdin.stream.listen((line) {
+        _process?.stdin.writeln(line);
+      });
+
       _process!.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         if (line.isEmpty) return;
         try {
@@ -50,12 +55,12 @@ class VpnDaemonBridge {
 
       _process!.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line) {
         if (line.isNotEmpty) {
-          print('Daemon: $line');
+          debugPrint('Daemon: $line');
         }
       });
 
       _process!.exitCode.then((code) {
-        print('Daemon exited with code: $code');
+        debugPrint('Daemon exited with code: $code');
         _isConnected = false;
         _currentProtocol = '';
         onConnectionChanged?.call(false);

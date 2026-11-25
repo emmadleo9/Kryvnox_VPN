@@ -24,7 +24,7 @@ class KryvnoxApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: kDark,
-        colorScheme: ColorScheme.dark(
+        colorScheme: const ColorScheme.dark(
           primary: kBrandCyan,
           secondary: kBrandPink,
           surface: kDark,
