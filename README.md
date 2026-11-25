@@ -1,27 +1,27 @@
-# Kryvnox VPN
+# `Kryvnox` VPN
 
 **Free. Private. We Never Watch You.**
 
-Kryvnox VPN is a free Android VPN built on **3 hops, 3 different protocols, 3 different countries**, with **7-minute automatic rotation**. No login. No account. No payment. No tracking.
+`Kryvnox` VPN is a free Android VPN built on **3 hops, 3 different protocols, 3 different countries**, with **7-minute automatic rotation**. No login. No account. No payment. No tracking.
 
 ---
 
 ## Architecture
 
-| Layer            | Technology         | Purpose                                             |
-| ---------------- | ------------------ | --------------------------------------------------- |
-| UI               | Flutter (Dart)     | CONNECT button, presets, settings, leak test        |
-| VPN Engine       | Go + sing-box      | Local daemon, all protocol chaining                 |
-| TUN / Kill Switch| Android VpnService | Routes all traffic through tunnel, blocks leaks     |
-| Storage          | Hive (Dart)        | Server configs, reputation scores, sticky IP timers |
+| Layer             | Technology         | Purpose                                             |
+| ----------------- | ------------------ | --------------------------------------------------- |
+| UI                | Flutter (Dart)     | CONNECT button, presets, settings, leak test        |
+| VPN Engine        | Go + sing-box      | Local daemon, all protocol chaining                 |
+| TUN / Kill Switch | Android VpnService | Routes all traffic through tunnel, blocks leaks     |
+| Storage           | Hive (Dart)        | Server configs, reputation scores, sticky IP timers |
 
 ---
 
 ## Core 9 Protocols
 
-**Hop 1 — Entry (Near + Fast):** WireGuard, AmneziaWG, OpenVPN  
-**Hop 2 — Middle (Fast + Different):** Shadowsocks 2022, VLESS + Reality + XHTTP, VMess + WS, Hysteria2 / TUIC  
-**Hop 3 — Exit (Stealthy, HTTPS-like):** Trojan + TLS, ShadowTLS
+**Hop 1 — Entry (Near + Fast):** `WireGuard`, `AmneziaWG`, `OpenVPN`  
+**Hop 2 — Middle (Fast + Different):** `Shadowsocks 2022`, `VLESS + Reality + XHTTP`, `VMess + WS`, `Hysteria2` / `TUIC`  
+**Hop 3 — Exit (Stealthy, HTTPS-like):** `Trojan + TLS`, `ShadowTLS`
 
 **3 Hard Rules:**
 1. Never same protocol in one gateway
@@ -50,12 +50,12 @@ Kryvnox VPN is a free Android VPN built on **3 hops, 3 different protocols, 3 di
 
 ## Free Pool Sources
 
-| Source           | Share | Protocol                    |
-| ---------------- | ----- | --------------------------- |
-| VPNGate          | 60%   | OpenVPN (4000-7000 servers) |
-| GitHub v2rayfree | 25%   | VLESS / Shadowsocks / Trojan|
-| GitHub v2ray-sub | 10%   | Backup list                 |
-| PublicVPNList    | 5%    | Emergency backup            |
+| Source           | Share | Protocol                     |
+| ---------------- | ----- | ---------------------------- |
+| VPNGate          | 60%   | OpenVPN (4000-7000 servers)  |
+| GitHub v2rayfree | 25%   | VLESS / `Shadowsocks` / Trojan |
+| GitHub v2ray-sub | 10%   | Backup list                  |
+| PublicVPNList    | 5%    | Emergency backup             |
 
 **Total pool: 50,000+ public configs.**
 
@@ -73,3 +73,4 @@ flutter run        # Day 1: test on real Android phone
 
 # Release APK for beta:
 flutter build apk --release
+```
