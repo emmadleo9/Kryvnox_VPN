@@ -9,7 +9,9 @@ const kDark = Color(0xFF0A0E14);
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await StorageService.instance.init();
+  try {
+    await StorageService.instance.init();
+  } catch (_) {}
   runApp(const KryvnoxApp());
 }
 
@@ -80,44 +82,69 @@ class _ConnectScreenState extends State<ConnectScreen> {
       });
     };
 
-    await _daemon.startDaemon();
+    try {
+      await _daemon.startDaemon();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _statusDetail = 'Daemon failed: $e');
+      }
+    }
     await _refreshIp();
   }
 
   Future<void> _refreshIp() async {
-    final data = await IpService.getCurrentIp();
-    if (!mounted) return;
-    setState(() {
-      _ip = data['ip']!;
-      _country = data['country']!;
-      _city = data['city']!;
-    });
+    try {
+      final data = await IpService.getCurrentIp();
+      if (!mounted) return;
+      setState(() {
+        _ip = data['ip'] ?? 'Offline';
+        _country = data['country'] ?? '-';
+        _city = data['city'] ?? '-';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _ip = 'Offline';
+        _country = '-';
+        _city = '-';
+      });
+    }
   }
 
   Future<void> _connect() async {
-    if (_wgController.text.trim().isEmpty) {
-      _showPasteSheet();
-      return;
-    }
+    try {
+      if (_wgController.text.trim().isEmpty) {
+        _showPasteSheet();
+        return;
+      }
 
-    setState(() {
-      _busy = true;
-      _statusDetail = 'Connecting (Hop 1 · WireGuard)...';
-    });
+      setState(() {
+        _busy = true;
+        _statusDetail = 'Connecting (Hop 1 · WireGuard)...';
+      });
 
-    final success = await _daemon.connect('wireguard', _wgController.text.trim());
-    if (success && mounted) {
-      await Future.delayed(const Duration(seconds: 2));
-      await _refreshIp();
+      final success = await _daemon.connect('wireguard', _wgController.text.trim());
+      if (success && mounted) {
+        await Future.delayed(const Duration(seconds: 2));
+        await _refreshIp();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _statusDetail = 'Connect failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _disconnect() async {
-    setState(() => _busy = true);
-    await _daemon.disconnect();
-    await _refreshIp();
-    if (mounted) setState(() => _busy = false);
+    try {
+      setState(() => _busy = true);
+      await _daemon.disconnect();
+      await _refreshIp();
+    } catch (e) {
+      if (mounted) setState(() => _statusDetail = 'Disconnect failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   void _showPasteSheet() {
