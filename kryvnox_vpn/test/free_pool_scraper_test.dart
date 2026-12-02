@@ -7,8 +7,7 @@ import 'package:kryvnox_vpn/services/free_pool_scraper.dart';
 import 'package:kryvnox_vpn/services/sources.dart';
 
 void main() {
-  const feed =
-      'vless://id-one@example.org:443?security=tls#one\n'
+  const feed = 'vless://id-one@example.org:443?security=tls#one\n'
       'vless://id-two@example.org:443?security=tls#two\n';
 
   test('parser stops at the configured per-source limit', () {
