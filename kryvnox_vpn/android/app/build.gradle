@@ -50,6 +50,7 @@ android {
 }
 
 dependencies {
+    implementation files("libs/libbox-legacy.aar")
     implementation "com.wireguard.android:tunnel:1.0.20260102"
 }
 

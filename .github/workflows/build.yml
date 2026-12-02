@@ -22,6 +22,29 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.0"
+          cache: false
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build sing-box libbox for Android ABIs
+        working-directory: ${{ runner.temp }}
+        run: |
+          sdkmanager "ndk;28.0.13004108"
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.12
+          git clone --depth 1 --branch v1.14.7 https://github.com/SagerNet/sing-box.git sing-box
+          cd sing-box
+          go run ./cmd/internal/build_libbox -target=android
+          mkdir -p "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs"
+          cp libbox-legacy.aar "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs/libbox-legacy.aar"
+          unzip -l "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs/libbox-legacy.aar" | grep -q 'jni/armeabi-v7a/libbox.so'
+          unzip -l "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs/libbox-legacy.aar" | grep -q 'jni/arm64-v8a/libbox.so'
+
       - name: Set up Flutter stable
         uses: subosito/flutter-action@v2
         with:
@@ -30,6 +53,9 @@ jobs:
 
       - name: Run flutter pub get
         run: flutter pub get
+
+      - name: Run Flutter tests
+        run: flutter test
 
       - name: Build debug APK
         run: flutter build apk --debug
