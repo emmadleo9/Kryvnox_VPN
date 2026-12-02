@@ -1,4 +1,10 @@
 {
     "java.compile.nullAnalysis.mode": "automatic",
-    "java.configuration.updateBuildConfiguration": "interactive"
+    "java.configuration.updateBuildConfiguration": "automatic",
+    "java.import.gradle.enabled": true,
+    "java.import.gradle.wrapper.enabled": true,
+    "java.imports.gradle.wrapper.checksums": [],
+    "java.project.importOrder": ["kryvnox_vpn/android/**"],
+    "java.configuration.gradle.excludeProjects": [],
+    "java.autobuild.enabled": true
 }
