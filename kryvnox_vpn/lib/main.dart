@@ -7,6 +7,7 @@ import 'models/vpn_config.dart';
 import 'services/free_pool_manager.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
+import 'widgets/traffic_stats_sheet.dart';
 
 const kBrandCyan = Color(0xFF00E5FF);
 const kBrandPink = Color(0xFFFF2D95);
