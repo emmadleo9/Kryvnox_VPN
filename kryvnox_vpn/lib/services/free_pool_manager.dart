@@ -36,14 +36,18 @@ class FreePoolManager {
       scraper = FreePoolScraper(
         onConfig: (config) async {
           // Skip configs already in the pool (dedupe by id).
-          if (_storage.getConfig(config.id) != null) return;
+          if (_storage.getConfig(config.id) != null) return false;
           await _storage.saveConfig(config);
+          return true;
         },
       );
 
       for (final source in VpnSources.enabled) {
         _emit('${source.name}: fetching…');
-        final r = await scraper.scrapeSource(source);
+        final r = await scraper.scrapeSource(
+          source,
+          maxPerSource: maxPerSource,
+        );
         results.add(r);
         _emit(r.error != null
             ? '${source.name}: FAILED — ${r.error}'

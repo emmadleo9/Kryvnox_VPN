@@ -25,13 +25,20 @@ class FreePoolScraper {
   final http.Client _client;
 
   /// Optional callback so the caller can persist each config as it lands.
-  final Future<void> Function(VpnConfig config)? onConfig;
+  final Future<bool> Function(VpnConfig config)? onConfig;
 
   FreePoolScraper({this.onConfig, http.Client? client})
       : _client = client ?? http.Client();
 
   /// Scrape one source and return parsed configs.
-  Future<ScrapeResult> scrapeSource(VpnSource source) async {
+  Future<ScrapeResult> scrapeSource(
+    VpnSource source, {
+    int maxPerSource = 500,
+  }) async {
+    if (maxPerSource < 1) {
+      throw ArgumentError.value(maxPerSource, 'maxPerSource');
+    }
+
     try {
       final resp = await _client.get(Uri.parse(source.url),
           headers: {'User-Agent': 'Kryvnox/0.1'}).timeout(_timeout);
@@ -41,13 +48,12 @@ class FreePoolScraper {
       }
 
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
-      final configs = parse(source, body);
+      final configs = parse(source, body, maxConfigs: maxPerSource);
 
       var stored = 0;
       if (onConfig != null) {
         for (final c in configs) {
-          await onConfig!(c);
-          stored++;
+          if (await onConfig!(c)) stored++;
         }
       }
       return ScrapeResult(source, fetched: configs.length, stored: stored);
@@ -62,54 +68,45 @@ class FreePoolScraper {
   Future<List<ScrapeResult>> scrapeAll({int maxPerSource = 500}) async {
     final results = <ScrapeResult>[];
     for (final source in VpnSources.enabled) {
-      final result = await scrapeSource(source);
-      if (result.fetched > maxPerSource) {
-        results.add(ScrapeResult(
-          source,
-          fetched: result.fetched,
-          stored: maxPerSource,
-          error: result.error,
-        ));
-      } else {
-        results.add(result);
-      }
+      results.add(
+        await scrapeSource(source, maxPerSource: maxPerSource),
+      );
     }
     return results;
   }
 
   /// Cap-aware single-source scrape (used by scrapeAll).
-  Future<ScrapeResult> scrapeSourceWithCap(VpnSource source,
-      {required int maxPerSource}) async {
-    final r = await scrapeSource(source);
-    if (r.fetched > maxPerSource) {
-      return ScrapeResult(source, fetched: r.fetched, stored: maxPerSource);
-    }
-    return r;
-  }
-
   // ------------------------------------------------------------------
   // Parsing
   // ------------------------------------------------------------------
 
   /// Parse a source payload into VpnConfigs based on its declared format.
-  List<VpnConfig> parse(VpnSource source, String body) {
+  List<VpnConfig> parse(
+    VpnSource source,
+    String body, {
+    int maxConfigs = 500,
+  }) {
+    if (maxConfigs < 1) {
+      throw ArgumentError.value(maxConfigs, 'maxConfigs');
+    }
     switch (source.format) {
       case 'vpngate_csv':
-        return _parseVpngateCsv(body);
+        return _parseVpngateCsv(body, maxConfigs);
       case 'base64_sub':
-        return _parseBase64Sub(body, source);
+        return _parseBase64Sub(body, source, maxConfigs);
       case 'plain_links':
-        return _parsePlainLinks(body, source);
+        return _parsePlainLinks(body, source, maxConfigs);
       default:
-        return _parsePlainLinks(body, source);
+        return _parsePlainLinks(body, source, maxConfigs);
     }
   }
 
   /// VPNGate CSV: first line is `# <headers>`, rows have inline base64 ovpn.
-  List<VpnConfig> _parseVpngateCsv(String body) {
+  List<VpnConfig> _parseVpngateCsv(String body, int maxConfigs) {
     final out = <VpnConfig>[];
     final lines = const LineSplitter().convert(body);
     for (final line in lines.skip(1)) {
+      if (out.length >= maxConfigs) break;
       if (line.startsWith('#') || line.trim().isEmpty) continue;
       final cells = _splitCsv(line);
       if (cells.length < 15) continue;
@@ -137,19 +134,22 @@ class FreePoolScraper {
   }
 
   /// Base64 subscription: whole body is base64 of newline-separated URIs.
-  List<VpnConfig> _parseBase64Sub(String body, VpnSource source) {
+  List<VpnConfig> _parseBase64Sub(
+      String body, VpnSource source, int maxConfigs) {
     final decoded = _decodeBase64Str(body.trim());
     if (decoded != null && decoded.contains('://')) {
-      return _parsePlainLinks(decoded, source);
+      return _parsePlainLinks(decoded, source, maxConfigs);
     }
     // Some "base64" lists are actually plain links already.
-    return _parsePlainLinks(body, source);
+    return _parsePlainLinks(body, source, maxConfigs);
   }
 
   /// Plain link list: one `vless://`, `vmess://`, `trojan://`, `ss://` per line.
-  List<VpnConfig> _parsePlainLinks(String body, VpnSource source) {
+  List<VpnConfig> _parsePlainLinks(
+      String body, VpnSource source, int maxConfigs) {
     final out = <VpnConfig>[];
     for (var line in const LineSplitter().convert(body)) {
+      if (out.length >= maxConfigs) break;
       line = line.trim();
       if (line.isEmpty) continue;
       final config = _parseLink(line, source);

@@ -29,7 +29,7 @@ class VpnSources {
   static const vpngate = VpnSource(
     id: 'vpngate',
     name: 'VPNGate',
-    url: 'http://www.vpngate.net/api/iphone/',
+    url: 'https://www.vpngate.net/api/iphone/',
     format: 'vpngate_csv',
     share: 60,
   );
@@ -38,7 +38,7 @@ class VpnSources {
   static const vpngateMirror1 = VpnSource(
     id: 'vpngate_mirror1',
     name: 'VPNGate Mirror (backup)',
-    url: 'http://www.vpngate.net/api/iphone/?host=1',
+    url: 'https://www.vpngate.net/api/iphone/?host=1',
     format: 'vpngate_csv',
     enabled: false,
   );
