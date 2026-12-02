@@ -69,6 +69,7 @@ class FreePoolManager {
   /// Highest-reputation configs, optionally filtered by protocol/country.
   List<VpnConfig> bestConfigs({String? protocol, int limit = 20}) {
     var configs = _storage.getAllConfigs();
+    configs = configs.where((c) => c.failCount < 2).toList();
     if (protocol != null) {
       configs = configs.where((c) => c.protocol == protocol).toList();
     }
