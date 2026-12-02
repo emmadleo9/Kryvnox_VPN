@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import '../services/storage_service.dart';
 
 /// Bridge between Flutter UI and the local Go daemon (sing-box engine).
 /// Communicates via stdin/stdout JSON messages over a spawned process.
@@ -154,7 +155,17 @@ class VpnDaemonBridge {
         }
 
         final started =
-            await _channel.invokeMethod<bool>('start', {'config': configText}) ??
+            await _channel.invokeMethod<bool>('start', {
+              'config': configText,
+              'killSwitch':
+                  StorageService.instance.getBoolPreference('kill_switch',
+                      defaultValue: true),
+              'ipv6Block':
+                  StorageService.instance.getBoolPreference('ipv6_block',
+                      defaultValue: true),
+              'doh': StorageService.instance
+                  .getBoolPreference('doh', defaultValue: true),
+            }) ??
                 false;
         if (!started) {
           const message = 'Unable to start the WireGuard tunnel';

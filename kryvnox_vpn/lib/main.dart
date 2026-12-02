@@ -238,6 +238,103 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
   }
 
+  Future<void> _setPreset(String preset) async {
+    setState(() => _preset = preset);
+    await StorageService.instance.setPreference('preset', preset);
+  }
+
+  void _showSettingsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (_, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Settings',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: kBrandCyan)),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Kill switch',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text('Block traffic outside the tunnel',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _killSwitch,
+                  onChanged: (value) async {
+                    setSheetState(() => _killSwitch = value);
+                    setState(() => _killSwitch = value);
+                    await StorageService.instance
+                        .setPreference('kill_switch', value.toString());
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('DNS over HTTPS',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text('Use Cloudflare and Quad9 resolvers',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _doh,
+                  onChanged: (value) async {
+                    setSheetState(() => _doh = value);
+                    setState(() => _doh = value);
+                    await StorageService.instance
+                        .setPreference('doh', value.toString());
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Block IPv6',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text('Prevent IPv6 traffic leaks',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _ipv6Block,
+                  onChanged: (value) async {
+                    setSheetState(() => _ipv6Block = value);
+                    setState(() => _ipv6Block = value);
+                    await StorageService.instance
+                        .setPreference('ipv6_block', value.toString());
+                  },
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _runLeakTest,
+                  icon: const Icon(Icons.science),
+                  label: const Text('Run IP and DNS leak test'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _runLeakTest() async {
+    setState(() => _statusDetail = 'Running leak test…');
+    final ip = await IpService.getCurrentIp();
+    final dns = await IpService.getDnsLeak();
+    if (!mounted) return;
+    setState(() {
+      _ip = ip['ip'] ?? 'Offline';
+      _country = ip['country'] ?? '-';
+      _city = ip['city'] ?? '-';
+      _statusDetail =
+          'IP: ${dns['dns_ip']} · DNS: ${dns['dns_country']}';
+    });
+  }
+
   IconData _protoIcon(String p) {
     switch (p) {
       case 'openvpn':
@@ -354,6 +451,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
           padding: const EdgeInsets.all(24),
           child: Column(
             children: [
+              Align(
+                alignment: Alignment.topRight,
+                child: IconButton(
+                  tooltip: 'Settings',
+                  onPressed: _showSettingsSheet,
+                  icon: const Icon(Icons.settings_outlined, color: kBrandCyan),
+                ),
+              ),
               const Spacer(),
               Container(
                 width: 110,
@@ -428,6 +533,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: ['WATCH', 'BROWSE', 'GHOST'].map((preset) {
+                  final selected = preset == _preset;
+                  return Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          side: BorderSide(
+                              color: selected ? kBrandPink : Colors.white24),
+                          backgroundColor: selected
+                              ? kBrandPink.withValues(alpha: 0.12)
+                              : Colors.transparent,
+                        ),
+                        onPressed: () => _setPreset(preset),
+                        child: Text(preset,
+                            style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: selected ? kBrandPink : Colors.white54)),
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
               if (_statusDetail.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -510,6 +642,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   @override
   void dispose() {
     _poolSub?.cancel();
+    _rotationTimer?.cancel();
+    _ipTimer?.cancel();
     _daemon.stop();
     _wgController.dispose();
     super.dispose();

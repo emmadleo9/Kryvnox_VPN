@@ -24,10 +24,13 @@ class MainActivity : FlutterActivity() {
                     "prepare" -> prepareVpn(result)
                     "start" -> {
                         val config = call.argument<String>("config")
+                        val killSwitch = call.argument<Boolean>("killSwitch") ?: true
+                        val ipv6Block = call.argument<Boolean>("ipv6Block") ?: true
+                        val doh = call.argument<Boolean>("doh") ?: true
                         if (config.isNullOrBlank()) {
                             result.error("INVALID_CONFIG", "WireGuard config is required", null)
                         } else {
-                            startVpn(config, result)
+                            startVpn(config, killSwitch, ipv6Block, doh, result)
                         }
                     }
                     "stop" -> stopVpn(result)
@@ -47,10 +50,19 @@ class MainActivity : FlutterActivity() {
         startActivityForResult(intent, VPN_PERMISSION_REQUEST)
     }
 
-    private fun startVpn(config: String, result: MethodChannel.Result) {
+    private fun startVpn(
+        config: String,
+        killSwitch: Boolean,
+        ipv6Block: Boolean,
+        doh: Boolean,
+        result: MethodChannel.Result
+    ) {
         val intent = Intent(this, KryvnoxVpnService::class.java).apply {
             action = KryvnoxVpnService.ACTION_START
             putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
+            putExtra(KryvnoxVpnService.EXTRA_KILL_SWITCH, killSwitch)
+            putExtra(KryvnoxVpnService.EXTRA_IPV6_BLOCK, ipv6Block)
+            putExtra(KryvnoxVpnService.EXTRA_DOH, doh)
         }
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             startForegroundService(intent)
