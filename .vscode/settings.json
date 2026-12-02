@@ -1,10 +1,26 @@
 {
     "java.compile.nullAnalysis.mode": "automatic",
-    "java.configuration.updateBuildConfiguration": "automatic",
-    "java.import.gradle.enabled": true,
-    "java.import.gradle.wrapper.enabled": true,
-    "java.imports.gradle.wrapper.checksums": [],
-    "java.project.importOrder": ["kryvnox_vpn/android/**"],
+    // Gradle-based import kept OFF: the language server's standalone Gradle
+    // tooling can't evaluate Flutter plugin subprojects (jni / jni_flutter
+    // live in the pub cache and rely on Flutter's plugin loader to apply
+    // 'com.android.library'), which made every sync throw
+    // "Plugin with id 'com.android.library' not found".
+    "java.import.gradle.enabled": false,
+    "java.import.gradle.wrapper.enabled": false,
+    "java.configuration.updateBuildConfiguration": "disabled",
+    // Instead, resolve the Android project manually: source paths tell the
+    // language server where KryvnoxVpnService.java belongs, and the Android
+    // SDK jars put android.* classes on its classpath.
+    "java.project.sourcePaths": [
+        "kryvnox_vpn/android/app/src/main/java"
+    ],
+    "java.project.referencedLibraries": [
+        "C:/Users/User/AppData/Local/Android/Sdk/platforms/android-36/android.jar",
+        "C:/Users/User/AppData/Local/Android/Sdk/platforms/android-35/android.jar",
+        "kryvnox_vpn/android/app/build/intermediates/javac/**/classes.jar",
+        "kryvnox_vpn/android/app/libs/**/*.jar"
+    ],
+    // Silence remaining pub-cache Gradle sync attempts, if any.
     "java.configuration.gradle.excludeProjects": [
         "**/AppData/Local/Pub/Cache/**",
         "**/.pub-cache/**",
