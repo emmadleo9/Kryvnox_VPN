@@ -14,6 +14,7 @@ import com.wireguard.android.backend.GoBackend;
 import com.wireguard.android.backend.Tunnel;
 import com.wireguard.config.Config;
 
+import java.io.BufferedReader;
 import java.io.StringReader;
 
 public class KryvnoxVpnService extends VpnService implements Tunnel {
@@ -76,7 +77,8 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     private void startTunnel(String configText) {
         try {
-            Config config = Config.parse(new StringReader(configText));
+            Config config = Config.parse(
+                    new BufferedReader(new StringReader(configText)));
             backend.setState(this, Tunnel.State.UP, config);
         } catch (Exception error) {
             Log.e(TAG, "Unable to start WireGuard tunnel", error);
