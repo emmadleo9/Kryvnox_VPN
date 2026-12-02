@@ -1,6 +1,10 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'native/vpn_daemon_bridge.dart';
+import 'models/vpn_config.dart';
+import 'services/free_pool_manager.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 
@@ -54,7 +58,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
   String _ip = 'Checking...';
   String _country = '-';
   String _city = '-';
+  String _poolStatus = '';
+  StreamSubscription? _poolSub;
   final TextEditingController _wgController = TextEditingController();
+  final FreePoolManager _pool = FreePoolManager.instance;
 
   @override
   void initState() {
@@ -82,6 +89,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _busy = false;
       });
     };
+    _poolSub = _pool.progress.listen((msg) {
+      if (!mounted) return;
+      setState(() => _poolStatus = msg);
+    });
 
     try {
       await _daemon.startDaemon();
@@ -133,6 +144,79 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (mounted) setState(() => _statusDetail = 'Connect failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _fetchFreePool() async {
+    setState(() => _poolStatus = 'Refreshing Free Pool…');
+    try {
+      final stats = await _pool.refresh();
+      if (!mounted) return;
+      setState(() => _poolStatus = stats.toString());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _poolStatus = 'Free Pool refresh failed: $e');
+    }
+  }
+
+  Future<void> _showConfigPicker() async {
+    final configs = _pool.bestConfigs(limit: 50);
+    if (configs.isEmpty) {
+      await _fetchFreePool();
+      return;
+    }
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: kDark,
+      builder: (_) => SafeArea(
+        child: ListView.builder(
+          itemCount: configs.length,
+          itemBuilder: (_, i) {
+            final c = configs[i];
+            return ListTile(
+              leading: Icon(_protoIcon(c.protocol), color: kBrandCyan),
+              title: Text(c.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, color: Colors.white)),
+              subtitle: Text(
+                  '${c.protocol} · ${c.country} · ping ${c.pingMs == 9999 ? '?' : c.pingMs}ms · score ${c.reputationScore}',
+                  style: const TextStyle(fontSize: 11, color: Colors.white38)),
+              onTap: () {
+                Navigator.pop(context);
+                _usePoolConfig(c);
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _usePoolConfig(VpnConfig c) {
+    setState(() => _statusDetail = 'Using ${c.name} (${c.protocol})');
+    _daemon.connect(c.protocol, c.rawConfig).then((ok) async {
+      if (ok) {
+        await Future.delayed(const Duration(seconds: 2));
+        await _refreshIp();
+      }
+    });
+  }
+
+  IconData _protoIcon(String p) {
+    switch (p) {
+      case 'openvpn':
+        return Icons.lan;
+      case 'vless':
+      case 'vmess':
+        return Icons.bolt;
+      case 'trojan':
+        return Icons.shield;
+      case 'shadowsocks':
+        return Icons.vpn_key;
+      default:
+        return Icons.public;
     }
   }
 
@@ -287,6 +371,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
               ),
               const SizedBox(height: 24),
+              if (_poolStatus.isNotEmpty) ...[
+                Text(_poolStatus,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 11, color: kBrandCyan)),
+                const SizedBox(height: 8),
+              ],
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _fetchFreePool,
+                icon: const Icon(Icons.cloud_download, color: kBrandCyan),
+                label: const Text('Fetch Free Pool (live sources)',
+                    style: TextStyle(color: Colors.white70)),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _showConfigPicker,
+                icon: const Icon(Icons.dns, color: kBrandPink),
+                label: const Text('Pick a Free Pool config',
+                    style: TextStyle(color: Colors.white70)),
+              ),
+              const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _showPasteSheet,
                 icon: const Icon(Icons.edit_note, color: kBrandCyan),
@@ -306,6 +410,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   @override
   void dispose() {
+    _poolSub?.cancel();
     _daemon.stop();
     _wgController.dispose();
     super.dispose();

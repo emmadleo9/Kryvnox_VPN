@@ -104,6 +104,25 @@ class StorageService {
         .toList();
   }
 
+  // ---- Free Pool metadata ----
+  DateTime? getLastPoolRefresh() {
+    final f = _file('last_pool_refresh');
+    if (f == null || !f.existsSync()) return null;
+    try {
+      return DateTime.parse(f.readAsStringSync().trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setLastPoolRefresh(DateTime time) async {
+    final f = _file('last_pool_refresh');
+    if (f == null) return;
+    try {
+      await f.writeAsString(time.toIso8601String());
+    } catch (_) {}
+  }
+
   // ---- Gateway ----
   Future<void> saveGateway(Gateway gateway) async {
     final f = _file('active_gateway');
