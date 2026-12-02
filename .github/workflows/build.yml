@@ -30,11 +30,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: "ndk;28.0.13004108"
 
       - name: Build sing-box libbox for Android ABIs
         working-directory: ${{ runner.temp }}
         run: |
-          sdkmanager "ndk;28.0.13004108"
           go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.12
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.12
           git clone --depth 1 --branch v1.14.7 https://github.com/SagerNet/sing-box.git sing-box
