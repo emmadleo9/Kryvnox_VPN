@@ -70,6 +70,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
+    final savedConfig =
+        StorageService.instance.getConfig('manual_wireguard');
+    if (savedConfig != null && mounted) {
+      setState(() => _wgController.text = savedConfig.rawConfig);
+    }
+
     _daemon.onConnectionChanged = (connected) {
       if (!mounted) return;
       setState(() {
@@ -232,6 +238,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  Future<void> _saveWireGuardConfig() async {
+    final configText = _wgController.text.trim();
+    if (configText.isEmpty) return;
+
+    await StorageService.instance.saveConfig(
+      VpnConfig(
+        id: 'manual_wireguard',
+        name: 'Manual WireGuard',
+        protocol: 'wireguard',
+        country: '-',
+        rawConfig: configText,
+        lastSeen: DateTime.now(),
+      ),
+    );
+  }
+
   void _showPasteSheet() {
     showModalBottomSheet(
       context: context,
@@ -272,7 +294,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
               width: double.infinity,
               child: FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: kBrandCyan),
-                onPressed: () {
+                onPressed: () async {
+                  await _saveWireGuardConfig();
                   Navigator.pop(context);
                 },
                 child: const Text('Save Config', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),

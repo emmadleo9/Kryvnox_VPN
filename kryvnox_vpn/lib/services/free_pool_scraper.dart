@@ -1,4 +1,4 @@
- to be shown??import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 
@@ -64,7 +64,17 @@ class FreePoolScraper {
   Future<List<ScrapeResult>> scrapeAll({int maxPerSource = 500}) async {
     final results = <ScrapeResult>[];
     for (final source in VpnSources.enabled) {
-      results.add(await scrapeSource(source, maxPerSource: maxPerSource));
+      final result = await scrapeSource(source);
+      if (result.fetched > maxPerSource) {
+        results.add(ScrapeResult(
+          source,
+          fetched: result.fetched,
+          stored: maxPerSource,
+          error: result.error,
+        ));
+      } else {
+        results.add(result);
+      }
     }
     return results;
   }
