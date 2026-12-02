@@ -59,6 +59,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
   String _country = '-';
   String _city = '-';
   String _poolStatus = '';
+  String _preset = 'BROWSE';
+  bool _killSwitch = true;
+  bool _doh = true;
+  bool _ipv6Block = true;
+  Timer? _rotationTimer;
+  Timer? _ipTimer;
   StreamSubscription? _poolSub;
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
@@ -70,6 +76,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
+    _preset = StorageService.instance.getPreference('preset', defaultValue: 'BROWSE');
+    _killSwitch = StorageService.instance.getBoolPreference('kill_switch', defaultValue: true);
+    _doh = StorageService.instance.getBoolPreference('doh', defaultValue: true);
+    _ipv6Block = StorageService.instance.getBoolPreference('ipv6_block', defaultValue: true);
+
     final savedConfig = StorageService.instance.getConfig('manual_wireguard');
     if (savedConfig != null && mounted) {
       setState(() => _wgController.text = savedConfig.rawConfig);
@@ -107,6 +118,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
     }
     await _refreshIp();
+    _ipTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshIp());
+    _rotationTimer =
+        Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());
+  }
+
+  Future<void> _hotRotate() async {
+    if (!_connected || _busy) return;
+    setState(() {
+      _busy = true;
+      _statusDetail = 'Hot-swapping the gateway…';
+    });
+    await _daemon.rotate();
+    if (_wgController.text.trim().isNotEmpty) {
+      await _daemon.connect('wireguard', _wgController.text.trim());
+      await _refreshIp();
+    }
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _refreshIp() async {

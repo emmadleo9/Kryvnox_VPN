@@ -25,6 +25,28 @@ class StorageService {
     }
   }
 
+  Future<void> setPreference(String key, String value) async {
+    final f = _file(key);
+    if (f == null) return;
+    await f.writeAsString(value);
+  }
+
+  String getPreference(String key, {String defaultValue = ''}) {
+    final f = _file(key);
+    if (f == null || !f.existsSync()) return defaultValue;
+    try {
+      return f.readAsStringSync();
+    } catch (_) {
+      return defaultValue;
+    }
+  }
+
+  bool getBoolPreference(String key, {bool defaultValue = false}) {
+    final value = getPreference(key);
+    if (value.isEmpty) return defaultValue;
+    return value == 'true';
+  }
+
   File? _file(String key) {
     final dir = _dir;
     if (dir == null) return null;
