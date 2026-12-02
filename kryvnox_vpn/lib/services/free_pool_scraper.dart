@@ -33,9 +33,8 @@ class FreePoolScraper {
   /// Scrape one source and return parsed configs.
   Future<ScrapeResult> scrapeSource(VpnSource source) async {
     try {
-      final resp = await _client
-          .get(Uri.parse(source.url), headers: {'User-Agent': 'Kryvnox/0.1'})
-          .timeout(_timeout);
+      final resp = await _client.get(Uri.parse(source.url),
+          headers: {'User-Agent': 'Kryvnox/0.1'}).timeout(_timeout);
 
       if (resp.statusCode != 200) {
         return ScrapeResult(source, error: 'HTTP ${resp.statusCode}');
@@ -57,7 +56,6 @@ class FreePoolScraper {
     } catch (e) {
       return ScrapeResult(source, error: '$e');
     }
-
   }
 
   /// Scrape all enabled sources, capped so we don't blow up the pool.
@@ -121,7 +119,6 @@ class FreePoolScraper {
       final ping = int.tryParse(cells[4]) ?? 9999;
       final country = cells[5];
       final name = cells[6];
-      final logType = cells[8]; // logs policy, 'vpngate' means official
       final base64Ovpn = cells[14];
 
       final id = 'vpngate_${host}_$port'.hashCode.toString();
@@ -135,8 +132,6 @@ class FreePoolScraper {
         reputationScore: score.clamp(0, 100),
         lastSeen: DateTime.now(),
       ));
-      // Ignore logType for now: no logging is a soft signal we may use later.
-      if (logType.isEmpty && false) break;
     }
     return out;
   }
@@ -227,8 +222,8 @@ class FreePoolScraper {
     return _make(source, protocol, country, name, uri);
   }
 
-  VpnConfig _make(
-      VpnSource source, String protocol, String country, String name, String uri) {
+  VpnConfig _make(VpnSource source, String protocol, String country,
+      String name, String uri) {
     final id = '${source.id}_${uri.hashCode}';
     return VpnConfig(
       id: id,
@@ -279,11 +274,23 @@ class FreePoolScraper {
   /// Rough country inference from flag emoji / hostname TLD / name text.
   String _flagToCountry(String text) {
     const flags = {
-      '🇺🇸': 'United States', '🇬🇧': 'United Kingdom', '🇩🇪': 'Germany',
-      '🇫🇷': 'France', '🇯🇵': 'Japan', '🇰🇷': 'South Korea',
-      '🇸🇬': 'Singapore', '🇭🇰': 'Hong Kong', '🇳🇱': 'Netherlands',
-      '🇨🇦': 'Canada', '🇦🇪': 'UAE', '🇵🇰': 'Pakistan', '🇮🇳': 'India',
-      '🇷🇺': 'Russia', '🇧🇷': 'Brazil', '🇦🇺': 'Australia', '🇹🇷': 'Turkey',
+      '🇺🇸': 'United States',
+      '🇬🇧': 'United Kingdom',
+      '🇩🇪': 'Germany',
+      '🇫🇷': 'France',
+      '🇯🇵': 'Japan',
+      '🇰🇷': 'South Korea',
+      '🇸🇬': 'Singapore',
+      '🇭🇰': 'Hong Kong',
+      '🇳🇱': 'Netherlands',
+      '🇨🇦': 'Canada',
+      '🇦🇪': 'UAE',
+      '🇵🇰': 'Pakistan',
+      '🇮🇳': 'India',
+      '🇷🇺': 'Russia',
+      '🇧🇷': 'Brazil',
+      '🇦🇺': 'Australia',
+      '🇹🇷': 'Turkey',
     };
     for (final entry in flags.entries) {
       if (text.contains(entry.key)) return entry.value;

@@ -70,8 +70,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
-    final savedConfig =
-        StorageService.instance.getConfig('manual_wireguard');
+    final savedConfig = StorageService.instance.getConfig('manual_wireguard');
     if (savedConfig != null && mounted) {
       setState(() => _wgController.text = savedConfig.rawConfig);
     }
@@ -141,7 +140,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _statusDetail = 'Connecting (Hop 1 · WireGuard)...';
       });
 
-      final success = await _daemon.connect('wireguard', _wgController.text.trim());
+      final success =
+          await _daemon.connect('wireguard', _wgController.text.trim());
       if (success && mounted) {
         await Future.delayed(const Duration(seconds: 2));
         await _refreshIp();
@@ -264,7 +264,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
       ),
       builder: (_) => Padding(
         padding: EdgeInsets.only(
-          left: 20, right: 20, top: 20,
+          left: 20,
+          right: 20,
+          top: 20,
           bottom: MediaQuery.of(context).viewInsets.bottom + 20,
         ),
         child: Column(
@@ -272,9 +274,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Paste WireGuard Config',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: kBrandCyan)),
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: kBrandCyan)),
             const SizedBox(height: 8),
-            const Text('Paste the full [Interface] + [Peer] config from your WireGuard provider.',
+            const Text(
+                'Paste the full [Interface] + [Peer] config from your WireGuard provider.',
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
             const SizedBox(height: 12),
             TextField(
@@ -282,11 +288,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
               maxLines: 12,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               decoration: InputDecoration(
-                hintText: '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
+                hintText:
+                    '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
                 hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
                 filled: true,
                 fillColor: Colors.white.withValues(alpha: 0.04),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
             const SizedBox(height: 12),
@@ -296,9 +304,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 style: FilledButton.styleFrom(backgroundColor: kBrandCyan),
                 onPressed: () async {
                   await _saveWireGuardConfig();
+                  if (!mounted) return;
                   Navigator.pop(context);
                 },
-                child: const Text('Save Config', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                child: const Text('Save Config',
+                    style: TextStyle(
+                        color: Colors.black, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
@@ -317,26 +328,38 @@ class _ConnectScreenState extends State<ConnectScreen> {
             children: [
               const Spacer(),
               Container(
-                width: 110, height: 110,
+                width: 110,
+                height: 110,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   border: Border.all(color: kBrandCyan, width: 2),
-                  boxShadow: [BoxShadow(color: kBrandCyan.withValues(alpha: 0.4), blurRadius: 30)],
+                  boxShadow: [
+                    BoxShadow(
+                        color: kBrandCyan.withValues(alpha: 0.4),
+                        blurRadius: 30)
+                  ],
                 ),
                 alignment: Alignment.center,
                 child: const Text('K',
-                    style: TextStyle(fontSize: 56, fontWeight: FontWeight.w900,
+                    style: TextStyle(
+                        fontSize: 56,
+                        fontWeight: FontWeight.w900,
                         color: kBrandPink,
                         shadows: [Shadow(color: kBrandPink, blurRadius: 25)])),
               ),
               const SizedBox(height: 12),
               const Text('KRYVNOX VPN',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 3)),
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 3)),
               const Text('Free. Private. We Never Watch You.',
                   style: TextStyle(fontSize: 12, color: Colors.white38)),
               const Spacer(),
               Text(_stateText,
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold,
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
                       color: _connected ? kBrandCyan : Colors.white54)),
               const SizedBox(height: 10),
               Container(
@@ -344,23 +367,35 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  border:
+                      Border.all(color: Colors.white.withValues(alpha: 0.1)),
                 ),
                 child: Column(
                   children: [
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('IP', style: TextStyle(fontSize: 11, color: Colors.white38)),
-                        Text(_ip, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white, fontFamily: 'monospace')),
+                        const Text('IP',
+                            style:
+                                TextStyle(fontSize: 11, color: Colors.white38)),
+                        Text(_ip,
+                            style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                fontFamily: 'monospace')),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Country', style: TextStyle(fontSize: 11, color: Colors.white38)),
-                        Text('$_country · $_city', style: const TextStyle(fontSize: 14, color: Colors.white70)),
+                        const Text('Country',
+                            style:
+                                TextStyle(fontSize: 11, color: Colors.white38)),
+                        Text('$_country · $_city',
+                            style: const TextStyle(
+                                fontSize: 14, color: Colors.white70)),
                       ],
                     ),
                   ],
@@ -368,28 +403,40 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
               if (_statusDetail.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(_statusDetail, textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: Colors.white38)),
+                Text(_statusDetail,
+                    textAlign: TextAlign.center,
+                    style:
+                        const TextStyle(fontSize: 12, color: Colors.white38)),
               ],
               const SizedBox(height: 24),
               GestureDetector(
                 onTap: _busy ? null : (_connected ? _disconnect : _connect),
                 child: Container(
-                  width: 190, height: 190,
+                  width: 190,
+                  height: 190,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     gradient: _connected
                         ? const LinearGradient(colors: [kBrandPink, kBrandCyan])
-                        : const LinearGradient(colors: [Color(0xFF16202B), Color(0xFF16202B)]),
-                    border: Border.all(color: _connected ? Colors.transparent : kBrandCyan, width: 3),
-                    boxShadow: [BoxShadow(
-                        color: (_connected ? kBrandPink : kBrandCyan).withValues(alpha: 0.35), blurRadius: 40)],
+                        : const LinearGradient(
+                            colors: [Color(0xFF16202B), Color(0xFF16202B)]),
+                    border: Border.all(
+                        color: _connected ? Colors.transparent : kBrandCyan,
+                        width: 3),
+                    boxShadow: [
+                      BoxShadow(
+                          color: (_connected ? kBrandPink : kBrandCyan)
+                              .withValues(alpha: 0.35),
+                          blurRadius: 40)
+                    ],
                   ),
                   alignment: Alignment.center,
                   child: _busy
                       ? const CircularProgressIndicator(color: kBrandCyan)
                       : Text(_connected ? 'DISCONNECT' : 'CONNECT',
-                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900,
+                          style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w900,
                               color: _connected ? Colors.white : kBrandCyan)),
                 ),
               ),
@@ -421,7 +468,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     style: TextStyle(color: Colors.white70)),
               ),
               const Spacer(),
-              const Text('Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
+              const Text(
+                  'Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
                   style: TextStyle(fontSize: 11, color: Colors.white24)),
               const SizedBox(height: 8),
             ],

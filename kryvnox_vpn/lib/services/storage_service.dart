@@ -68,7 +68,8 @@ class StorageService {
           continue;
         }
         try {
-          final json = jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
+          final json =
+              jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
           configs.add(VpnConfig.fromJson(json));
         } catch (_) {
           // Skip unreadable or corrupted config files
@@ -100,7 +101,8 @@ class StorageService {
 
   List<VpnConfig> getWarmPool({int minScore = 60}) {
     return getAllConfigs()
-        .where((c) => c.isWarmPool && c.reputationScore >= minScore && c.failCount < 2)
+        .where((c) =>
+            c.isWarmPool && c.reputationScore >= minScore && c.failCount < 2)
         .toList();
   }
 

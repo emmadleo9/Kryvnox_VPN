@@ -6,7 +6,8 @@ class VpnSource {
   final String id;
   final String name;
   final String url;
-  final String format; // 'vpngate_csv' | 'base64_sub' | 'plain_links' | 'openvpn_inline'
+  final String
+      format; // 'vpngate_csv' | 'base64_sub' | 'plain_links' | 'openvpn_inline'
   final int share; // % of the pool this source represents (per PLAN_V2.md)
   final bool enabled;
 
@@ -47,7 +48,8 @@ class VpnSources {
   static const v2rayfreeMain = VpnSource(
     id: 'v2rayfree_main',
     name: 'GitHub v2rayfree (all configs)',
-    url: 'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/All_Configs_Sub.txt',
+    url:
+        'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/All_Configs_Sub.txt',
     format: 'base64_sub',
     share: 15,
   );
@@ -55,7 +57,8 @@ class VpnSources {
   static const v2rayfreeVless = VpnSource(
     id: 'v2rayfree_vless',
     name: 'GitHub v2rayfree (VLESS)',
-    url: 'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/vless.txt',
+    url:
+        'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/vless.txt',
     format: 'plain_links',
     share: 5,
   );
@@ -63,7 +66,8 @@ class VpnSources {
   static const v2rayfreeTrojan = VpnSource(
     id: 'v2rayfree_trojan',
     name: 'GitHub v2rayfree (Trojan)',
-    url: 'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/trojan.txt',
+    url:
+        'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/trojan.txt',
     format: 'plain_links',
     share: 3,
   );
@@ -71,7 +75,8 @@ class VpnSources {
   static const v2rayfreeSS = VpnSource(
     id: 'v2rayfree_ss',
     name: 'GitHub v2rayfree (Shadowsocks)',
-    url: 'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/ss.txt',
+    url:
+        'https://raw.githubusercontent.com/barry-far/V2ray-Configs/main/Splitted-By-Protocol/ss.txt',
     format: 'plain_links',
     share: 2,
   );
@@ -89,7 +94,8 @@ class VpnSources {
   static const publicVpnList = VpnSource(
     id: 'publicvpnlist',
     name: 'PublicVPNList (emergency)',
-    url: 'https://raw.githubusercontent.com/khosen/V2Ray-Config/main/Splitted-By-Protocol/mixed.txt',
+    url:
+        'https://raw.githubusercontent.com/khosen/V2Ray-Config/main/Splitted-By-Protocol/mixed.txt',
     format: 'plain_links',
     share: 5,
   );
@@ -106,6 +112,5 @@ class VpnSources {
     vpngateMirror1,
   ];
 
-  static List<VpnSource> get enabled =>
-      all.where((s) => s.enabled).toList();
+  static List<VpnSource> get enabled => all.where((s) => s.enabled).toList();
 }

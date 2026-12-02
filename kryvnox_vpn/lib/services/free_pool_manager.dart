@@ -17,8 +17,8 @@ class FreePoolManager {
   StreamController<String>? _progress;
 
   /// Emits human-readable progress lines during a refresh.
-  Stream<String> get progress => (_progress ??= StreamController<String>.broadcast())
-      .stream;
+  Stream<String> get progress =>
+      (_progress ??= StreamController<String>.broadcast()).stream;
 
   /// How long before the pool is considered stale and worth re-scraping.
   static const _maxAge = Duration(hours: 2);
