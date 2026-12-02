@@ -37,8 +37,7 @@ class FreePoolManager {
         onConfig: (config) async {
           // Skip configs already in the pool (dedupe by id).
           if (_storage.getConfig(config.id) != null) return false;
-          await _storage.saveConfig(config);
-          return true;
+          return _storage.saveConfig(config);
         },
       );
 

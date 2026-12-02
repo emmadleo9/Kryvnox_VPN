@@ -54,12 +54,16 @@ class StorageService {
   }
 
   // ---- VpnConfig ----
-  Future<void> saveConfig(VpnConfig config) async {
+  Future<bool> saveConfig(VpnConfig config) async {
     final f = _file('vpn_config_${config.id}');
-    if (f == null) return;
+    if (f == null) {
+      return false;
+    }
     try {
       await f.writeAsString(jsonEncode(config.toJson()));
+      return true;
     } catch (_) {}
+    return false;
   }
 
   VpnConfig? getConfig(String id) {
