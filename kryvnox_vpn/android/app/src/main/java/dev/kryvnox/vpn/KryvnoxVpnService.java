@@ -11,11 +11,14 @@ import android.net.VpnService;
 
 import com.wireguard.android.backend.Backend;
 import com.wireguard.android.backend.GoBackend;
+import com.wireguard.android.backend.Statistics;
 import com.wireguard.android.backend.Tunnel;
 import com.wireguard.config.Config;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
+import java.util.HashMap;
+import java.util.Map;
 
 public class KryvnoxVpnService extends VpnService implements Tunnel {
     private static final String TAG = "KryvnoxVpnService";
@@ -29,11 +32,13 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     private Backend backend;
     private Tunnel.State state = Tunnel.State.DOWN;
+    private static KryvnoxVpnService instance;
 
     @Override
     public void onCreate() {
         super.onCreate();
         Log.d(TAG, "KryvnoxVpnService onCreate");
+        instance = this;
         backend = new GoBackend(this);
         createNotificationChannel();
     }
@@ -78,8 +83,24 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     @Override
     public void onDestroy() {
         stopTunnel();
+        if (instance == this) {
+            instance = null;
+        }
         super.onDestroy();
         Log.d(TAG, "KryvnoxVpnService onDestroy");
+    }
+
+    public static Map<String, Long> readTrafficStats() throws Exception {
+        KryvnoxVpnService service = instance;
+        if (service == null || service.backend == null
+                || service.state != Tunnel.State.UP) {
+            throw new IllegalStateException("VPN tunnel is not connected");
+        }
+        Statistics stats = service.backend.getStatistics(service);
+        Map<String, Long> result = new HashMap<>();
+        result.put("rxBytes", stats.totalRx());
+        result.put("txBytes", stats.totalTx());
+        return result;
     }
 
     private void startTunnel(

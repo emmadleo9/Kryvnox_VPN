@@ -34,6 +34,22 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "stop" -> stopVpn(result)
+                    "trafficStats" -> {
+                        Thread {
+                            try {
+                                val stats = KryvnoxVpnService.readTrafficStats()
+                                runOnUiThread { result.success(stats) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "TRAFFIC_STATS_UNAVAILABLE",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }.start()
+                    }
                     "isPrepared" -> result.success(VpnService.prepare(this) == null)
                     else -> result.notImplemented()
                 }
