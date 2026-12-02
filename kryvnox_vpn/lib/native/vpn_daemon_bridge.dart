@@ -8,8 +8,7 @@ import '../services/storage_service.dart';
 /// Bridge between Flutter UI and the local Go daemon (sing-box engine).
 /// Communicates via stdin/stdout JSON messages over a spawned process.
 class VpnDaemonBridge {
-  static const MethodChannel _channel =
-      MethodChannel('dev.kryvnox.vpn/vpn');
+  static const MethodChannel _channel = MethodChannel('dev.kryvnox.vpn/vpn');
   Process? _process;
   final StreamController<String> _stdin = StreamController<String>.broadcast();
   final StreamController<Map<String, dynamic>> _stdout =
@@ -30,10 +29,10 @@ class VpnDaemonBridge {
 
   Future<Map<String, int>> getTrafficStats() async {
     if (!Platform.isAndroid) {
-      throw UnsupportedError('Tunnel traffic statistics are only available on Android');
+      throw UnsupportedError(
+          'Tunnel traffic statistics are only available on Android');
     }
-    final stats =
-        await _channel.invokeMapMethod<String, int>('trafficStats');
+    final stats = await _channel.invokeMapMethod<String, int>('trafficStats');
     if (stats == null ||
         !stats.containsKey('rxBytes') ||
         !stats.containsKey('txBytes')) {
@@ -159,8 +158,7 @@ class VpnDaemonBridge {
       }
 
       try {
-        final prepared =
-            await _channel.invokeMethod<bool>('prepare') ?? false;
+        final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
         if (!prepared) {
           const message = 'VPN permission was not granted';
           _statusDetail = message;
@@ -168,19 +166,16 @@ class VpnDaemonBridge {
           return false;
         }
 
-        final started =
-            await _channel.invokeMethod<bool>('start', {
+        final started = await _channel.invokeMethod<bool>('start', {
               'config': configText,
-              'killSwitch':
-                  StorageService.instance.getBoolPreference('kill_switch',
-                      defaultValue: true),
-              'ipv6Block':
-                  StorageService.instance.getBoolPreference('ipv6_block',
-                      defaultValue: true),
+              'killSwitch': StorageService.instance
+                  .getBoolPreference('kill_switch', defaultValue: true),
+              'ipv6Block': StorageService.instance
+                  .getBoolPreference('ipv6_block', defaultValue: true),
               'doh': StorageService.instance
                   .getBoolPreference('doh', defaultValue: true),
             }) ??
-                false;
+            false;
         if (!started) {
           const message = 'Unable to start the WireGuard tunnel';
           _statusDetail = message;

@@ -78,10 +78,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
-    _preset = StorageService.instance.getPreference('preset', defaultValue: 'BROWSE');
-    _killSwitch = StorageService.instance.getBoolPreference('kill_switch', defaultValue: true);
+    _preset =
+        StorageService.instance.getPreference('preset', defaultValue: 'BROWSE');
+    _killSwitch = StorageService.instance
+        .getBoolPreference('kill_switch', defaultValue: true);
     _doh = StorageService.instance.getBoolPreference('doh', defaultValue: true);
-    _ipv6Block = StorageService.instance.getBoolPreference('ipv6_block', defaultValue: true);
+    _ipv6Block = StorageService.instance
+        .getBoolPreference('ipv6_block', defaultValue: true);
     _rotationPaused =
         StorageService.instance.getBoolPreference('rotation_paused');
 
@@ -335,8 +338,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _ip = ip['ip'] ?? 'Offline';
       _country = ip['country'] ?? '-';
       _city = ip['city'] ?? '-';
-      _statusDetail =
-          'IP: ${dns['dns_ip']} · DNS: ${dns['dns_country']}';
+      _statusDetail = 'IP: ${dns['dns_ip']} · DNS: ${dns['dns_country']}';
     });
   }
 
@@ -466,216 +468,222 @@ class _ConnectScreenState extends State<ConnectScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-            children: [
-              Align(
-                alignment: Alignment.topRight,
-                child: IconButton(
-                  tooltip: 'Settings',
-                  onPressed: _showSettingsSheet,
-                  icon: const Icon(Icons.settings_outlined, color: kBrandCyan),
+              children: [
+                Align(
+                  alignment: Alignment.topRight,
+                  child: IconButton(
+                    tooltip: 'Settings',
+                    onPressed: _showSettingsSheet,
+                    icon:
+                        const Icon(Icons.settings_outlined, color: kBrandCyan),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              Container(
-                width: 110,
-                height: 110,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: kBrandCyan, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                        color: kBrandCyan.withValues(alpha: 0.4),
-                        blurRadius: 30)
-                  ],
-                ),
-                alignment: Alignment.center,
-                child: const Text('K',
-                    style: TextStyle(
-                        fontSize: 56,
-                        fontWeight: FontWeight.w900,
-                        color: kBrandPink,
-                        shadows: [Shadow(color: kBrandPink, blurRadius: 25)])),
-              ),
-              const SizedBox(height: 12),
-              const Text('KRYVNOX VPN',
-                  style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 3)),
-              const Text('Free. Private. We Never Watch You.',
-                  style: TextStyle(fontSize: 12, color: Colors.white38)),
-              const SizedBox(height: 24),
-              Text(_stateText,
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: _connected ? kBrandCyan : Colors.white54)),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(16),
-                  border:
-                      Border.all(color: Colors.white.withValues(alpha: 0.1)),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('IP',
-                            style:
-                                TextStyle(fontSize: 11, color: Colors.white38)),
-                        Text(_ip,
-                            style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
-                                fontFamily: 'monospace')),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Country',
-                            style:
-                                TextStyle(fontSize: 11, color: Colors.white38)),
-                        Text('$_country · $_city',
-                            style: const TextStyle(
-                                fontSize: 14, color: Colors.white70)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: ['WATCH', 'BROWSE', 'GHOST'].map((preset) {
-                  final selected = preset == _preset;
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          side: BorderSide(
-                              color: selected ? kBrandPink : Colors.white24),
-                          backgroundColor: selected
-                              ? kBrandPink.withValues(alpha: 0.12)
-                              : Colors.transparent,
-                        ),
-                        onPressed: () => _setPreset(preset),
-                        child: Text(preset,
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: selected ? kBrandPink : Colors.white54)),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              if (_statusDetail.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(_statusDetail,
-                    textAlign: TextAlign.center,
-                    style:
-                        const TextStyle(fontSize: 12, color: Colors.white38)),
-              ],
-              const SizedBox(height: 24),
-              GestureDetector(
-                onTap: _busy ? null : (_connected ? _disconnect : _connect),
-                child: Container(
-                  width: 190,
-                  height: 190,
+                const SizedBox(height: 24),
+                Container(
+                  width: 110,
+                  height: 110,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: _connected
-                        ? const LinearGradient(colors: [kBrandPink, kBrandCyan])
-                        : const LinearGradient(
-                            colors: [Color(0xFF16202B), Color(0xFF16202B)]),
-                    border: Border.all(
-                        color: _connected ? Colors.transparent : kBrandCyan,
-                        width: 3),
+                    border: Border.all(color: kBrandCyan, width: 2),
                     boxShadow: [
                       BoxShadow(
-                          color: (_connected ? kBrandPink : kBrandCyan)
-                              .withValues(alpha: 0.35),
-                          blurRadius: 40)
+                          color: kBrandCyan.withValues(alpha: 0.4),
+                          blurRadius: 30)
                     ],
                   ),
                   alignment: Alignment.center,
-                  child: _busy
-                      ? const CircularProgressIndicator(color: kBrandCyan)
-                      : Text(_connected ? 'DISCONNECT' : 'CONNECT',
-                          style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w900,
-                              color: _connected ? Colors.white : kBrandCyan)),
+                  child: const Text('K',
+                      style: TextStyle(
+                          fontSize: 56,
+                          fontWeight: FontWeight.w900,
+                          color: kBrandPink,
+                          shadows: [
+                            Shadow(color: kBrandPink, blurRadius: 25)
+                          ])),
                 ),
-              ),
-              const SizedBox(height: 24),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _runLeakTest,
-                    icon: const Icon(Icons.science, color: kBrandCyan),
-                    label: const Text('Leak test'),
+                const SizedBox(height: 12),
+                const Text('KRYVNOX VPN',
+                    style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 3)),
+                const Text('Free. Private. We Never Watch You.',
+                    style: TextStyle(fontSize: 12, color: Colors.white38)),
+                const SizedBox(height: 24),
+                Text(_stateText,
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: _connected ? kBrandCyan : Colors.white54)),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(16),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.1)),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _toggleRotation,
-                    icon: Icon(
-                      _rotationPaused ? Icons.play_arrow : Icons.pause,
-                      color: kBrandPink,
-                    ),
-                    label: Text(
-                        _rotationPaused ? 'Resume rotation' : 'Pause rotation'),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('IP',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.white38)),
+                          Text(_ip,
+                              style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                  fontFamily: 'monospace')),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Country',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.white38)),
+                          Text('$_country · $_city',
+                              style: const TextStyle(
+                                  fontSize: 14, color: Colors.white70)),
+                        ],
+                      ),
+                    ],
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _showTrafficStats,
-                    icon: const Icon(Icons.query_stats, color: kBrandCyan),
-                    label: const Text('Traffic stats'),
-                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: ['WATCH', 'BROWSE', 'GHOST'].map((preset) {
+                    final selected = preset == _preset;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            side: BorderSide(
+                                color: selected ? kBrandPink : Colors.white24),
+                            backgroundColor: selected
+                                ? kBrandPink.withValues(alpha: 0.12)
+                                : Colors.transparent,
+                          ),
+                          onPressed: () => _setPreset(preset),
+                          child: Text(preset,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color:
+                                      selected ? kBrandPink : Colors.white54)),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                if (_statusDetail.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(_statusDetail,
+                      textAlign: TextAlign.center,
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.white38)),
                 ],
-              ),
-              const SizedBox(height: 16),
-              if (_poolStatus.isNotEmpty) ...[
-                Text(_poolStatus,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 11, color: kBrandCyan)),
+                const SizedBox(height: 24),
+                GestureDetector(
+                  onTap: _busy ? null : (_connected ? _disconnect : _connect),
+                  child: Container(
+                    width: 190,
+                    height: 190,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: _connected
+                          ? const LinearGradient(
+                              colors: [kBrandPink, kBrandCyan])
+                          : const LinearGradient(
+                              colors: [Color(0xFF16202B), Color(0xFF16202B)]),
+                      border: Border.all(
+                          color: _connected ? Colors.transparent : kBrandCyan,
+                          width: 3),
+                      boxShadow: [
+                        BoxShadow(
+                            color: (_connected ? kBrandPink : kBrandCyan)
+                                .withValues(alpha: 0.35),
+                            blurRadius: 40)
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: _busy
+                        ? const CircularProgressIndicator(color: kBrandCyan)
+                        : Text(_connected ? 'DISCONNECT' : 'CONNECT',
+                            style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: _connected ? Colors.white : kBrandCyan)),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _runLeakTest,
+                      icon: const Icon(Icons.science, color: kBrandCyan),
+                      label: const Text('Leak test'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _toggleRotation,
+                      icon: Icon(
+                        _rotationPaused ? Icons.play_arrow : Icons.pause,
+                        color: kBrandPink,
+                      ),
+                      label: Text(_rotationPaused
+                          ? 'Resume rotation'
+                          : 'Pause rotation'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _showTrafficStats,
+                      icon: const Icon(Icons.query_stats, color: kBrandCyan),
+                      label: const Text('Traffic stats'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (_poolStatus.isNotEmpty) ...[
+                  Text(_poolStatus,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 11, color: kBrandCyan)),
+                  const SizedBox(height: 8),
+                ],
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _fetchFreePool,
+                  icon: const Icon(Icons.cloud_download, color: kBrandCyan),
+                  label: const Text('Fetch Free Pool (live sources)',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _showConfigPicker,
+                  icon: const Icon(Icons.dns, color: kBrandPink),
+                  label: const Text('Pick a Free Pool config',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _showPasteSheet,
+                  icon: const Icon(Icons.edit_note, color: kBrandCyan),
+                  label: const Text('Paste WireGuard Config (Day 1)',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                const SizedBox(height: 24),
+                const Text(
+                    'Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
+                    style: TextStyle(fontSize: 11, color: Colors.white24)),
                 const SizedBox(height: 8),
               ],
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _fetchFreePool,
-                icon: const Icon(Icons.cloud_download, color: kBrandCyan),
-                label: const Text('Fetch Free Pool (live sources)',
-                    style: TextStyle(color: Colors.white70)),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _showConfigPicker,
-                icon: const Icon(Icons.dns, color: kBrandPink),
-                label: const Text('Pick a Free Pool config',
-                    style: TextStyle(color: Colors.white70)),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _showPasteSheet,
-                icon: const Icon(Icons.edit_note, color: kBrandCyan),
-                label: const Text('Paste WireGuard Config (Day 1)',
-                    style: TextStyle(color: Colors.white70)),
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                  'Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
-                  style: TextStyle(fontSize: 11, color: Colors.white24)),
-              const SizedBox(height: 8),
-            ],
             ),
           ),
         ),
