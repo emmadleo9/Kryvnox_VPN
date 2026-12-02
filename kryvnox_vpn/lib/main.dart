@@ -63,6 +63,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _killSwitch = true;
   bool _doh = true;
   bool _ipv6Block = true;
+  bool _rotationPaused = false;
   Timer? _rotationTimer;
   Timer? _ipTimer;
   StreamSubscription? _poolSub;
@@ -80,6 +81,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _killSwitch = StorageService.instance.getBoolPreference('kill_switch', defaultValue: true);
     _doh = StorageService.instance.getBoolPreference('doh', defaultValue: true);
     _ipv6Block = StorageService.instance.getBoolPreference('ipv6_block', defaultValue: true);
+    _rotationPaused =
+        StorageService.instance.getBoolPreference('rotation_paused');
 
     final savedConfig = StorageService.instance.getConfig('manual_wireguard');
     if (savedConfig != null && mounted) {
@@ -124,17 +127,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _hotRotate() async {
-    if (!_connected || _busy) return;
+    if (!_connected || _busy || _rotationPaused) return;
     setState(() {
-      _busy = true;
-      _statusDetail = 'Hot-swapping the gateway…';
+      _statusDetail =
+          'No pre-tested replacement gateway is available; keeping the current tunnel.';
     });
-    await _daemon.rotate();
-    if (_wgController.text.trim().isNotEmpty) {
-      await _daemon.connect('wireguard', _wgController.text.trim());
-      await _refreshIp();
-    }
-    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _toggleRotation() async {
+    final paused = !_rotationPaused;
+    setState(() => _rotationPaused = paused);
+    await StorageService.instance
+        .setPreference('rotation_paused', paused.toString());
   }
 
   Future<void> _refreshIp() async {
@@ -335,6 +339,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
   }
 
+  void _showTrafficStats() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kDark,
+      builder: (_) => TrafficStatsSheet(loadStats: _daemon.getTrafficStats),
+    );
+  }
+
   IconData _protoIcon(String p) {
     switch (p) {
       case 'openvpn':
@@ -447,9 +460,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
             children: [
               Align(
                 alignment: Alignment.topRight,
@@ -459,7 +474,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   icon: const Icon(Icons.settings_outlined, color: kBrandCyan),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(height: 24),
               Container(
                 width: 110,
                 height: 110,
@@ -488,7 +503,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       letterSpacing: 3)),
               const Text('Free. Private. We Never Watch You.',
                   style: TextStyle(fontSize: 12, color: Colors.white38)),
-              const Spacer(),
+              const SizedBox(height: 24),
               Text(_stateText,
                   style: TextStyle(
                       fontSize: 20,
@@ -601,6 +616,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
               ),
               const SizedBox(height: 24),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _runLeakTest,
+                    icon: const Icon(Icons.science, color: kBrandCyan),
+                    label: const Text('Leak test'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _toggleRotation,
+                    icon: Icon(
+                      _rotationPaused ? Icons.play_arrow : Icons.pause,
+                      color: kBrandPink,
+                    ),
+                    label: Text(
+                        _rotationPaused ? 'Resume rotation' : 'Pause rotation'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _showTrafficStats,
+                    icon: const Icon(Icons.query_stats, color: kBrandCyan),
+                    label: const Text('Traffic stats'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               if (_poolStatus.isNotEmpty) ...[
                 Text(_poolStatus,
                     textAlign: TextAlign.center,
@@ -627,12 +669,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 label: const Text('Paste WireGuard Config (Day 1)',
                     style: TextStyle(color: Colors.white70)),
               ),
-              const Spacer(),
+              const SizedBox(height: 24),
               const Text(
                   'Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
                   style: TextStyle(fontSize: 11, color: Colors.white24)),
               const SizedBox(height: 8),
             ],
+            ),
           ),
         ),
       ),

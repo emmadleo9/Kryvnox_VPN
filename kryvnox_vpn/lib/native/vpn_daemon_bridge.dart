@@ -28,6 +28,20 @@ class VpnDaemonBridge {
   String get currentProtocol => _currentProtocol;
   String get statusDetail => _statusDetail;
 
+  Future<Map<String, int>> getTrafficStats() async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Tunnel traffic statistics are only available on Android');
+    }
+    final stats =
+        await _channel.invokeMapMethod<String, int>('trafficStats');
+    if (stats == null ||
+        !stats.containsKey('rxBytes') ||
+        !stats.containsKey('txBytes')) {
+      throw StateError('Android returned incomplete tunnel statistics');
+    }
+    return stats;
+  }
+
   /// Start the Go daemon process.
   Future<bool> startDaemon() async {
     if (Platform.isAndroid) {

@@ -6,11 +6,13 @@ import android.net.VpnService
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.kryvnox.vpn/vpn"
         private const val VPN_PERMISSION_REQUEST = 41021
+        private val statsExecutor = Executors.newSingleThreadExecutor()
     }
 
     private var pendingResult: MethodChannel.Result? = null
@@ -35,7 +37,7 @@ class MainActivity : FlutterActivity() {
                     }
                     "stop" -> stopVpn(result)
                     "trafficStats" -> {
-                        Thread {
+                        statsExecutor.execute {
                             try {
                                 val stats = KryvnoxVpnService.readTrafficStats()
                                 runOnUiThread { result.success(stats) }
@@ -48,7 +50,7 @@ class MainActivity : FlutterActivity() {
                                     )
                                 }
                             }
-                        }.start()
+                        }
                     }
                     "isPrepared" -> result.success(VpnService.prepare(this) == null)
                     else -> result.notImplemented()
