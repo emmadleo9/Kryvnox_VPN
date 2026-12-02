@@ -1,23 +1,64 @@
 package dev.kryvnox.vpn;
 
-import android.app.Service;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Intent;
 import android.os.IBinder;
 import android.util.Log;
+import android.os.Build;
+import android.net.VpnService;
 
-public class KryvnoxVpnService extends Service {
+import com.wireguard.android.backend.Backend;
+import com.wireguard.android.backend.GoBackend;
+import com.wireguard.android.backend.Tunnel;
+import com.wireguard.config.Config;
+
+import java.io.StringReader;
+
+public class KryvnoxVpnService extends VpnService implements Tunnel {
     private static final String TAG = "KryvnoxVpnService";
+    public static final String ACTION_START = "dev.kryvnox.vpn.START";
+    public static final String ACTION_STOP = "dev.kryvnox.vpn.STOP";
+    public static final String EXTRA_CONFIG = "config";
+    private static final int NOTIFICATION_ID = 1;
+
+    private Backend backend;
+    private Tunnel.State state = Tunnel.State.DOWN;
 
     @Override
     public void onCreate() {
         super.onCreate();
         Log.d(TAG, "KryvnoxVpnService onCreate");
+        backend = new GoBackend(this);
+        createNotificationChannel();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.d(TAG, "KryvnoxVpnService onStartCommand");
-        return START_NOT_STICKY;
+        if (intent == null) {
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_STOP.equals(intent.getAction())) {
+            stopTunnel();
+            stopForeground(true);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_START.equals(intent.getAction())) {
+            String configText = intent.getStringExtra(EXTRA_CONFIG);
+            if (configText == null || configText.trim().isEmpty()) {
+                stopTunnel();
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            startForeground(NOTIFICATION_ID, buildNotification());
+            startTunnel(configText);
+        }
+        return START_STICKY;
     }
 
     @Override
@@ -28,7 +69,71 @@ public class KryvnoxVpnService extends Service {
 
     @Override
     public void onDestroy() {
+        stopTunnel();
         super.onDestroy();
         Log.d(TAG, "KryvnoxVpnService onDestroy");
+    }
+
+    private void startTunnel(String configText) {
+        try {
+            Config config = Config.parse(new StringReader(configText));
+            backend.setState(this, Tunnel.State.UP, config);
+        } catch (Exception error) {
+            Log.e(TAG, "Unable to start WireGuard tunnel", error);
+            state = Tunnel.State.DOWN;
+            stopForeground(true);
+            stopSelf();
+        }
+    }
+
+    private void stopTunnel() {
+        try {
+            if (backend != null) {
+                backend.setState(this, Tunnel.State.DOWN, null);
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "Unable to stop WireGuard tunnel", error);
+        }
+        state = Tunnel.State.DOWN;
+    }
+
+    @Override
+    public String getName() {
+        return "Kryvnox VPN";
+    }
+
+    @Override
+    public void onStateChange(Tunnel.State newState) {
+        state = newState;
+        Log.d(TAG, "WireGuard state: " + newState);
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    "kryvnox_vpn",
+                    "Kryvnox VPN",
+                    NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Shows when Kryvnox VPN is active");
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+            }
+        }
+    }
+
+    private Notification buildNotification() {
+        Notification.Builder builder;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            builder = new Notification.Builder(this, "kryvnox_vpn");
+        } else {
+            builder = new Notification.Builder(this);
+        }
+        return builder
+                .setSmallIcon(android.R.mipmap.sym_def_app_icon)
+                .setContentTitle("Kryvnox VPN")
+                .setContentText("VPN tunnel is active")
+                .setOngoing(true)
+                .build();
     }
 }

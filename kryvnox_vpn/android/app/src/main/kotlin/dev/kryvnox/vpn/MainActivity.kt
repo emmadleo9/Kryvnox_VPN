@@ -1,5 +1,80 @@
 package dev.kryvnox.vpn
 
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "dev.kryvnox.vpn/vpn"
+        private const val VPN_PERMISSION_REQUEST = 41021
+    }
+
+    private var pendingResult: MethodChannel.Result? = null
+    private var pendingConfig: String? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "prepare" -> prepareVpn(result)
+                    "start" -> {
+                        val config = call.argument<String>("config")
+                        if (config.isNullOrBlank()) {
+                            result.error("INVALID_CONFIG", "WireGuard config is required", null)
+                        } else {
+                            startVpn(config, result)
+                        }
+                    }
+                    "stop" -> stopVpn(result)
+                    "isPrepared" -> result.success(VpnService.prepare(this) == null)
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun prepareVpn(result: MethodChannel.Result) {
+        val intent = VpnService.prepare(this)
+        if (intent == null) {
+            result.success(true)
+            return
+        }
+        pendingResult = result
+        startActivityForResult(intent, VPN_PERMISSION_REQUEST)
+    }
+
+    private fun startVpn(config: String, result: MethodChannel.Result) {
+        val intent = Intent(this, KryvnoxVpnService::class.java).apply {
+            action = KryvnoxVpnService.ACTION_START
+            putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        result.success(true)
+    }
+
+    private fun stopVpn(result: MethodChannel.Result) {
+        val intent = Intent(this, KryvnoxVpnService::class.java).apply {
+            action = KryvnoxVpnService.ACTION_STOP
+        }
+        startService(intent)
+        result.success(true)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == VPN_PERMISSION_REQUEST) {
+            val granted = resultCode == Activity.RESULT_OK
+            pendingResult?.success(granted)
+            pendingResult = null
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+}

@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Bridge between Flutter UI and the local Go daemon (sing-box engine).
 /// Communicates via stdin/stdout JSON messages over a spawned process.
 class VpnDaemonBridge {
+  static const MethodChannel _channel =
+      MethodChannel('dev.kryvnox.vpn/vpn');
   Process? _process;
   final StreamController<String> _stdin = StreamController<String>.broadcast();
   final StreamController<Map<String, dynamic>> _stdout =
@@ -27,7 +30,7 @@ class VpnDaemonBridge {
   /// Start the Go daemon process.
   Future<bool> startDaemon() async {
     if (Platform.isAndroid) {
-      return false;
+      return true;
     }
 
     try {
@@ -133,11 +136,43 @@ class VpnDaemonBridge {
 
   Future<bool> connect(String protocol, String configText) async {
     if (Platform.isAndroid) {
-      _isConnected = true;
-      _currentProtocol = protocol;
-      _statusDetail = 'Connected (Android mock)';
-      onConnectionChanged?.call(true);
-      return true;
+      if (protocol != 'wireguard') {
+        const message = 'Only WireGuard is supported in the current build';
+        _statusDetail = message;
+        onError?.call(message);
+        return false;
+      }
+
+      try {
+        final prepared =
+            await _channel.invokeMethod<bool>('prepare') ?? false;
+        if (!prepared) {
+          const message = 'VPN permission was not granted';
+          _statusDetail = message;
+          onError?.call(message);
+          return false;
+        }
+
+        final started =
+            await _channel.invokeMethod<bool>('start', {'config': configText}) ??
+                false;
+        if (!started) {
+          const message = 'Unable to start the WireGuard tunnel';
+          _statusDetail = message;
+          onError?.call(message);
+          return false;
+        }
+
+        _isConnected = true;
+        _currentProtocol = protocol;
+        _statusDetail = 'Connecting to WireGuard';
+        onConnectionChanged?.call(true);
+        return true;
+      } on PlatformException catch (e) {
+        _statusDetail = e.message ?? 'Unable to start VPN';
+        onError?.call(_statusDetail);
+        return false;
+      }
     }
 
     try {
@@ -159,10 +194,17 @@ class VpnDaemonBridge {
 
   Future<void> disconnect() async {
     if (Platform.isAndroid) {
-      _isConnected = false;
-      _currentProtocol = '';
-      _statusDetail = '';
-      onConnectionChanged?.call(false);
+      try {
+        await _channel.invokeMethod<void>('stop');
+      } on PlatformException catch (e) {
+        _statusDetail = e.message ?? 'Unable to stop VPN';
+        onError?.call(_statusDetail);
+      } finally {
+        _isConnected = false;
+        _currentProtocol = '';
+        _statusDetail = '';
+        onConnectionChanged?.call(false);
+      }
       return;
     }
 
