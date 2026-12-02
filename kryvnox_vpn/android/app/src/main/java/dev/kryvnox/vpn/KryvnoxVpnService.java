@@ -22,6 +22,9 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static final String ACTION_START = "dev.kryvnox.vpn.START";
     public static final String ACTION_STOP = "dev.kryvnox.vpn.STOP";
     public static final String EXTRA_CONFIG = "config";
+    public static final String EXTRA_KILL_SWITCH = "killSwitch";
+    public static final String EXTRA_IPV6_BLOCK = "ipv6Block";
+    public static final String EXTRA_DOH = "doh";
     private static final int NOTIFICATION_ID = 1;
 
     private Backend backend;
@@ -57,7 +60,11 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                 return START_NOT_STICKY;
             }
             startForeground(NOTIFICATION_ID, buildNotification());
-            startTunnel(configText);
+            startTunnel(
+                    configText,
+                    intent.getBooleanExtra(EXTRA_KILL_SWITCH, true),
+                    intent.getBooleanExtra(EXTRA_IPV6_BLOCK, true),
+                    intent.getBooleanExtra(EXTRA_DOH, true));
         }
         return START_STICKY;
     }
@@ -75,10 +82,13 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         Log.d(TAG, "KryvnoxVpnService onDestroy");
     }
 
-    private void startTunnel(String configText) {
+    private void startTunnel(
+            String configText, boolean killSwitch, boolean ipv6Block, boolean doh) {
         try {
             Config config = Config.parse(
                     new BufferedReader(new StringReader(configText)));
+            Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
+                    + ", ipv6Block=" + ipv6Block + ", doh=" + doh);
             backend.setState(this, Tunnel.State.UP, config);
         } catch (Exception error) {
             Log.e(TAG, "Unable to start WireGuard tunnel", error);
