@@ -11,6 +11,7 @@ import io.nekohasekai.libbox.SystemProxyStatus
 
 class LibboxRuntime(private val service: VpnService) {
     private var commandServer: CommandServer? = null
+    private var setupDone = false
 
     @Synchronized
     fun start(config: String) {
@@ -18,33 +19,29 @@ class LibboxRuntime(private val service: VpnService) {
             throw IllegalStateException("sing-box is already running")
         }
 
-        @Synchronized
-        fun reload(config: String) {
-            val server = commandServer
-                ?: throw IllegalStateException("sing-box is not running")
-            server.startOrReloadService(config, OverrideOptions())
+        if (!setupDone) {
+            val files = service.filesDir
+            val setup = SetupOptions().apply {
+                setBasePath(files.absolutePath)
+                setWorkingPath(files.absolutePath)
+                setTempPath(service.cacheDir.absolutePath)
+                setFixAndroidStack(true)
+                setCommandServerListenPort(0)
+                setCommandServerSecret("")
+                setLogMaxLines(300)
+                setDebug(false)
+                setCrashReportSource("kryvnox")
+                setAppVersion("0.1.0")
+                setAppMarketingVersion("0.1.0")
+                setOomKillerEnabled(false)
+                setOomKillerDisabled(false)
+                setOomMemoryLimit(0)
+                setPowerReportEnabled(false)
+                setPlatformMetadata("{}")
+            }
+            Libbox.setup(setup)
+            setupDone = true
         }
-
-        val files = service.filesDir
-        val setup = SetupOptions().apply {
-            setBasePath(files.absolutePath)
-            setWorkingPath(files.absolutePath)
-            setTempPath(service.cacheDir.absolutePath)
-            setFixAndroidStack(true)
-            setCommandServerListenPort(0)
-            setCommandServerSecret("")
-            setLogMaxLines(300)
-            setDebug(false)
-            setCrashReportSource("kryvnox")
-            setAppVersion("0.1.0")
-            setAppMarketingVersion("0.1.0")
-            setOomKillerEnabled(false)
-            setOomKillerDisabled(false)
-            setOomMemoryLimit(0)
-            setPowerReportEnabled(false)
-            setPlatformMetadata("{}")
-        }
-        Libbox.setup(setup)
 
         val handler = object : CommandServerHandler {
             override fun serviceStop() {
@@ -89,6 +86,13 @@ class LibboxRuntime(private val service: VpnService) {
             server.close()
             throw error
         }
+    }
+
+    @Synchronized
+    fun reload(config: String) {
+        val server = commandServer
+            ?: throw IllegalStateException("sing-box is not running")
+        server.startOrReloadService(config, OverrideOptions())
     }
 
     @Synchronized
