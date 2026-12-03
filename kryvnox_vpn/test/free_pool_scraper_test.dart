@@ -55,7 +55,8 @@ void main() {
 
   test('VPNGate IDs retain their source and are stable across parses', () {
     final config = base64Encode(utf8.encode('[Interface]\nPrivateKey = key'));
-    final csv = 'id,entry.example,443,100,20,US,Public Node,0,0,0,0,0,0,0,$config';
+    final csv =
+        '# header\nid,entry.example,443,100,20,US,Public Node,0,0,0,0,0,0,0,$config';
     final scraper = FreePoolScraper();
     final first = scraper.parse(VpnSources.vpngate, csv).single;
     final second = scraper.parse(VpnSources.vpngate, csv).single;
