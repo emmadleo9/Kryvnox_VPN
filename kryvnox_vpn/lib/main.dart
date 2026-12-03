@@ -514,33 +514,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
-  /// Protocols the gateway path actually supports on Android.
-  /// Anything not listed here is explicitly rejected, never pretended.
-  static const Set<String> _supportedProtocols = {
-    'wireguard',
-    'openvpn',
-    'vless',
-    'vmess',
-    'shadowsocks',
-    'shadowsocks2022',
-    'trojan',
-    'shadowtls',
-  };
-
-  /// Protocols named in PLAN_V2 but not integrated/tested in this build.
-  /// Reported explicitly so users are never misled.
-  static const Set<String> _unsupportedProtocols = {
-    'amneziawg',
-    'ipsec',
-    'ikev1',
-    'softether',
-    'tinc',
-    'trojan-go',
-    'socks',
-    'socks4',
-    'socks5',
-  };
-
   Future<void> _disconnect() async {
     try {
       setState(() => _busy = true);

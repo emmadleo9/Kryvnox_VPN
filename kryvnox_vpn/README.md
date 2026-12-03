@@ -42,5 +42,20 @@ The build produces ARMv7 and ARM64 native libraries. GitHub Actions performs
 the same build before testing and packaging the debug APK. The final Android
 build and on-device route verification are still required.
 
+**ABI verification:** The generated `libbox-legacy.aar` contains both
+`jni/armeabi-v7a/libbox.so` and `jni/arm64-v8a/libbox.so`.
+
+## Security limitations (honest)
+
+- Tunnel startup only proves the engine accepted the config and established its
+  interface. It does **not** prove public peers are reachable, trustworthy, or safe.
+- Rotation reloads a replacement profile but does **not** preflight peer
+  reachability. Egress IP change is checked, but individual hop health is not.
+- Kill-switch, IPv6-block, and DoH preferences are **not all enforced** for every
+  connection type. The UI labels them as "not enforced" where applicable.
+- Public VPN endpoints are treated as untrusted. No anonymity or guaranteed
+  privacy is promised.
+- Do not use third-party public configs to access systems without authorization.
+
 The sing-box library is licensed under GPL-3.0. Review its license and
 distribution obligations before releasing an app that includes it.

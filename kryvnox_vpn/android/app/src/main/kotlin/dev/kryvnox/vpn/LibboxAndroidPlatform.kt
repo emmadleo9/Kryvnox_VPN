@@ -201,7 +201,10 @@ internal class LibboxAndroidPlatform(
     ) {
         while (prefixes.hasNext()) {
             val prefix = prefixes.next()
-            builder.addAddress(prefix.address(), prefix.prefix())
+            builder.addAddress(
+                java.net.InetAddress.getByName(prefix.address()),
+                prefix.prefix(),
+            )
         }
     }
 
@@ -211,7 +214,10 @@ internal class LibboxAndroidPlatform(
     ) {
         while (prefixes.hasNext()) {
             val prefix = prefixes.next()
-            builder.addRoute(prefix.address(), prefix.prefix())
+            builder.addRoute(
+                java.net.InetAddress.getByName(prefix.address()),
+                prefix.prefix(),
+            )
         }
     }
 
@@ -222,7 +228,8 @@ internal class LibboxAndroidPlatform(
         while (prefixes.hasNext()) {
             val prefix = prefixes.next()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                builder.excludeRoute(IpPrefix(prefix.address(), prefix.prefix()))
+                val addr = java.net.InetAddress.getByName(prefix.address())
+                builder.excludeRoute(IpPrefix(addr, prefix.prefix()))
             } else {
                 throw UnsupportedOperationException(
                     "This Android version cannot safely apply sing-box excluded routes",

@@ -50,10 +50,22 @@ android {
             }
         }
     }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs']
+        }
+    }
+}
+
+repositories {
+    flatDir {
+        dirs 'libs'
+    }
 }
 
 dependencies {
-    implementation files("libs/libbox-legacy.aar")
+    implementation(name: 'libbox-legacy', ext: 'aar')
     implementation "com.wireguard.android:tunnel:1.0.20260102"
 }
 
