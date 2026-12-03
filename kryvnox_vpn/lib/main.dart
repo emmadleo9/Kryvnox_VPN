@@ -71,6 +71,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Timer? _rotationTimer;
   Timer? _ipTimer;
   StreamSubscription? _poolSub;
+  final Object _rotationLock = Object();
+  bool _rotationInProgress = false;
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
