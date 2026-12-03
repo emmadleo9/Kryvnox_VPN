@@ -138,7 +138,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _hotRotate() async {
-    if (!_connected || _busy || _rotationPaused) return;
+    if (!_connected || _rotationPaused) return;
     if (_daemon.currentProtocol != 'singbox') {
       setState(() {
         _statusDetail =
@@ -146,28 +146,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
       });
       return;
     }
+    if (_rotationInProgress) {
+      setState(() => _statusDetail = 'A gateway rotation is already in progress.');
+      return;
+    }
 
     setState(() {
+      _rotationInProgress = true;
       _busy = true;
-      _statusDetail = 'Selecting and loading a replacement gateway…';
+      _statusDetail = 'Selecting and validating a replacement gateway…';
     });
+
     try {
-      final currentGateway = StorageService.instance.getActiveGateway();
-      if (currentGateway == null) {
-        throw StateError('No saved active gateway is available for rollback.');
-      }
-      final configs = StorageService.instance.getAllConfigs();
-      final configsById = {for (final config in configs) config.id: config};
-      final previousHops = currentGateway.hops.map((hop) {
-        final config = configsById[hop.configId];
-        if (config == null) {
-          throw StateError('Active gateway config ${hop.configId} is unavailable.');
-        }
-        return config;
-      }).toList();
-      final previousConfig =
-          _singBoxConfigBuilder.encodeGateway(previousHops);
-      final replacement = _createGatewayConfig(excludeActive: true);
+      final replacement = await _createValidatedGatewayConfig();
       await _daemon.rotateGateway(replacement.value);
       final egress = await IpService.getCurrentIp();
       if (egress['ip'] == null ||
@@ -175,7 +166,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           egress['ip'] == 'Offline' ||
           egress['ip'] == 'Unknown') {
         try {
-          await _daemon.rotateGateway(previousConfig);
+          await _daemon.rotateGateway(replacement.previousConfig);
         } catch (rollbackError) {
           throw StateError(
             'Replacement egress check failed and rollback failed: $rollbackError',
@@ -201,7 +192,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _statusDetail = 'Gateway rotation failed: $error';
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _rotationInProgress = false;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -226,6 +222,30 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return config;
     }).toList();
     return MapEntry(gateway, _singBoxConfigBuilder.encodeGateway(hops));
+  }
+
+  Future<_ValidatedGateway> _createValidatedGatewayConfig() async {
+    final currentGateway = StorageService.instance.getActiveGateway();
+    if (currentGateway == null) {
+      throw StateError('No saved active gateway is available for rollback.');
+    }
+    final configs = StorageService.instance.getAllConfigs();
+    final configsById = {for (final config in configs) config.id: config};
+    final previousHops = currentGateway.hops.map((hop) {
+      final config = configsById[hop.configId];
+      if (config == null) {
+        throw StateError('Active gateway config ${hop.configId} is unavailable.');
+      }
+      return config;
+    }).toList();
+    final previousConfig =
+        _singBoxConfigBuilder.encodeGateway(previousHops);
+    final replacement = _createGatewayConfig(excludeActive: true);
+    return _ValidatedGateway(
+      key: replacement.key,
+      value: replacement.value,
+      previousConfig: previousConfig,
+    );
   }
 
   Future<void> _connectGateway() async {
@@ -836,4 +856,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _wgController.dispose();
     super.dispose();
   }
+}
+
+class _ValidatedGateway {
+  final Gateway key;
+  final String value;
+  final String previousConfig;
+
+  _ValidatedGateway({
+    required this.key,
+    required this.value,
+    required this.previousConfig,
+  });
 }
