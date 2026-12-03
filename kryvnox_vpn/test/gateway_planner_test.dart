@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/models/vpn_config.dart';
+import 'package:kryvnox_vpn/services/free_pool_scraper.dart';
 import 'package:kryvnox_vpn/services/gateway_planner.dart';
+import 'package:kryvnox_vpn/services/sources.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 3);
@@ -55,6 +57,24 @@ void main() {
         now: now,
       ),
       throwsA(isA<GatewayPlanningException>()),
+    );
+  });
+
+  test('plans parsed Shadowsocks 2022 and ShadowTLS configs into their roles',
+      () {
+    final parsed = FreePoolScraper().parse(
+      VpnSources.v2rayfreeMain,
+      'ss://2022-blake3-aes-256-gcm:password@example.org:8388#🇩🇪\n'
+      'shadowtls://password@example.net:443?version=3#🇺🇸\n',
+    );
+    final gateway = GatewayPlanner().plan(
+      [_config('entry', 'wireguard', 'Pakistan'), ...parsed],
+      now: now,
+    );
+
+    expect(
+      gateway.hops.map((hop) => hop.protocol),
+      ['wireguard', 'shadowsocks2022', 'shadowtls'],
     );
   });
 }

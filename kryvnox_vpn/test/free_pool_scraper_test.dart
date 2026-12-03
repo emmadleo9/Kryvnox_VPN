@@ -25,17 +25,18 @@ void main() {
     final configs = FreePoolScraper().parse(
       VpnSources.v2rayfreeMain,
       'ss://2022-blake3-aes-256-gcm:password@example.org:8388#🇩🇪\n'
+      'ss://aes-256-gcm:password@example.org:8388#🇳🇱\n'
       'anytls://password@example.org:443#🇫🇷\n'
       'shadowtls://password@example.org:443?version=3#🇺🇸\n',
     );
 
     expect(
       configs.map((config) => config.protocol),
-      ['shadowsocks2022', 'anytls', 'shadowtls'],
+      ['shadowsocks2022', 'shadowsocks', 'anytls', 'shadowtls'],
     );
     expect(
       configs.map((config) => config.country),
-      ['Germany', 'France', 'United States'],
+      ['Germany', 'Netherlands', 'France', 'United States'],
     );
   });
 
