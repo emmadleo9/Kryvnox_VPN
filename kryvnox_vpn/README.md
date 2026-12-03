@@ -1,17 +1,28 @@
-# kryvnox_vpn
+# Kryvnox VPN
 
-A new Flutter project.
+Kryvnox is a Flutter VPN app prototype with an Android WireGuard tunnel, public
+configuration discovery, a three-hop gateway planner, and traffic statistics.
+The planner currently selects candidate hops; it does not yet create a
+three-hop tunnel. Android connections currently use WireGuard only.
 
-## Getting Started
+## Development
 
-This project is a starting point for a Flutter application.
+From `kryvnox_vpn`, run:
 
-A few resources to get you started if this is your first Flutter project:
+```powershell
+flutter pub get
+flutter test
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+The Android app depends on a generated sing-box `libbox-legacy.aar`. On Windows,
+build and install it with:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```powershell
+..\scripts\build-libbox-android.ps1
+```
+
+The build produces ARMv7 and ARM64 native libraries. GitHub Actions performs
+the same build before testing and packaging the debug APK.
+
+The sing-box library is licensed under GPL-3.0. Review its license and
+distribution obligations before releasing an app that includes it.
