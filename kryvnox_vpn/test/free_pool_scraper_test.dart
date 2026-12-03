@@ -53,6 +53,17 @@ void main() {
     expect(configs.single.name, '🇳🇱 Netherlands');
   });
 
+  test('VPNGate IDs retain their source and are stable across parses', () {
+    final config = base64Encode(utf8.encode('[Interface]\nPrivateKey = key'));
+    final csv = 'id,entry.example,443,100,20,US,Public Node,0,0,0,0,0,0,0,$config';
+    final scraper = FreePoolScraper();
+    final first = scraper.parse(VpnSources.vpngate, csv).single;
+    final second = scraper.parse(VpnSources.vpngate, csv).single;
+
+    expect(first.id, startsWith('vpngate_'));
+    expect(second.id, first.id);
+  });
+
   test('scrape counts only configs accepted by the storage callback', () async {
     var accepted = 0;
     final scraper = FreePoolScraper(

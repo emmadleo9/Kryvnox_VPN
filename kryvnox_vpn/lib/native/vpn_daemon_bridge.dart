@@ -215,6 +215,33 @@ class VpnDaemonBridge {
     }
   }
 
+  Future<void> rotateGateway(String configText) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('Gateway rotation is only available on Android');
+    }
+    if (!_isConnected || _currentProtocol != 'singbox') {
+      throw StateError('Connect a sing-box gateway before rotating it');
+    }
+    try {
+      final rotated =
+          await _channel.invokeMethod<bool>('rotateGateway', {'config': configText}) ??
+              false;
+      if (!rotated) {
+        throw PlatformException(
+          code: 'VPN_ROTATE_FAILED',
+          message: 'Android did not confirm the replacement gateway',
+        );
+      }
+      _statusDetail =
+          'Replacement tunnel loaded; remote peer reachability is unverified';
+      onStatusUpdate?.call(_statusDetail);
+    } on PlatformException catch (e) {
+      _statusDetail = e.message ?? 'Unable to rotate the gateway';
+      onError?.call(_statusDetail);
+      rethrow;
+    }
+  }
+
   Future<void> disconnect() async {
     if (Platform.isAndroid) {
       try {
@@ -232,6 +259,7 @@ class VpnDaemonBridge {
       } on PlatformException catch (e) {
         _statusDetail = e.message ?? 'Unable to stop VPN';
         onError?.call(_statusDetail);
+        rethrow;
       }
       return;
     }

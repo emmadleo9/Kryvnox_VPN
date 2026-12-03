@@ -29,6 +29,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private static final String TAG = "KryvnoxVpnService";
     public static final String ACTION_START = "dev.kryvnox.vpn.START";
     public static final String ACTION_STOP = "dev.kryvnox.vpn.STOP";
+    public static final String ACTION_ROTATE = "dev.kryvnox.vpn.ROTATE";
     public static final String EXTRA_CONFIG = "config";
     public static final String EXTRA_KILL_SWITCH = "killSwitch";
     public static final String EXTRA_IPV6_BLOCK = "ipv6Block";
@@ -77,6 +78,28 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                 } finally {
                     stopForeground(true);
                     stopSelf(startId);
+                }
+            });
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_ROTATE.equals(intent.getAction())) {
+            String configText = intent.getStringExtra(EXTRA_CONFIG);
+            ResultReceiver receiver = getResultReceiver(intent);
+            commandExecutor.execute(() -> {
+                try {
+                    if (!singBoxUp || singBoxRuntime == null) {
+                        throw new IllegalStateException(
+                                "Only an active sing-box gateway can be rotated");
+                    }
+                    if (configText == null || configText.trim().isEmpty()) {
+                        throw new IllegalArgumentException("Replacement gateway config is empty");
+                    }
+                    singBoxRuntime.reload(configText);
+                    sendResult(receiver, RESULT_STARTED, null);
+                } catch (Exception error) {
+                    Log.e(TAG, "Unable to rotate sing-box gateway", error);
+                    sendResult(receiver, RESULT_ERROR, error.getMessage());
                 }
             });
             return START_NOT_STICKY;

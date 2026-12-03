@@ -319,7 +319,11 @@ class SingBoxConfigBuilder {
           'type': 'vless',
           'uuid': uri.userInfo,
           if ((query['flow'] ?? '').isNotEmpty) 'flow': query['flow'],
-          'tls': _tlsOptions(query, reality: security == 'reality'),
+          'tls': _tlsOptions(
+            query,
+            reality: security == 'reality',
+            fallbackServerName: uri.host,
+          ),
           if (query['type'] != null) 'transport': _transport(query),
         });
         break;
@@ -329,20 +333,28 @@ class SingBoxConfigBuilder {
         final vmessPort = int.tryParse('${settings['port']}');
         final uuid = (settings['id'] ?? '').toString();
         final network = (settings['net'] ?? 'tcp').toString().toLowerCase();
+        final vmessSecurity = _vmessSecurity('${settings['scy'] ?? 'auto'}');
+        final vmessTls = '${settings['tls'] ?? ''}'.toLowerCase() == 'tls';
         if (vmessHost.isEmpty || vmessPort == null || uuid.isEmpty) {
           throw SingBoxConfigException('VMess config is missing server fields.');
+        }
+        if (vmessSecurity == 'none' && !vmessTls) {
+          throw SingBoxConfigException(
+            'VMess config has neither TLS nor VMess payload encryption.',
+          );
         }
         common
           ..['server'] = vmessHost
           ..['server_port'] = vmessPort
           ..['type'] = 'vmess'
           ..['uuid'] = uuid
-          ..['security'] = _vmessSecurity('${settings['scy'] ?? 'auto'}');
-          if ('${settings['tls'] ?? ''}'.toLowerCase() == 'tls') {
+          ..['security'] = vmessSecurity;
+          if (vmessTls) {
             common['tls'] = _tlsOptions({
               'sni': '${settings['sni'] ?? settings['host'] ?? vmessHost}',
               'alpn': '${settings['alpn'] ?? ''}',
-            });
+              'insecure': settings['allowInsecure']?.toString() ?? '',
+            }, fallbackServerName: vmessHost);
           }
           if (network != 'tcp') {
             common['transport'] = _transport({
@@ -357,11 +369,16 @@ class SingBoxConfigBuilder {
         common.addAll({
           'type': 'trojan',
           'password': uri.userInfo,
-          'tls': _tlsOptions(query),
+          'tls': _tlsOptions(query, fallbackServerName: uri.host),
           if (query['type'] != null) 'transport': _transport(query),
         });
         break;
       case 'ss':
+        if (query.containsKey('plugin')) {
+          throw SingBoxConfigException(
+            'Shadowsocks plugin options are not supported.',
+          );
+        }
         final credentials = _shadowsocksCredentials(uri);
         common.addAll({
           'type': 'shadowsocks',
@@ -558,9 +575,19 @@ class SingBoxConfigBuilder {
       throw SingBoxConfigException('Invalid Shadowsocks method or password.');
     }
     final method = userInfo.substring(0, separator);
-    if (method == 'none' || method == 'plain') {
+    const secureMethods = {
+      'aes-128-gcm',
+      'aes-192-gcm',
+      'aes-256-gcm',
+      'chacha20-ietf-poly1305',
+      'xchacha20-ietf-poly1305',
+      '2022-blake3-aes-128-gcm',
+      '2022-blake3-aes-256-gcm',
+      '2022-blake3-chacha20-poly1305',
+    };
+    if (!secureMethods.contains(method)) {
       throw SingBoxConfigException(
-        'Shadowsocks config does not use an encryption method.',
+        'Shadowsocks method "$method" is not an allowed AEAD cipher.',
       );
     }
     return (method, userInfo.substring(separator + 1));

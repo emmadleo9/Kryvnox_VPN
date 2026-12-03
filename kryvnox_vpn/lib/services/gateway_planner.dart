@@ -17,13 +17,10 @@ class GatewayPlanner {
   static const hopOneProtocols = {
     'wireguard',
     'openvpn',
-    'ipsec',
-    'ikev1',
-    'softether',
-    'amneziawg',
   };
 
   static const hopTwoProtocols = {
+    'shadowsocks',
     'shadowsocks2022',
     'shadowsocks_2022',
     'vless',
@@ -31,13 +28,10 @@ class GatewayPlanner {
     'hysteria2',
     'hy2',
     'anytls',
-    'tinc',
   };
 
   static const hopThreeProtocols = {
     'trojan',
-    'trojan-go',
-    'trojan_go',
     'shadowtls',
   };
 

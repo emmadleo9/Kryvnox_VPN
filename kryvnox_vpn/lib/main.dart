@@ -3,8 +3,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'native/vpn_daemon_bridge.dart';
+import 'models/gateway.dart';
 import 'models/vpn_config.dart';
 import 'services/free_pool_manager.dart';
+import 'services/gateway_planner.dart';
+import 'services/singbox_config_builder.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 import 'widgets/traffic_stats_sheet.dart';
@@ -70,6 +73,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   StreamSubscription? _poolSub;
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
+  final GatewayPlanner _gatewayPlanner = GatewayPlanner();
+  final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
 
   @override
   void initState() {
@@ -132,10 +137,121 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   Future<void> _hotRotate() async {
     if (!_connected || _busy || _rotationPaused) return;
+    if (_daemon.currentProtocol != 'singbox') {
+      setState(() {
+        _statusDetail =
+            'Automatic rotation is available for sing-box gateways, not manual WireGuard.';
+      });
+      return;
+    }
+
     setState(() {
-      _statusDetail =
-          'No pre-tested replacement gateway is available; keeping the current tunnel.';
+      _busy = true;
+      _statusDetail = 'Selecting and loading a replacement gateway…';
     });
+    try {
+      final currentGateway = StorageService.instance.getActiveGateway();
+      if (currentGateway == null) {
+        throw StateError('No saved active gateway is available for rollback.');
+      }
+      final configs = StorageService.instance.getAllConfigs();
+      final configsById = {for (final config in configs) config.id: config};
+      final previousHops = currentGateway.hops.map((hop) {
+        final config = configsById[hop.configId];
+        if (config == null) {
+          throw StateError('Active gateway config ${hop.configId} is unavailable.');
+        }
+        return config;
+      }).toList();
+      final previousConfig =
+          _singBoxConfigBuilder.encodeGateway(previousHops);
+      final replacement = _createGatewayConfig(excludeActive: true);
+      await _daemon.rotateGateway(replacement.value);
+      final egress = await IpService.getCurrentIp();
+      if (egress['ip'] == null ||
+          egress['ip']!.isEmpty ||
+          egress['ip'] == 'Offline' ||
+          egress['ip'] == 'Unknown') {
+        try {
+          await _daemon.rotateGateway(previousConfig);
+        } catch (rollbackError) {
+          throw StateError(
+            'Replacement egress check failed and rollback failed: $rollbackError',
+          );
+        }
+        throw StateError(
+          'Replacement gateway failed its egress check; previous route restored.',
+        );
+      }
+      replacement.key.isActive = true;
+      await StorageService.instance.saveGateway(replacement.key);
+      if (!mounted) return;
+      setState(() {
+        _ip = egress['ip'] ?? 'Unknown';
+        _country = egress['country'] ?? '-';
+        _city = egress['city'] ?? '-';
+        _statusDetail =
+            'Replacement egress check passed; individual hop health is unverified.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _statusDetail = 'Gateway rotation failed: $error';
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  MapEntry<Gateway, String> _createGatewayConfig({bool excludeActive = false}) {
+    final storedConfigs = StorageService.instance.getAllConfigs();
+    final activeGateway = StorageService.instance.getActiveGateway();
+    final excludedIds = excludeActive
+        ? activeGateway?.hops.map((hop) => hop.configId).toSet() ?? <String>{}
+        : <String>{};
+    final candidates =
+        storedConfigs.where((config) => !excludedIds.contains(config.id)).toList();
+    final gateway = _gatewayPlanner.plan(
+      candidates,
+      now: DateTime.now(),
+    );
+    final configsById = {for (final config in candidates) config.id: config};
+    final hops = gateway.hops.map((hop) {
+      final config = configsById[hop.configId];
+      if (config == null) {
+        throw StateError('Selected gateway config ${hop.configId} disappeared.');
+      }
+      return config;
+    }).toList();
+    return MapEntry(gateway, _singBoxConfigBuilder.encodeGateway(hops));
+  }
+
+  Future<void> _connectGateway() async {
+    if (_busy || _connected) return;
+    setState(() {
+      _busy = true;
+      _statusDetail = 'Preparing a supported 3-hop gateway…';
+    });
+    try {
+      final candidate = _createGatewayConfig();
+      final connected = await _daemon.connect('singbox', candidate.value);
+      if (!connected) {
+        throw StateError('Android did not confirm the sing-box tunnel start.');
+      }
+      candidate.key.isActive = true;
+      await StorageService.instance.saveGateway(candidate.key);
+      if (!mounted) return;
+      setState(() {
+        _statusDetail =
+            '3-hop tunnel started; peer reachability and server trust are unverified.';
+      });
+      await _refreshIp();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Unable to start a 3-hop gateway: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _toggleRotation() async {
@@ -237,6 +353,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _usePoolConfig(VpnConfig c) {
+    if (c.protocol.toLowerCase() != 'wireguard') {
+      setState(() {
+        _statusDetail =
+            'Choose a 3-hop gateway to use public ${c.protocol} configs.';
+      });
+      return;
+    }
     setState(() => _statusDetail = 'Using ${c.name} (${c.protocol})');
     _daemon.connect(c.protocol, c.rawConfig).then((ok) async {
       if (ok) {
@@ -275,9 +398,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Kill switch',
+                  title: const Text('Kill switch (not enforced)',
                       style: TextStyle(color: Colors.white)),
-                  subtitle: const Text('Block traffic outside the tunnel',
+                  subtitle: const Text(
+                      'Enable Always-on VPN and lockdown in Android system settings',
                       style: TextStyle(color: Colors.white38)),
                   value: _killSwitch,
                   onChanged: (value) async {
@@ -289,9 +413,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('DNS over HTTPS',
+                  title: const Text('DNS over HTTPS (sing-box only)',
                       style: TextStyle(color: Colors.white)),
-                  subtitle: const Text('Use Cloudflare and Quad9 resolvers',
+                  subtitle: const Text(
+                      'WireGuard DNS remains controlled by its config',
                       style: TextStyle(color: Colors.white38)),
                   value: _doh,
                   onChanged: (value) async {
@@ -303,9 +428,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Block IPv6',
+                  title: const Text('Block IPv6 (not enforced)',
                       style: TextStyle(color: Colors.white)),
-                  subtitle: const Text('Prevent IPv6 traffic leaks',
+                  subtitle: const Text(
+                      'The current Android service does not block IPv6',
                       style: TextStyle(color: Colors.white38)),
                   value: _ipv6Block,
                   onChanged: (value) async {
@@ -371,6 +497,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       setState(() => _busy = true);
       await _daemon.disconnect();
+      await StorageService.instance.rotateGateway();
       await _refreshIp();
     } catch (e) {
       if (mounted) setState(() => _statusDetail = 'Disconnect failed: $e');
@@ -673,6 +800,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
+                  onPressed: _busy || _connected ? null : _connectGateway,
+                  icon: const Icon(Icons.alt_route, color: kBrandCyan),
+                  label: const Text('Connect 3-hop gateway',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
                   onPressed: _busy ? null : _showPasteSheet,
                   icon: const Icon(Icons.edit_note, color: kBrandCyan),
                   label: const Text('Paste WireGuard Config (Day 1)',
@@ -680,7 +814,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 const SizedBox(height: 24),
                 const Text(
-                    'Mode: Manual WireGuard · Hop 1 only · Daemon: Go sing-box',
+                    'Android: WireGuard or supported 3-hop sing-box route',
                     style: TextStyle(fontSize: 11, color: Colors.white24)),
                 const SizedBox(height: 8),
               ],

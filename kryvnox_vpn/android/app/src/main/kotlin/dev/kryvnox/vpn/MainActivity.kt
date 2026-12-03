@@ -46,6 +46,18 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "stop" -> stopVpn(result)
+                    "rotateGateway" -> {
+                        val config = call.argument<String>("config")
+                        if (config.isNullOrBlank()) {
+                            result.error(
+                                "INVALID_CONFIG",
+                                "Replacement gateway config is required",
+                                null
+                            )
+                        } else {
+                            rotateGateway(config, result)
+                        }
+                    }
                     "trafficStats" -> {
                         statsExecutor.execute {
                             try {
@@ -126,6 +138,23 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun rotateGateway(config: String, result: MethodChannel.Result) {
+        val receiver = createServiceResultReceiver(result, "rotate")
+        val intent = Intent(this, KryvnoxVpnService::class.java).apply {
+            action = KryvnoxVpnService.ACTION_ROTATE
+            putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
+            putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
+        }
+        try {
+            startService(intent)
+        } catch (error: Exception) {
+            receiver.send(
+                KryvnoxVpnService.RESULT_ERROR,
+                Bundle().apply { putString("error", error.message) }
+            )
+        }
+    }
+
     private fun createServiceResultReceiver(
         result: MethodChannel.Result,
         operation: String
@@ -144,10 +173,9 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 handler.removeCallbacks(timeout)
-                val expectedCode = if (operation == "start") {
-                    KryvnoxVpnService.RESULT_STARTED
-                } else {
-                    KryvnoxVpnService.RESULT_STOPPED
+                val expectedCode = when (operation) {
+                    "start", "rotate" -> KryvnoxVpnService.RESULT_STARTED
+                    else -> KryvnoxVpnService.RESULT_STOPPED
                 }
                 if (resultCode == expectedCode) {
                     result.success(true)

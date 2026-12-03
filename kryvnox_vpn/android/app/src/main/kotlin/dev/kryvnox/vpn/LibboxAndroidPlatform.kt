@@ -4,6 +4,7 @@ import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import io.nekohasekai.libbox.BridgeOptions
@@ -11,7 +12,6 @@ import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.InterfaceUpdateListener
 import io.nekohasekai.libbox.LocalDNSTransport
-import io.nekohasekai.libbox.NeighborEntryIterator
 import io.nekohasekai.libbox.NeighborUpdateListener
 import io.nekohasekai.libbox.NetworkInterface
 import io.nekohasekai.libbox.NetworkInterfaceIterator
@@ -24,8 +24,6 @@ import io.nekohasekai.libbox.ShellSession
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
-import java.io.FileDescriptor
-import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 
 internal class LibboxAndroidPlatform(
@@ -92,7 +90,14 @@ internal class LibboxAndroidPlatform(
         }
         val previous = networkCallbacks.putIfAbsent(listener, callback)
         if (previous == null) {
-            connectivity.registerDefaultNetworkCallback(callback)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                connectivity.registerDefaultNetworkCallback(callback)
+            } else {
+                connectivity.registerNetworkCallback(
+                    NetworkRequest.Builder().build(),
+                    callback,
+                )
+            }
         }
     }
 

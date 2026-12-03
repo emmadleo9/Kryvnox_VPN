@@ -18,6 +18,13 @@ class LibboxRuntime(private val service: VpnService) {
             throw IllegalStateException("sing-box is already running")
         }
 
+        @Synchronized
+        fun reload(config: String) {
+            val server = commandServer
+                ?: throw IllegalStateException("sing-box is not running")
+            server.startOrReloadService(config, OverrideOptions())
+        }
+
         val files = service.filesDir
         val setup = SetupOptions().apply {
             setBasePath(files.absolutePath)
