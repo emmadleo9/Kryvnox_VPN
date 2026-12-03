@@ -118,7 +118,7 @@ class FreePoolScraper {
       final name = cells[6];
       final base64Ovpn = cells[14];
 
-      final id = 'vpngate_${host}_$port'.hashCode.toString();
+      final id = _stableId('vpngate', '$host:$port');
       out.add(VpnConfig(
         id: id,
         name: '$name ($country)',
@@ -238,7 +238,7 @@ class FreePoolScraper {
 
   VpnConfig _make(VpnSource source, String protocol, String country,
       String name, String uri) {
-    final id = '${source.id}_${uri.hashCode}';
+    final id = _stableId(source.id, uri);
     return VpnConfig(
       id: id,
       name: name.isEmpty ? '${source.name} · $protocol' : name,
@@ -275,6 +275,14 @@ class FreePoolScraper {
       return utf8.decode(base64.decode(normalized), allowMalformed: true);
     } catch (_) {
       return null;
+    }
+
+    String _stableId(String namespace, String value) {
+      var hash = 0x811c9dc5;
+      for (final unit in value.codeUnits) {
+        hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+      }
+      return '${namespace}_${hash.toRadixString(16).padLeft(8, '0')}';
     }
   }
 
