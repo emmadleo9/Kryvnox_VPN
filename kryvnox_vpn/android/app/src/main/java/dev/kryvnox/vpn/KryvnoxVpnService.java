@@ -10,6 +10,7 @@ import android.os.ResultReceiver;
 import android.util.Log;
 import android.os.Build;
 import android.net.VpnService;
+import android.net.TrafficStats;
 
 import com.wireguard.android.backend.Backend;
 import com.wireguard.android.backend.GoBackend;
@@ -32,6 +33,9 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static final String EXTRA_KILL_SWITCH = "killSwitch";
     public static final String EXTRA_IPV6_BLOCK = "ipv6Block";
     public static final String EXTRA_DOH = "doh";
+    public static final String EXTRA_ENGINE = "engine";
+    public static final String ENGINE_WIREGUARD = "wireguard";
+    public static final String ENGINE_SINGBOX = "singbox";
     public static final String EXTRA_RESULT_RECEIVER = "resultReceiver";
     public static final int RESULT_STARTED = 1;
     public static final int RESULT_STOPPED = 2;
@@ -39,6 +43,8 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private static final int NOTIFICATION_ID = 1;
 
     private Backend backend;
+    private LibboxRuntime singBoxRuntime;
+    private volatile boolean singBoxUp;
     private volatile Tunnel.State state = Tunnel.State.DOWN;
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private static KryvnoxVpnService instance;
@@ -78,24 +84,39 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
         if (ACTION_START.equals(intent.getAction())) {
             String configText = intent.getStringExtra(EXTRA_CONFIG);
+            String engine = intent.getStringExtra(EXTRA_ENGINE);
             ResultReceiver receiver = getResultReceiver(intent);
             if (configText == null || configText.trim().isEmpty()) {
-                sendResult(receiver, RESULT_ERROR, "WireGuard config is required");
+                sendResult(receiver, RESULT_ERROR, "Tunnel config is required");
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            startForeground(NOTIFICATION_ID, buildNotification("Starting WireGuard tunnel"));
+            if (!ENGINE_WIREGUARD.equals(engine) && !ENGINE_SINGBOX.equals(engine)) {
+                sendResult(receiver, RESULT_ERROR, "Unsupported Android tunnel engine");
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            startForeground(NOTIFICATION_ID, buildNotification(
+                    ENGINE_SINGBOX.equals(engine)
+                            ? "Starting sing-box multi-hop tunnel"
+                            : "Starting WireGuard tunnel"));
             boolean killSwitch = intent.getBooleanExtra(EXTRA_KILL_SWITCH, true);
             boolean ipv6Block = intent.getBooleanExtra(EXTRA_IPV6_BLOCK, true);
             boolean doh = intent.getBooleanExtra(EXTRA_DOH, true);
             commandExecutor.execute(() -> {
                 try {
-                    startTunnel(configText, killSwitch, ipv6Block, doh);
+                    if (ENGINE_SINGBOX.equals(engine)) {
+                        startSingBox(configText);
+                    } else {
+                        startTunnel(configText, killSwitch, ipv6Block, doh);
+                    }
                     NotificationManager manager = getSystemService(NotificationManager.class);
                     if (manager != null) {
                         manager.notify(
                                 NOTIFICATION_ID,
-                                buildNotification("WireGuard tunnel started"));
+                                buildNotification(ENGINE_SINGBOX.equals(engine)
+                                        ? "sing-box tunnel started"
+                                        : "WireGuard tunnel started"));
                     }
                     sendResult(receiver, RESULT_STARTED, null);
                 } catch (Exception error) {
@@ -138,9 +159,20 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     public static Map<String, Long> readTrafficStats() throws Exception {
         KryvnoxVpnService service = instance;
-        if (service == null || service.backend == null
-                || service.state != Tunnel.State.UP) {
+        if (service == null || (!service.singBoxUp
+                && (service.backend == null || service.state != Tunnel.State.UP))) {
             throw new IllegalStateException("VPN tunnel is not connected");
+        }
+        if (service.singBoxUp) {
+            long rx = TrafficStats.getUidRxBytes(service.getApplicationInfo().uid);
+            long tx = TrafficStats.getUidTxBytes(service.getApplicationInfo().uid);
+            if (rx == TrafficStats.UNSUPPORTED || tx == TrafficStats.UNSUPPORTED) {
+                throw new IllegalStateException("Android traffic statistics are unavailable");
+            }
+            Map<String, Long> result = new HashMap<>();
+            result.put("rxBytes", rx);
+            result.put("txBytes", tx);
+            return result;
         }
         Statistics stats = service.backend.getStatistics(service);
         Map<String, Long> result = new HashMap<>();
@@ -152,6 +184,9 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private void startTunnel(
             String configText, boolean killSwitch, boolean ipv6Block, boolean doh)
             throws Exception {
+        if (singBoxUp) {
+            throw new IllegalStateException("Stop the sing-box tunnel before starting WireGuard");
+        }
         Config config = Config.parse(
                 new BufferedReader(new StringReader(configText)));
         Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
@@ -163,10 +198,27 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     private void stopTunnel() throws Exception {
-        if (backend != null) {
+        if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
+            singBoxRuntime.stop();
+            singBoxUp = false;
+        }
+        if (backend != null && state != Tunnel.State.DOWN) {
             backend.setState(this, Tunnel.State.DOWN, null);
         }
         state = Tunnel.State.DOWN;
+    }
+
+    private void startSingBox(String configText) throws Exception {
+        if (state == Tunnel.State.UP) {
+            throw new IllegalStateException("Stop the WireGuard tunnel before starting sing-box");
+        }
+        if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
+            throw new IllegalStateException("A sing-box tunnel is already active");
+        }
+        LibboxRuntime runtime = new LibboxRuntime(this);
+        runtime.start(configText);
+        singBoxRuntime = runtime;
+        singBoxUp = true;
     }
 
     private ResultReceiver getResultReceiver(Intent intent) {

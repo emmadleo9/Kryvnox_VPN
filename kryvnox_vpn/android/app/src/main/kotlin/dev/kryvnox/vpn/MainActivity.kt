@@ -31,13 +31,18 @@ class MainActivity : FlutterActivity() {
                     "prepare" -> prepareVpn(result)
                     "start" -> {
                         val config = call.argument<String>("config")
+                        val engine = call.argument<String>("engine")
+                            ?: KryvnoxVpnService.ENGINE_WIREGUARD
                         val killSwitch = call.argument<Boolean>("killSwitch") ?: true
                         val ipv6Block = call.argument<Boolean>("ipv6Block") ?: true
                         val doh = call.argument<Boolean>("doh") ?: true
                         if (config.isNullOrBlank()) {
-                            result.error("INVALID_CONFIG", "WireGuard config is required", null)
+                            result.error("INVALID_CONFIG", "Tunnel config is required", null)
+                        } else if (engine != KryvnoxVpnService.ENGINE_WIREGUARD &&
+                            engine != KryvnoxVpnService.ENGINE_SINGBOX) {
+                            result.error("INVALID_ENGINE", "Unsupported tunnel engine", null)
                         } else {
-                            startVpn(config, killSwitch, ipv6Block, doh, result)
+                            startVpn(config, engine, killSwitch, ipv6Block, doh, result)
                         }
                     }
                     "stop" -> stopVpn(result)
@@ -75,6 +80,7 @@ class MainActivity : FlutterActivity() {
 
     private fun startVpn(
         config: String,
+        engine: String,
         killSwitch: Boolean,
         ipv6Block: Boolean,
         doh: Boolean,
@@ -84,6 +90,7 @@ class MainActivity : FlutterActivity() {
         val intent = Intent(this, KryvnoxVpnService::class.java).apply {
             action = KryvnoxVpnService.ACTION_START
             putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
+            putExtra(KryvnoxVpnService.EXTRA_ENGINE, engine)
             putExtra(KryvnoxVpnService.EXTRA_KILL_SWITCH, killSwitch)
             putExtra(KryvnoxVpnService.EXTRA_IPV6_BLOCK, ipv6Block)
             putExtra(KryvnoxVpnService.EXTRA_DOH, doh)

@@ -149,8 +149,9 @@ class VpnDaemonBridge {
 
   Future<bool> connect(String protocol, String configText) async {
     if (Platform.isAndroid) {
-      if (protocol != 'wireguard') {
-        const message = 'Only WireGuard is supported in the current build';
+      if (protocol != 'wireguard' && protocol != 'singbox') {
+        const message =
+            'Android supports manual WireGuard or a compiled sing-box gateway';
         _statusDetail = message;
         onError?.call(message);
         return false;
@@ -167,6 +168,7 @@ class VpnDaemonBridge {
 
         final started = await _channel.invokeMethod<bool>('start', {
               'config': configText,
+              'engine': protocol == 'singbox' ? 'singbox' : 'wireguard',
               'killSwitch': StorageService.instance
                   .getBoolPreference('kill_switch', defaultValue: true),
               'ipv6Block': StorageService.instance
@@ -184,7 +186,9 @@ class VpnDaemonBridge {
 
         _isConnected = true;
         _currentProtocol = protocol;
-        _statusDetail = 'Connected to WireGuard';
+        _statusDetail = protocol == 'singbox'
+            ? 'sing-box tunnel started; peer reachability is not confirmed'
+            : 'WireGuard tunnel started; peer reachability is not confirmed';
         onConnectionChanged?.call(true);
         return true;
       } on PlatformException catch (e) {
