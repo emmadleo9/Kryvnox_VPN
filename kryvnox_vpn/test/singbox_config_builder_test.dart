@@ -74,12 +74,13 @@ void main() {
       ),
     ]);
 
-    final endpoint = (config['endpoints'] as List).single as Map;
-    expect(endpoint['type'], 'openvpn-client');
-    expect(endpoint['network'], 'udp');
-    expect(endpoint['username'], 'vpn');
-    expect(endpoint['password'], 'vpn');
-    expect((endpoint['tls'] as Map)['control_wrap']['direction'], 'client');
+    final outbounds = config['outbounds'] as List;
+    final entry = outbounds[0] as Map;
+    expect(entry['type'], 'openvpn-client');
+    expect(entry['network'], 'udp');
+    expect(entry['username'], 'vpn');
+    expect(entry['password'], 'vpn');
+    expect((entry['tls'] as Map)['control_wrap']['direction'], 'client');
   });
 
   test('rejects a route unless it has exactly three unique configurations', () {
