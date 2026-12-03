@@ -31,14 +31,14 @@ void main() {
       ),
     ]);
 
-    final endpoint = (config['endpoints'] as List).single as Map;
     final outbounds = config['outbounds'] as List;
-    final middle = outbounds[0] as Map;
-    final exit = outbounds[1] as Map;
+    final entry = outbounds[0] as Map;
+    final middle = outbounds[1] as Map;
+    final exit = outbounds[2] as Map;
     final route = config['route'] as Map;
 
-    expect(endpoint['type'], 'wireguard');
-    expect(endpoint['tag'], 'hop-1');
+    expect(entry['type'], 'wireguard');
+    expect(entry['tag'], 'hop-1');
     expect(middle['type'], 'vless');
     expect(middle['detour'], 'hop-1');
     expect(exit['type'], 'trojan');
