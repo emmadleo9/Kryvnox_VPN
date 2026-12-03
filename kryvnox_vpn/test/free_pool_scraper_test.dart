@@ -21,6 +21,37 @@ void main() {
     expect(configs.single, isA<VpnConfig>());
   });
 
+  test('parser identifies Shadowsocks 2022 and ShadowTLS protocol roles', () {
+    final configs = FreePoolScraper().parse(
+      VpnSources.v2rayfreeMain,
+      'ss://2022-blake3-aes-256-gcm:password@example.org:8388#🇩🇪\n'
+      'anytls://password@example.org:443#🇫🇷\n'
+      'shadowtls://password@example.org:443?version=3#🇺🇸\n',
+    );
+
+    expect(
+      configs.map((config) => config.protocol),
+      ['shadowsocks2022', 'anytls', 'shadowtls'],
+    );
+    expect(
+      configs.map((config) => config.country),
+      ['Germany', 'France', 'United States'],
+    );
+  });
+
+  test('VMess country is inferred from its remark', () {
+    final payload = base64Encode(utf8.encode(
+      '{"add":"node.example","port":"443","id":"uuid","ps":"🇳🇱 Netherlands"}',
+    ));
+    final configs = FreePoolScraper().parse(
+      VpnSources.v2rayfreeMain,
+      'vmess://$payload',
+    );
+
+    expect(configs.single.country, 'Netherlands');
+    expect(configs.single.name, '🇳🇱 Netherlands');
+  });
+
   test('scrape counts only configs accepted by the storage callback', () async {
     var accepted = 0;
     final scraper = FreePoolScraper(

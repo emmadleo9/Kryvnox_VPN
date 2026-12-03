@@ -144,7 +144,7 @@ class FreePoolScraper {
     return _parsePlainLinks(body, source, maxConfigs);
   }
 
-  /// Plain link list: one `vless://`, `vmess://`, `trojan://`, `ss://` per line.
+  /// Plain link list with one supported proxy URI per line.
   List<VpnConfig> _parsePlainLinks(
       String body, VpnSource source, int maxConfigs) {
     final out = <VpnConfig>[];
@@ -176,11 +176,17 @@ class FreePoolScraper {
         protocol = 'trojan';
         break;
       case 'ss':
-        protocol = 'shadowsocks';
+        protocol = _isShadowsocks2022(uri) ? 'shadowsocks2022' : 'shadowsocks';
         break;
       case 'hy2':
       case 'hysteria2':
         protocol = 'hysteria2';
+        break;
+      case 'anytls':
+        protocol = 'anytls';
+        break;
+      case 'shadowtls':
+        protocol = 'shadowtls';
         break;
       case 'tuic':
         protocol = 'tuic';
@@ -198,8 +204,11 @@ class FreePoolScraper {
       try {
         final json =
             jsonDecode(_decodeBase64Str(payload) ?? '') as Map<String, dynamic>;
-        country = _flagToCountry(json['add']?.toString() ?? '');
         name = (json['ps'] ?? json['remark'] ?? '').toString();
+          country = _flagToCountry(name);
+          if (country == 'Unknown') {
+            country = _flagToCountry(json['add']?.toString() ?? '');
+          }
       } catch (_) {
         // fall through, name stays blank
       }
@@ -209,7 +218,12 @@ class FreePoolScraper {
     // vless/trojan/ss: userinfo@host:port?params#name
     final hash = uri.indexOf('#');
     if (hash > 0) {
-      name = Uri.decodeFull(uri.substring(hash + 1));
+      final encodedName = uri.substring(hash + 1);
+      try {
+        name = Uri.decodeComponent(encodedName);
+      } on ArgumentError {
+        name = encodedName;
+      }
       final at = uri.indexOf('@');
       if (at > 0) {
         final hostPart = uri.substring(at + 1, hash);
@@ -233,6 +247,19 @@ class FreePoolScraper {
       rawConfig: uri,
       lastSeen: DateTime.now(),
     );
+  }
+
+  bool _isShadowsocks2022(String uri) {
+    final payload = uri
+        .substring(uri.indexOf('://') + 3)
+        .split(RegExp(r'[?#]'))
+        .first;
+    final at = payload.lastIndexOf('@');
+    final userInfo = at < 0 ? payload : payload.substring(0, at);
+    final credentials = userInfo.contains(':')
+        ? userInfo
+        : (_decodeBase64Str(userInfo) ?? '');
+    return credentials.split(':').first.startsWith('2022-');
   }
 
   // ------------------------------------------------------------------
