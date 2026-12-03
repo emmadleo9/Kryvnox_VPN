@@ -3,10 +3,15 @@ package dev.kryvnox.vpn
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -75,27 +80,79 @@ class MainActivity : FlutterActivity() {
         doh: Boolean,
         result: MethodChannel.Result
     ) {
+        val receiver = createServiceResultReceiver(result, "start")
         val intent = Intent(this, KryvnoxVpnService::class.java).apply {
             action = KryvnoxVpnService.ACTION_START
             putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
             putExtra(KryvnoxVpnService.EXTRA_KILL_SWITCH, killSwitch)
             putExtra(KryvnoxVpnService.EXTRA_IPV6_BLOCK, ipv6Block)
             putExtra(KryvnoxVpnService.EXTRA_DOH, doh)
+            putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
         }
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (error: Exception) {
+            receiver.send(
+                KryvnoxVpnService.RESULT_ERROR,
+                Bundle().apply { putString("error", error.message) }
+            )
         }
-        result.success(true)
     }
 
     private fun stopVpn(result: MethodChannel.Result) {
+        val receiver = createServiceResultReceiver(result, "stop")
         val intent = Intent(this, KryvnoxVpnService::class.java).apply {
             action = KryvnoxVpnService.ACTION_STOP
+            putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
         }
-        startService(intent)
-        result.success(true)
+        try {
+            startService(intent)
+        } catch (error: Exception) {
+            receiver.send(
+                KryvnoxVpnService.RESULT_ERROR,
+                Bundle().apply { putString("error", error.message) }
+            )
+        }
+    }
+
+    private fun createServiceResultReceiver(
+        result: MethodChannel.Result,
+        operation: String
+    ): ResultReceiver {
+        val handler = Handler(Looper.getMainLooper())
+        val completed = AtomicBoolean(false)
+        val timeout = Runnable {
+            if (completed.compareAndSet(false, true)) {
+                result.error("VPN_SERVICE_TIMEOUT", "VPN $operation timed out", null)
+            }
+        }
+        handler.postDelayed(timeout, 30_000L)
+        return object : ResultReceiver(handler) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                if (!completed.compareAndSet(false, true)) {
+                    return
+                }
+                handler.removeCallbacks(timeout)
+                val expectedCode = if (operation == "start") {
+                    KryvnoxVpnService.RESULT_STARTED
+                } else {
+                    KryvnoxVpnService.RESULT_STOPPED
+                }
+                if (resultCode == expectedCode) {
+                    result.success(true)
+                } else {
+                    result.error(
+                        "VPN_${operation.uppercase()}_FAILED",
+                        resultData?.getString("error") ?: "VPN $operation failed",
+                        null
+                    )
+                }
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

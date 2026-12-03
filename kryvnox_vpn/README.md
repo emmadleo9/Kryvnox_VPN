@@ -4,6 +4,10 @@ Kryvnox is a Flutter VPN app prototype with an Android WireGuard tunnel, public
 configuration discovery, a three-hop gateway planner, and traffic statistics.
 The planner currently selects candidate hops; it does not yet create a
 three-hop tunnel. Android connections currently use WireGuard only.
+Android reports a connection only after the WireGuard backend confirms the
+tunnel is up, and reports disconnection only after the service confirms stop.
+This confirms interface state, not peer reachability; the kill-switch, IPv6
+blocking, and DoH settings are not enforced by the current Android service.
 
 ## Development
 

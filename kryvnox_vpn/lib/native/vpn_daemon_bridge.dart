@@ -5,8 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../services/storage_service.dart';
 
-/// Bridge between Flutter UI and the local Go daemon (sing-box engine).
-/// Communicates via stdin/stdout JSON messages over a spawned process.
+/// Bridge to Android's WireGuard service and the desktop Go daemon.
 class VpnDaemonBridge {
   static const MethodChannel _channel = MethodChannel('dev.kryvnox.vpn/vpn');
   Process? _process;
@@ -185,7 +184,7 @@ class VpnDaemonBridge {
 
         _isConnected = true;
         _currentProtocol = protocol;
-        _statusDetail = 'Connecting to WireGuard';
+        _statusDetail = 'Connected to WireGuard';
         onConnectionChanged?.call(true);
         return true;
       } on PlatformException catch (e) {
@@ -215,15 +214,20 @@ class VpnDaemonBridge {
   Future<void> disconnect() async {
     if (Platform.isAndroid) {
       try {
-        await _channel.invokeMethod<void>('stop');
-      } on PlatformException catch (e) {
-        _statusDetail = e.message ?? 'Unable to stop VPN';
-        onError?.call(_statusDetail);
-      } finally {
+        final stopped = await _channel.invokeMethod<bool>('stop') ?? false;
+        if (!stopped) {
+          throw PlatformException(
+            code: 'VPN_STOP_FAILED',
+            message: 'Android did not confirm that the VPN stopped',
+          );
+        }
         _isConnected = false;
         _currentProtocol = '';
         _statusDetail = '';
         onConnectionChanged?.call(false);
+      } on PlatformException catch (e) {
+        _statusDetail = e.message ?? 'Unable to stop VPN';
+        onError?.call(_statusDetail);
       }
       return;
     }

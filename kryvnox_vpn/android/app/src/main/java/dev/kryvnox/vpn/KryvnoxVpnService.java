@@ -4,7 +4,9 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.IBinder;
+import android.os.ResultReceiver;
 import android.util.Log;
 import android.os.Build;
 import android.net.VpnService;
@@ -19,6 +21,8 @@ import java.io.BufferedReader;
 import java.io.StringReader;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class KryvnoxVpnService extends VpnService implements Tunnel {
     private static final String TAG = "KryvnoxVpnService";
@@ -28,10 +32,15 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static final String EXTRA_KILL_SWITCH = "killSwitch";
     public static final String EXTRA_IPV6_BLOCK = "ipv6Block";
     public static final String EXTRA_DOH = "doh";
+    public static final String EXTRA_RESULT_RECEIVER = "resultReceiver";
+    public static final int RESULT_STARTED = 1;
+    public static final int RESULT_STOPPED = 2;
+    public static final int RESULT_ERROR = -1;
     private static final int NOTIFICATION_ID = 1;
 
     private Backend backend;
-    private Tunnel.State state = Tunnel.State.DOWN;
+    private volatile Tunnel.State state = Tunnel.State.DOWN;
+    private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private static KryvnoxVpnService instance;
 
     @Override
@@ -51,27 +60,59 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
 
         if (ACTION_STOP.equals(intent.getAction())) {
-            stopTunnel();
-            stopForeground(true);
-            stopSelf();
+            ResultReceiver receiver = getResultReceiver(intent);
+            commandExecutor.execute(() -> {
+                try {
+                    stopTunnel();
+                    sendResult(receiver, RESULT_STOPPED, null);
+                } catch (Exception error) {
+                    Log.e(TAG, "Unable to stop VPN tunnel", error);
+                    sendResult(receiver, RESULT_ERROR, error.getMessage());
+                } finally {
+                    stopForeground(true);
+                    stopSelf(startId);
+                }
+            });
             return START_NOT_STICKY;
         }
 
         if (ACTION_START.equals(intent.getAction())) {
             String configText = intent.getStringExtra(EXTRA_CONFIG);
+            ResultReceiver receiver = getResultReceiver(intent);
             if (configText == null || configText.trim().isEmpty()) {
-                stopTunnel();
+                sendResult(receiver, RESULT_ERROR, "WireGuard config is required");
                 stopSelf();
                 return START_NOT_STICKY;
             }
-            startForeground(NOTIFICATION_ID, buildNotification());
-            startTunnel(
-                    configText,
-                    intent.getBooleanExtra(EXTRA_KILL_SWITCH, true),
-                    intent.getBooleanExtra(EXTRA_IPV6_BLOCK, true),
-                    intent.getBooleanExtra(EXTRA_DOH, true));
+            startForeground(NOTIFICATION_ID, buildNotification("Starting WireGuard tunnel"));
+            boolean killSwitch = intent.getBooleanExtra(EXTRA_KILL_SWITCH, true);
+            boolean ipv6Block = intent.getBooleanExtra(EXTRA_IPV6_BLOCK, true);
+            boolean doh = intent.getBooleanExtra(EXTRA_DOH, true);
+            commandExecutor.execute(() -> {
+                try {
+                    startTunnel(configText, killSwitch, ipv6Block, doh);
+                    NotificationManager manager = getSystemService(NotificationManager.class);
+                    if (manager != null) {
+                        manager.notify(
+                                NOTIFICATION_ID,
+                                buildNotification("WireGuard tunnel started"));
+                    }
+                    sendResult(receiver, RESULT_STARTED, null);
+                } catch (Exception error) {
+                    Log.e(TAG, "Unable to start WireGuard tunnel", error);
+                    try {
+                        stopTunnel();
+                    } catch (Exception stopError) {
+                        error.addSuppressed(stopError);
+                        Log.e(TAG, "Unable to clean up failed WireGuard tunnel", stopError);
+                    }
+                    stopForeground(true);
+                    sendResult(receiver, RESULT_ERROR, error.getMessage());
+                    stopSelf(startId);
+                }
+            });
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     @Override
@@ -82,7 +123,12 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     @Override
     public void onDestroy() {
-        stopTunnel();
+        try {
+            stopTunnel();
+        } catch (Exception error) {
+            Log.e(TAG, "Unable to stop VPN during service destruction", error);
+        }
+        commandExecutor.shutdown();
         if (instance == this) {
             instance = null;
         }
@@ -104,30 +150,38 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     private void startTunnel(
-            String configText, boolean killSwitch, boolean ipv6Block, boolean doh) {
-        try {
-            Config config = Config.parse(
-                    new BufferedReader(new StringReader(configText)));
-            Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
-                    + ", ipv6Block=" + ipv6Block + ", doh=" + doh);
-            backend.setState(this, Tunnel.State.UP, config);
-        } catch (Exception error) {
-            Log.e(TAG, "Unable to start WireGuard tunnel", error);
-            state = Tunnel.State.DOWN;
-            stopForeground(true);
-            stopSelf();
+            String configText, boolean killSwitch, boolean ipv6Block, boolean doh)
+            throws Exception {
+        Config config = Config.parse(
+                new BufferedReader(new StringReader(configText)));
+        Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
+                + ", ipv6Block=" + ipv6Block + ", doh=" + doh);
+        backend.setState(this, Tunnel.State.UP, config);
+        if (state != Tunnel.State.UP) {
+            throw new IllegalStateException("WireGuard did not enter the connected state");
         }
     }
 
-    private void stopTunnel() {
-        try {
-            if (backend != null) {
-                backend.setState(this, Tunnel.State.DOWN, null);
-            }
-        } catch (Exception error) {
-            Log.e(TAG, "Unable to stop WireGuard tunnel", error);
+    private void stopTunnel() throws Exception {
+        if (backend != null) {
+            backend.setState(this, Tunnel.State.DOWN, null);
         }
         state = Tunnel.State.DOWN;
+    }
+
+    private ResultReceiver getResultReceiver(Intent intent) {
+        return (ResultReceiver) intent.getParcelableExtra(EXTRA_RESULT_RECEIVER);
+    }
+
+    private void sendResult(ResultReceiver receiver, int resultCode, String message) {
+        if (receiver == null) {
+            return;
+        }
+        Bundle data = new Bundle();
+        if (message != null) {
+            data.putString("error", message);
+        }
+        receiver.send(resultCode, data);
     }
 
     @Override
@@ -155,7 +209,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
     }
 
-    private Notification buildNotification() {
+    private Notification buildNotification(String status) {
         Notification.Builder builder;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             builder = new Notification.Builder(this, "kryvnox_vpn");
@@ -165,7 +219,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         return builder
                 .setSmallIcon(android.R.mipmap.sym_def_app_icon)
                 .setContentTitle("Kryvnox VPN")
-                .setContentText("VPN tunnel is active")
+                .setContentText(status)
                 .setOngoing(true)
                 .build();
     }
