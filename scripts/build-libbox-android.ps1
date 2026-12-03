@@ -43,16 +43,30 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Unable to install the pinned gobind tool.'
     }
-    & $go run ./cmd/internal/build_libbox -target=android
+    & $go run ./cmd/internal/build_libbox -target=android '-platform=android/arm,android/arm64'
     if ($LASTEXITCODE -ne 0) {
         throw 'Unable to build sing-box libbox for Android.'
     }
 
     $appLibs = Join-Path $repositoryRoot 'kryvnox_vpn\android\app\libs'
     New-Item -ItemType Directory -Force -Path $appLibs | Out-Null
-    Copy-Item (Join-Path $sourcePath 'libbox-legacy.aar') (Join-Path $appLibs 'libbox-legacy.aar') -Force
+    $aarPath = Join-Path $sourcePath 'libbox-legacy.aar'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $aar = [System.IO.Compression.ZipFile]::OpenRead($aarPath)
+    try {
+        $entries = $aar.Entries.FullName
+        foreach ($entry in @('jni/armeabi-v7a/libbox.so', 'jni/arm64-v8a/libbox.so')) {
+            if ($entries -notcontains $entry) {
+                throw "The generated AAR is missing $entry."
+            }
+        }
+    } finally {
+        $aar.Dispose()
+    }
+
+    Copy-Item $aarPath (Join-Path $appLibs 'libbox-legacy.aar') -Force
 } finally {
     Pop-Location
 }
 
-Write-Output "Built libbox-legacy.aar with the Android ABIs supported by gomobile."
+Write-Output "Built libbox-legacy.aar for ARMv7 and ARM64."

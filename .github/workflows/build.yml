@@ -40,7 +40,7 @@ jobs:
           go install github.com/sagernet/gomobile/cmd/gobind@v0.1.12
           git clone --depth 1 --branch v1.14.7 https://github.com/SagerNet/sing-box.git sing-box
           cd sing-box
-          go run ./cmd/internal/build_libbox -target=android
+          go run ./cmd/internal/build_libbox -target=android -platform=android/arm,android/arm64
           mkdir -p "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs"
           cp libbox-legacy.aar "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs/libbox-legacy.aar"
           unzip -l "$GITHUB_WORKSPACE/kryvnox_vpn/android/app/libs/libbox-legacy.aar" | grep -q 'jni/armeabi-v7a/libbox.so'
@@ -60,6 +60,12 @@ jobs:
 
       - name: Build debug APK
         run: flutter build apk --debug
+
+      - name: Verify native engine ABIs in APK
+        run: |
+          apk="build/app/outputs/flutter-apk/app-debug.apk"
+          unzip -l "$apk" | grep -q 'lib/armeabi-v7a/libbox.so'
+          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libbox.so'
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
