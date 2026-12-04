@@ -69,10 +69,6 @@ dependencies {
     implementation "com.wireguard.android:tunnel:1.0.20260102"
 }
 
-afterEvaluate {
-    tasks.matching { it.name == 'stripDebugDebugSymbols' }.each { it.enabled = false }
-}
-
 flutter {
     source '../..'
 }
