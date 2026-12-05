@@ -1398,7 +1398,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                 onSelected: (_) => setState(() =>
                                     _selectedPoolProtocol = protocol),
                               );
-                            }).toList(),
+                            }),
                           ],
                         ),
                         const SizedBox(height: 8),
