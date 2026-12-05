@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -969,12 +970,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Config Error: $e');
-      return;
-    }
-
-    if (configText == null) {
-      if (!mounted) return;
-      setState(() => _statusDetail = 'Config Error: Failed to build config.');
       return;
     }
 
