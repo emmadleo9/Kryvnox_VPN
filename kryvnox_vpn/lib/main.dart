@@ -2551,7 +2551,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildNavItem('Home', Icons.home, true),
-                _buildNavItem('Servers', Icons.servers, false),
+                _buildNavItem('Servers', Icons.device_hub, false),
                 _buildNavItem('Stats', Icons.query_stats, false),
                 _buildNavItem('Settings', Icons.settings, false),
               ],
