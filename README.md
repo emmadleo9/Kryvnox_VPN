@@ -10,7 +10,7 @@ Built with Flutter, Android `VpnService`, WireGuard, and sing-box.
 
 ![Flutter](https://img.shields.io/badge/Flutter-Dart%203.x-02569B?logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-1.0.1-7C4DFF)
+![Version](https://img.shields.io/badge/Version-1.4.0-7C4DFF)
 ![ABIs](https://img.shields.io/badge/Android%20ABIs-ARMv7%20%7C%20ARM64-00A8A8)
 
 </div>
@@ -29,6 +29,22 @@ that a remote endpoint is reachable, trustworthy, or suitable for sensitive
 traffic. Read [Security and limitations](#security-and-limitations) before
 using public configurations.
 
+## What's New in v1.4.0
+
+- **Copy-to-clipboard on every pool config** — tap the clipboard icon on any
+  Free Pool entry to copy its raw config text to the clipboard.
+- **Manual 3-hop configuration** — paste three configs yourself (Hop 1 entry,
+  Hop 2 middle, Hop 3 exit) in a dedicated bottom sheet and connect.
+- **Protocol filter chips** — filter the Free Pool by protocol type: All,
+  OpenVPN, VLESS, VMess, Shadowsocks, Trojan, Hysteria2, TUIC, ShadowTLS,
+  AnyTLS. Up to 20 configs shown per protocol.
+- **Ping-filtered pool** — only configs with ping under 500ms (or unknown ping)
+  are displayed; dead 9999ms entries are removed.
+- **Auto-mode crash fix** — defensive empty-pool checks, no late variables, and
+  a 1-hop WireGuard fallback when a 3-hop route cannot be built.
+- **3-hop diagnostics** — protocol and country counts are shown before
+  connection, with up to 5 route attempts and detailed error messages.
+
 ## Route design
 
 The planner builds a distinct-protocol, distinct-country chain:
@@ -43,35 +59,42 @@ flowchart LR
 ```
 
 For a planned gateway, the app requires three configs with known, different
-countries and three different protocols. The entry hop prefers Pakistan, UAE, or Singapore when a suitable config is
-available, then falls back to another available country. These are selection
-rules—not a guarantee that every chosen server works or that a route is
-anonymous.
+countries and three different protocols. The entry hop prefers Pakistan, UAE, or
+Singapore when a suitable config is available, then falls back to another
+available country. These are selection rules—not a guarantee that every chosen
+server works or that a route is anonymous.
+
+**Connection modes:**
+- **Automatic** — refreshes public config sources, chooses a compatible
+  three-hop route, and retries source discovery if needed. Tries up to five
+  distinct routes and keeps one only after an egress IP lookup succeeds.
+- **Manual** — paste and save your own WireGuard profile.
+- **3 Hop** — manual three-hop configuration: paste Hop 1 (entry),
+  Hop 2 (middle), and Hop 3 (exit) configs and connect.
+
+**Presets:** WATCH (2-hop, speed first), BROWSE (3-hop balanced, default), and
+GHOST (3-hop, 3 continents, privacy first) are applied when building routes in
+Automatic mode.
 
 ## Features
 
-- **Automatic or manual connection** — Automatic is the default: it refreshes
-  stale public config sources, chooses a compatible three-hop route, and
-  retries source discovery if the saved pool has no compatible route. It tries
-  up to three distinct routes and keeps one only after an egress IP lookup
-  succeeds. Manual mode lets you paste and save your own WireGuard profile.
+- **Automatic, Manual, and 3 Hop connection modes** — saved on the device.
 - **Public config discovery** — fetch and locally store configs from seven
-  enabled feeds, with a default cap of 500 supported configs per source and
-  per-source status reporting.
+  enabled feeds, with per-source status reporting and copy-to-clipboard on every
+  pool entry.
 - **Three-hop route planning** — choose compatible entry, middle, and exit
   configs and assemble a sing-box configuration.
 - **Periodic route rotation** — attempts a sing-box gateway rotation every
   seven minutes while connected. The user can pause or resume attempts.
-- **Connection diagnostics** — display the current public IP and location, run
-  an IP/DNS lookup, and view traffic counters.
+- **Connection diagnostics** — display the current public IP and location,
+  auto-fetched 3 seconds after connect and every 10 seconds while connected;
+  run an IP/DNS lookup; view traffic counters.
 - **Local config persistence** — app configs and gateway state are stored in
   files in the app's documents directory.
 
 The connection mode is saved on the device. Automatic mode can only connect if
 the public pool contains configs compatible with the supported route planner;
-it does not guarantee that any route will be available. The WATCH, BROWSE, and
-GHOST buttons are currently UI selections only; they do not apply different
-routing policies.
+it does not guarantee that any route will be available.
 
 ## Protocol support
 
@@ -141,6 +164,19 @@ The APK is written to:
 kryvnox_vpn/build/app/outputs/flutter-apk/app-debug.apk
 ```
 
+### Build a release APK
+
+```powershell
+Set-Location .\kryvnox_vpn
+flutter build apk --release
+```
+
+The release APK is written to:
+
+```text
+kryvnox_vpn/build/app/outputs/flutter-apk/app-release.apk
+```
+
 ### Rebuild the sing-box Android library
 
 The repository includes `kryvnox_vpn/android/app/libs/libbox-legacy.aar`.
@@ -162,7 +198,7 @@ The script builds the pinned sing-box v1.14.7 library for ARMv7 and ARM64.
 - **Public servers are untrusted.** Their operators may observe or manipulate
   traffic that reaches them. Do not treat a public config as a privacy or
   security guarantee.
-- **Egress checks are limited.** Automatic mode retries up to three candidate
+- **Egress checks are limited.** Automatic mode retries up to five candidate
   routes and requires the public IP lookup to succeed before saving a route.
   This does not verify each peer independently or establish that a server is
   trustworthy. Manual mode does not perform this route check.
