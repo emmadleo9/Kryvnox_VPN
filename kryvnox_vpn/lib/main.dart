@@ -1516,6 +1516,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         color: Colors.black, fontWeight: FontWeight.bold)),
               ),
             ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: kBrandCyan),
+                ),
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await _validateManualThreeHop();
+                },
+                child: const Text('Validate 3-Hop Config',
+                    style: TextStyle(
+                        color: kBrandCyan, fontWeight: FontWeight.bold)),
+              ),
+            ),
           ],
         ),
       ),
