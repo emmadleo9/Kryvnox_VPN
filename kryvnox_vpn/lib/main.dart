@@ -75,6 +75,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   int _ipFetchFailures = 0;
   VpnConfig? _selectedPoolConfig;
   List<VpnConfig> _poolConfigs = [];
+  Map<String, List<VpnConfig>> _poolProtocolGroups = {};
+  String? _selectedPoolProtocol;
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
