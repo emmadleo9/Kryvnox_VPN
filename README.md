@@ -197,6 +197,9 @@ The script builds the pinned sing-box v1.14.7 library for ARMv7 and ARM64.
 
 ## License
 
-There is currently no top-level `LICENSE` file in this repository. Review the
-licenses of the project and its bundled dependencies—especially sing-box—before
-redistributing builds.
+Copyright (C) 2026 emmadleo9. The original Kryvnox project code is licensed
+under the GNU General Public License, version 3 or (at your option) any later
+version. See [LICENSE](./LICENSE) for the complete terms.
+
+Third-party components remain under their respective licenses and retain their
+own copyright notices; this project license does not transfer their ownership.
