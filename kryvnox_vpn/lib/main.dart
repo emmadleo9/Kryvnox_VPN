@@ -705,12 +705,27 @@ class _ConnectScreenState extends State<ConnectScreen> {
         await _pool.refresh(connected: _connected);
       }
 
-      final allConfigs = _pool.getAllConfigs();
+      // Load live configs (ping < 500ms or unknown)
+      await _loadPoolConfigs();
+      final allConfigs = _poolConfigs.isNotEmpty
+          ? _poolConfigs
+          : _pool.getAllConfigs();
+
       if (allConfigs.isEmpty) {
         throw StateError(
           'No public configs in pool. Refresh the pool first, then try 3-hop mode.',
         );
       }
+
+      // Diagnostics: show what's available
+      final protocols = <String>{};
+      final countries = <String>{};
+      for (final c in allConfigs) {
+        protocols.add(c.protocol.toLowerCase());
+        countries.add(c.country.toLowerCase());
+      }
+      setState(() => _statusDetail =
+          'Pool: ${allConfigs.length} configs · Protocols: ${protocols.join(', ')} · Countries: ${countries.join(', ')}');
 
       // Check if 3-hop is possible
       bool threeHopPossible = false;
@@ -722,18 +737,32 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
 
       if (!threeHopPossible) {
+        // Show exactly what's missing
+        final entryProtocols = allConfigs
+            .where((c) => GatewayPlanner.hopOneProtocols
+                .contains(c.protocol.toLowerCase()))
+            .length;
+        final middleProtocols = allConfigs
+            .where((c) => GatewayPlanner.hopTwoProtocols
+                .contains(c.protocol.toLowerCase()))
+            .length;
+        final exitProtocols = allConfigs
+            .where((c) => GatewayPlanner.hopThreeProtocols
+                .contains(c.protocol.toLowerCase()))
+            .length;
         throw StateError(
-          'Not enough live servers for 3 different countries/protocols. '
-          'Refresh the pool and try again.',
+          '3-hop not possible: Hop1(entry)=${entryProtocols} configs, Hop2(middle)=${middleProtocols} configs, Hop3(exit)=${exitProtocols} configs. '
+          'Need at least 1 of each with 3 different countries. Refresh the pool.',
         );
       }
 
-      const maxAttempts = 3;
+      const maxAttempts = 5;
       final excludedConfigIds = <String>{};
       var lastFailure = 'No route attempt was made.';
 
       for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-        late final MapEntry<Gateway, String> candidate;
+        if (!mounted) return;
+        MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
               ? _createGatewayConfig(watchPreset: false, ghostPreset: false)
@@ -744,6 +773,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 );
         } on GatewayPlanningException catch (error) {
           lastFailure = error.message;
+          if (mounted) {
+            setState(() => _statusDetail = 'Route build failed: $lastFailure');
+          }
           break;
         }
 
@@ -759,6 +791,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
           lastFailure = _daemon.statusDetail.isEmpty
               ? 'Android did not start the tunnel.'
               : _daemon.statusDetail;
+          if (mounted) {
+            setState(() => _statusDetail =
+                'Attempt $attempt failed - trying next server');
+          }
           continue;
         }
 
@@ -798,14 +834,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
         try {
           await _daemon.disconnect();
         } catch (error) {
-          throw StateError(
-            '$lastFailure Tunnel cleanup also failed: $error',
-          );
+          if (mounted) {
+            setState(() => _statusDetail =
+                '$lastFailure Tunnel cleanup also failed: $error');
+          }
+          return;
         }
       }
 
       throw StateError(
-        'No working 3-hop route found after up to $maxAttempts attempts: $lastFailure',
+        'No working 3-hop route found after $maxAttempts attempts: $lastFailure',
       );
     } catch (error) {
       if (!mounted) return;
