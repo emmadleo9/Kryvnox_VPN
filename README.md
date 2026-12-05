@@ -52,8 +52,9 @@ anonymous.
 
 - **Automatic or manual connection** — Automatic is the default: it refreshes
   stale public config sources, chooses a compatible three-hop route, and
-  retries source discovery if the saved pool has no compatible route. Manual
-  mode lets you paste and save your own WireGuard profile.
+  retries source discovery if the saved pool has no compatible route. It tries
+  up to three distinct routes and keeps one only after an egress IP lookup
+  succeeds. Manual mode lets you paste and save your own WireGuard profile.
 - **Public config discovery** — fetch and locally store configs from seven
   enabled feeds, with a default cap of 500 supported configs per source and
   per-source status reporting.
@@ -161,9 +162,10 @@ The script builds the pinned sing-box v1.14.7 library for ARMv7 and ARM64.
 - **Public servers are untrusted.** Their operators may observe or manipulate
   traffic that reaches them. Do not treat a public config as a privacy or
   security guarantee.
-- **Tunnel startup is not a health check.** The app can confirm that the local
-  tunnel engine started, but it does not verify each peer's reachability or
-  trustworthiness.
+- **Egress checks are limited.** Automatic mode retries up to three candidate
+  routes and requires the public IP lookup to succeed before saving a route.
+  This does not verify each peer independently or establish that a server is
+  trustworthy. Manual mode does not perform this route check.
 - **Rotation has limited validation.** Rotation reloads a replacement sing-box
   config and checks whether an egress IP lookup succeeds. It does not confirm
   that the IP changed or that every hop is healthy.

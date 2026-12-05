@@ -31,10 +31,11 @@ void main() {
       ),
     ]);
 
+    final endpoints = config['endpoints'] as List;
     final outbounds = config['outbounds'] as List;
-    final entry = outbounds[0] as Map;
-    final middle = outbounds[1] as Map;
-    final exit = outbounds[2] as Map;
+    final entry = endpoints.single as Map;
+    final middle = outbounds[0] as Map;
+    final exit = outbounds[1] as Map;
     final route = config['route'] as Map;
 
     expect(entry['type'], 'wireguard');
@@ -45,6 +46,10 @@ void main() {
     expect(exit['detour'], 'hop-2');
     expect(route['final'], 'hop-3');
     expect((config['inbounds'] as List).single['type'], 'tun');
+    final dnsServers =
+        ((config['dns'] as Map)['servers'] as List).single as Map;
+    expect(dnsServers['server'], '1.1.1.1');
+    expect(dnsServers['path'], '/dns-query');
   });
 
   test('builds a TUIC middle hop with a detour through hop 1', () {
@@ -63,7 +68,7 @@ void main() {
       ),
     ]);
 
-    final middle = (config['outbounds'] as List)[1] as Map;
+    final middle = (config['outbounds'] as List)[0] as Map;
     expect(middle['type'], 'tuic');
     expect(middle['detour'], 'hop-1');
   });
@@ -95,8 +100,8 @@ void main() {
       ),
     ]);
 
-    final outbounds = config['outbounds'] as List;
-    final entry = outbounds[0] as Map;
+    final endpoints = config['endpoints'] as List;
+    final entry = endpoints.single as Map;
     expect(entry['type'], 'openvpn-client');
     expect(entry['network'], 'udp');
     expect(entry['username'], 'vpn');
