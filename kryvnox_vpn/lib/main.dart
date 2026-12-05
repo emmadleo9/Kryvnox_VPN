@@ -510,6 +510,133 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Dedicated 3-hop mode: always builds a 3-hop chain (entry -> middle -> exit)
+  /// using the BROWSE preset rules (3 different protocols, 3 different countries).
+  Future<void> _connectThreeHop() async {
+    if (_busy || _connected) return;
+    setState(() {
+      _busy = true;
+      _statusDetail = 'Building 3-hop gateway…';
+    });
+    try {
+      // Ensure pool has configs
+      if (_pool.isStale) {
+        setState(() => _statusDetail = 'Fetching public configs…');
+        await _pool.refresh(connected: _connected);
+      }
+
+      final allConfigs = _pool.getAllConfigs();
+      if (allConfigs.isEmpty) {
+        throw StateError(
+          'No public configs in pool. Refresh the pool first, then try 3-hop mode.',
+        );
+      }
+
+      // Check if 3-hop is possible
+      bool threeHopPossible = false;
+      try {
+        _createGatewayConfig(watchPreset: false, ghostPreset: false);
+        threeHopPossible = true;
+      } on GatewayPlanningException {
+        threeHopPossible = false;
+      }
+
+      if (!threeHopPossible) {
+        throw StateError(
+          'Not enough live servers for 3 different countries/protocols. '
+          'Refresh the pool and try again.',
+        );
+      }
+
+      const maxAttempts = 3;
+      final excludedConfigIds = <String>{};
+      var lastFailure = 'No route attempt was made.';
+
+      for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+        late final MapEntry<Gateway, String> candidate;
+        try {
+          candidate = attempt == 1
+              ? _createGatewayConfig(watchPreset: false, ghostPreset: false)
+              : _createGatewayConfig(
+                  excludedConfigIds: excludedConfigIds,
+                  watchPreset: false,
+                  ghostPreset: false,
+                );
+        } on GatewayPlanningException catch (error) {
+          lastFailure = error.message;
+          break;
+        }
+
+        if (mounted) {
+          setState(() =>
+              _statusDetail = 'Testing 3-hop route $attempt of $maxAttempts…');
+        }
+        final connected = await _daemon.connect('singbox', candidate.value);
+        if (!connected) {
+          excludedConfigIds.addAll(
+            candidate.key.hops.map((hop) => hop.configId),
+          );
+          lastFailure = _daemon.statusDetail.isEmpty
+              ? 'Android did not start the tunnel.'
+              : _daemon.statusDetail;
+          continue;
+        }
+
+        final singBoxRunning = await _daemon.checkSingBoxStatus();
+        if (!singBoxRunning) {
+          excludedConfigIds.addAll(
+            candidate.key.hops.map((hop) => hop.configId),
+          );
+          lastFailure = _daemon.statusDetail.isEmpty
+              ? 'sing-box failed to start.'
+              : _daemon.statusDetail;
+          if (mounted) {
+            setState(() => _statusDetail = 'Failed - trying next server');
+          }
+          continue;
+        }
+
+        final egress = await IpService.fetchCurrentIP();
+        final ip = egress['ip'];
+        if (ip != null && ip.isNotEmpty && ip != 'Offline' && ip != 'Unknown') {
+          candidate.key.isActive = true;
+          await StorageService.instance.saveGateway(candidate.key);
+          if (!mounted) return;
+          setState(() {
+            _ip = ip;
+            _country = egress['country'] ?? '-';
+            _city = egress['city'] ?? '-';
+            _statusDetail =
+                '3-hop route established; hop health unverified.';
+          });
+          return;
+        }
+
+        excludedConfigIds.addAll(candidate.key.hops.map((hop) => hop.configId));
+        lastFailure =
+            'The route started, but its egress IP could not be verified.';
+        try {
+          await _daemon.disconnect();
+        } catch (error) {
+          throw StateError(
+            '$lastFailure Tunnel cleanup also failed: $error',
+          );
+        }
+      }
+
+      throw StateError(
+        'No working 3-hop route found after up to $maxAttempts attempts: $lastFailure',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _statusDetail = '3-hop connection failed: $error';
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _toggleRotation() async {
     final paused = !_rotationPaused;
     setState(() => _rotationPaused = paused);
