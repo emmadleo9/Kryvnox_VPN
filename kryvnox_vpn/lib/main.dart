@@ -566,15 +566,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
       }
 
-      if (firstCandidate == null) {
-        if (mounted) {
-          setState(() => _statusDetail =
-              '3-hop unavailable, unable to build route');
-        }
-        return;
-      }
-      final candidateEntry = firstCandidate;
-
       const maxAttempts = 3;
       final excludedConfigIds = <String>{};
       var lastFailure = 'No route attempt was made.';
@@ -584,7 +575,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
-              ? candidateEntry
+              ? firstCandidate
               : _createGatewayConfig(
                   excludedConfigIds: excludedConfigIds,
                   watchPreset: useWatch,
