@@ -751,7 +751,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 .contains(c.protocol.toLowerCase()))
             .length;
         throw StateError(
-          '3-hop not possible: Hop1(entry)=${entryProtocols} configs, Hop2(middle)=${middleProtocols} configs, Hop3(exit)=${exitProtocols} configs. '
+          '3-hop not possible: Hop1(entry)=$entryProtocols configs, Hop2(middle)=$middleProtocols configs, Hop3(exit)=$exitProtocols configs. '
           'Need at least 1 of each with 3 different countries. Refresh the pool.',
         );
       }
