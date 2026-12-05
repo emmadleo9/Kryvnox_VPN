@@ -884,30 +884,43 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return scheme;
     }
 
-    final p1 = detectProtocol(h1);
-    final p2 = detectProtocol(h2);
-    final p3 = detectProtocol(h3);
-
     const middleProtocols = {
       'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
       'hysteria2', 'hy2', 'anytls', 'tuic',
     };
     const exitProtocols = {'trojan', 'shadowtls'};
 
-    // Validate: hop1 must be wireguard/openvpn, hop2 middle, hop3 exit
+    final p1 = detectProtocol(h1);
+    final p2 = detectProtocol(h2);
+    final p3 = detectProtocol(h3);
+
+    // Validate each hop separately with specific error messages
     if (p1 != 'wireguard' && p1 != 'openvpn') {
       setState(() => _statusDetail =
-          'Hop 1 must be WireGuard or OpenVPN (got $p1).');
+          'Hop 1 Error: Must be WireGuard or OpenVPN (detected: $p1).');
       return;
+    }
+    if (p1 == 'wireguard') {
+      final wgErr = _validateWireGuard(h1);
+      if (wgErr != null) {
+        setState(() => _statusDetail = 'Hop 1 Error: $wgErr');
+        return;
+      }
+    } else if (p1 == 'openvpn') {
+      final ovpnErr = _validateOpenVPN(h1);
+      if (ovpnErr != null) {
+        setState(() => _statusDetail = 'Hop 1 Error: $ovpnErr');
+        return;
+      }
     }
     if (!middleProtocols.contains(p2)) {
       setState(() => _statusDetail =
-          'Hop 2 must be VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS (got $p2).');
+          'Hop 2 Error: Must be VLESS/VMess/Shadowsocks/Hysteria2/TUIC/AnyTLS (detected: $p2).');
       return;
     }
     if (!exitProtocols.contains(p3)) {
       setState(() => _statusDetail =
-          'Hop 3 must be Trojan/ShadowTLS (got $p3).');
+          'Hop 3 Error: Must be Trojan/ShadowTLS (detected: $p3).');
       return;
     }
 
@@ -915,6 +928,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _busy = true;
       _statusDetail = 'Building manual 3-hop route…';
     });
+
+    String? configText;
     try {
       final hops = [
         VpnConfig(
@@ -943,22 +958,41 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
       ];
 
-      final configText = _singBoxConfigBuilder.encodeGateway(hops);
+      configText = _singBoxConfigBuilder.encodeGateway(hops);
+      debugPrint('=== MANUAL 3-HOP SING-BOX JSON ===');
+      debugPrint(configText);
+      debugPrint('=== END SING-BOX JSON ===');
+    } on SingBoxConfigException catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Config Error: ${e.message}');
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Config Error: $e');
+      return;
+    }
+
+    if (configText == null) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Config Error: Failed to build config.');
+      return;
+    }
+
+    setState(() => _statusDetail = 'Starting sing-box tunnel…');
+    try {
       final connected = await _daemon.connect('singbox', configText);
       if (!connected) {
-        if (mounted) {
-          setState(() => _statusDetail =
-              '3-hop connect failed: ${_daemon.statusDetail}');
-        }
+        if (!mounted) return;
+        setState(() => _statusDetail =
+            '3-hop connect failed: ${_daemon.statusDetail}');
         return;
       }
 
       final singBoxRunning = await _daemon.checkSingBoxStatus();
       if (!singBoxRunning) {
-        if (mounted) {
-          setState(() => _statusDetail =
-              'sing-box failed to start: ${_daemon.statusDetail}');
-        }
+        if (!mounted) return;
+        setState(() => _statusDetail =
+            'sing-box failed to start: ${_daemon.statusDetail}');
         return;
       }
 
@@ -975,15 +1009,159 @@ class _ConnectScreenState extends State<ConnectScreen> {
         return;
       }
 
-      if (mounted) {
-        setState(() => _statusDetail =
-            '3-hop started but egress IP unverified.');
-      }
+      if (!mounted) return;
+      setState(() => _statusDetail =
+          '3-hop started but egress IP unverified.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Manual 3-hop failed: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String? _validateWireGuard(String raw) {
+    final sections = <String, Map<String, String>>{};
+    var section = '';
+    var peerCount = 0;
+    for (final sourceLine in const LineSplitter().convert(raw)) {
+      final line = sourceLine.split('#').first.split(';').first.trim();
+      if (line.isEmpty) continue;
+      final header = RegExp(r'^\[([^\]]+)\]$').firstMatch(line);
+      if (header != null) {
+        final name = header.group(1)!.toLowerCase();
+        if (name == 'peer') {
+          peerCount++;
+          section = 'peer-$peerCount';
+        } else {
+          section = name;
+        }
+        sections.putIfAbsent(section, () => {});
+        continue;
+      }
+      final separator = line.indexOf('=');
+      if (separator <= 0 || section.isEmpty) continue;
+      sections[section]![line.substring(0, separator).trim().toLowerCase()] =
+          line.substring(separator + 1).trim();
+    }
+    final interface = sections['interface'];
+    final peers = sections.entries
+        .where((entry) => entry.key.startsWith('peer-'))
+        .map((entry) => entry.value)
+        .toList();
+    if (interface == null) return 'Missing [Interface] section.';
+    if (peers.length != 1) return 'Missing [Peer] section.';
+    final privateKey = interface['privatekey'];
+    final addresses = _csv(interface['address']);
+    final peer = peers.single;
+    final endpoint = _splitHostPort(peer['endpoint'] ?? '');
+    final publicKey = peer['publickey'];
+    final allowedIps = _csv(peer['allowedips']);
+    if (privateKey == null || privateKey.isEmpty) return 'Missing PrivateKey.';
+    if (privateKey.length != 44) return 'PrivateKey must be 44 chars.';
+    if (addresses.isEmpty) return 'Missing Address.';
+    if (endpoint == null) return 'Missing Endpoint.';
+    if (publicKey == null || publicKey.isEmpty) return 'Missing PublicKey.';
+    if (allowedIps.isEmpty) return 'Missing AllowedIPs.';
+    return null;
+  }
+
+  String? _validateOpenVPN(String raw) {
+    if (!raw.contains('remote ')) return 'Missing remote server.';
+    if (!raw.contains('<ca>') || !raw.contains('</ca>')) {
+      return 'Missing inline CA certificate <ca>.</ca>.';
+    }
+    return null;
+  }
+
+  List<String> _csv(String? value) => (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+
+  (String, int)? _splitHostPort(String value) {
+    final match = RegExp(r'^\[([^\]]+)\]:(\d+)$').firstMatch(value) ??
+        RegExp(r'^([^:]+):(\d+)$').firstMatch(value);
+    if (match == null) return null;
+    final port = int.tryParse(match.group(2)!);
+    if (port == null || port < 1 || port > 65535) return null;
+    return (match.group(1)!, port);
+  }
+
+  Future<void> _validateManualThreeHop() async {
+    final h1 = _hop1Controller.text.trim();
+    final h2 = _hop2Controller.text.trim();
+    final h3 = _hop3Controller.text.trim();
+    if (h1.isEmpty || h2.isEmpty || h3.isEmpty) {
+      setState(() => _statusDetail = 'Fill all 3 hop configs.');
+      return;
+    }
+
+    String detectProtocol(String c) {
+      final trimmed = c.trim();
+      if (trimmed.startsWith('[Interface]') || trimmed.startsWith('[Peer]')) {
+        return 'wireguard';
+      }
+      if (trimmed.startsWith('client') || trimmed.startsWith('remote ')) {
+        return 'openvpn';
+      }
+      final scheme = trimmed.split('://').first.toLowerCase();
+      return scheme;
+    }
+
+    final p1 = detectProtocol(h1);
+    final p2 = detectProtocol(h2);
+    final p3 = detectProtocol(h3);
+
+    List<String> errors = [];
+    if (p1 != 'wireguard' && p1 != 'openvpn') {
+      errors.add('Hop 1: Must be WireGuard or OpenVPN (got $p1).');
+    } else {
+      final wgErr = p1 == 'wireguard' ? _validateWireGuard(h1) : _validateOpenVPN(h1);
+      if (wgErr != null) errors.add('Hop 1: $wgErr');
+    }
+    const middleProtocols = {
+      'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
+      'hysteria2', 'hy2', 'anytls', 'tuic',
+    };
+    const exitProtocols = {'trojan', 'shadowtls'};
+    if (!middleProtocols.contains(p2)) {
+      errors.add('Hop 2: Must be VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS (got $p2).');
+    }
+    if (!exitProtocols.contains(p3)) {
+      errors.add('Hop 3: Must be Trojan/ShadowTLS (got $p3).');
+    }
+
+    if (errors.isNotEmpty) {
+      setState(() => _statusDetail = errors.join('\n'));
+      return;
+    }
+
+    try {
+      final hops = [
+        VpnConfig(
+          id: 'manual_hop1', name: 'Manual Hop 1', protocol: p1, country: '-',
+          rawConfig: h1, lastSeen: DateTime.now(),
+        ),
+        VpnConfig(
+          id: 'manual_hop2', name: 'Manual Hop 2', protocol: p2, country: '-',
+          rawConfig: h2, lastSeen: DateTime.now(),
+        ),
+        VpnConfig(
+          id: 'manual_hop3', name: 'Manual Hop 3', protocol: p3, country: '-',
+          rawConfig: h3, lastSeen: DateTime.now(),
+        ),
+      ];
+      final configText = _singBoxConfigBuilder.encodeGateway(hops);
+      debugPrint('=== VALIDATION SING-BOX JSON ===');
+      debugPrint(configText);
+      debugPrint('=== END ===');
+      setState(() => _statusDetail = 'All 3 hops valid. Config built successfully.');
+    } on SingBoxConfigException catch (e) {
+      setState(() => _statusDetail = 'Config Error: ${e.message}');
+    } catch (e) {
+      setState(() => _statusDetail = 'Config Error: $e');
     }
   }
 
