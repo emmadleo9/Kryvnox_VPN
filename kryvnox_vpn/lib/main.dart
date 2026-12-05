@@ -231,6 +231,67 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Load top pool configs sorted by reputation score and ping for display.
+  Future<void> _loadPoolConfigs() async {
+    final configs = _pool.getAllConfigs();
+    configs.sort((a, b) {
+      final byScore = b.reputationScore.compareTo(a.reputationScore);
+      if (byScore != 0) return byScore;
+      return a.pingMs.compareTo(b.pingMs);
+    });
+    if (!mounted) return;
+    setState(() => _poolConfigs = configs.take(20).toList());
+  }
+
+  String _countryFlag(String country) {
+    const flags = {
+      'pk': '🇵🇰', 'ae': '🇦🇪', 'sg': '🇸🇬', 'us': '🇺🇸', 'gb': '🇬🇧',
+      'de': '🇩🇪', 'fr': '🇫🇷', 'jp': '🇯🇵', 'kr': '🇰🇷', 'hk': '🇭🇰',
+      'nl': '🇳🇱', 'ca': '🇨🇦', 'in': '🇮🇳', 'ru': '🇷🇺', 'br': '🇧🇷',
+      'au': '🇦🇺', 'tr': '🇹🇷', 'vn': '🇻🇳', 'id': '🇮🇩', 'th': '🇹🇭',
+    };
+    final code = country.trim().toLowerCase();
+    return flags[code] ?? '🌐';
+  }
+
+  Future<void> _connectSelectedPoolConfig() async {
+    if (_selectedPoolConfig == null) {
+      setState(() => _statusDetail = 'Select a VPN from the pool first.');
+      return;
+    }
+    if (_busy || _connected) return;
+
+    final config = _selectedPoolConfig!;
+    setState(() {
+      _busy = true;
+      _statusDetail = 'Connecting via ${config.protocol.toUpperCase()}…';
+    });
+    try {
+      final success = await _daemon.connect(
+          config.protocol, config.rawConfig);
+      if (success && mounted) {
+        await Future.delayed(const Duration(seconds: 3));
+        await _fetchCurrentIp();
+        if (!mounted) return;
+        setState(() {
+          _ip = 'Connected';
+          _country = config.country;
+          _statusDetail = '${config.protocol.toUpperCase()} connected';
+        });
+      } else {
+        if (mounted) {
+          setState(() => _statusDetail =
+              'Connect failed: ${_daemon.statusDetail}');
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Connect failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _hotRotate() async {
     if (!_connected || _rotationPaused) return;
     if (_daemon.currentProtocol != 'singbox') {
@@ -792,6 +853,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       final stats = await _pool.refresh(connected: _connected);
       if (!mounted) return;
       setState(() => _poolStatus = stats.toString());
+      await _loadPoolConfigs();
     } catch (e) {
       if (!mounted) return;
       setState(() => _poolStatus = 'Free Pool refresh failed: $e');
