@@ -228,11 +228,68 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     public static void clearAppData(android.content.Context context) {
         try {
-            context.getPackageManager().clearApplicationUserData(
-                    context.getPackageName(), null);
+            // Clear all shared preferences
+            java.lang.reflect.Method getSharedPrefsFiles =
+                android.content.Context.class.getMethod("getSharedPrefsFiles");
+            java.io.File[] prefsFiles = (java.io.File[]) getSharedPrefsFiles.invoke(context);
+            if (prefsFiles != null) {
+                for (java.io.File f : prefsFiles) {
+                    f.delete();
+                }
+            }
+
+            // Delete databases
+            java.lang.reflect.Method deleteDatabase =
+                android.content.Context.class.getMethod("deleteDatabase", String.class);
+            java.lang.reflect.Method getDatabasePath =
+                android.content.Context.class.getMethod("getDatabasePath", String.class);
+            // Try common DB names
+            for (String dbName : new String[]{"kryvnox.db", "storage.db", "app.db"}) {
+                try {
+                    Object dbPath = getDatabasePath.invoke(context, dbName);
+                    if (dbPath != null) {
+                        deleteDatabase.invoke(context, dbName);
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            // Clear cache
+            java.io.File cacheDir = context.getCacheDir();
+            if (cacheDir != null) {
+                deleteRecursive(cacheDir);
+            }
+
+            // Clear app files (non-cache)
+            java.io.File filesDir = context.getFilesDir();
+            if (filesDir != null) {
+                deleteRecursive(filesDir);
+            }
+
+            // No shared prefs backup
+            java.lang.reflect.Method getNoBackupFilesDir =
+                android.content.Context.class.getMethod("getNoBackupFilesDir");
+            java.io.File noBackupDir = (java.io.File) getNoBackupFilesDir.invoke(context);
+            if (noBackupDir != null) {
+                deleteRecursive(noBackupDir);
+            }
+
+            System.gc();
         } catch (Exception error) {
             Log.w(TAG, "Clear app data failed: " + error.getMessage());
         }
+    }
+
+    private static void deleteRecursive(java.io.File fileOrDirectory) {
+        if (fileOrDirectory == null) return;
+        if (fileOrDirectory.isDirectory()) {
+            java.io.File[] children = fileOrDirectory.listFiles();
+            if (children != null) {
+                for (java.io.File child : children) {
+                    deleteRecursive(child);
+                }
+            }
+        }
+        fileOrDirectory.delete();
     }
 
     public static Map<String, Long> readTrafficStats() throws Exception {
