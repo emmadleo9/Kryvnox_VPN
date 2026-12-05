@@ -573,6 +573,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
         return;
       }
+      final firstCandidateNonNull = firstCandidate!;
 
       const maxAttempts = 3;
       final excludedConfigIds = <String>{};
@@ -583,7 +584,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
-              ? firstCandidate!
+              ? firstCandidateNonNull
               : _createGatewayConfig(
                   excludedConfigIds: excludedConfigIds,
                   watchPreset: useWatch,
