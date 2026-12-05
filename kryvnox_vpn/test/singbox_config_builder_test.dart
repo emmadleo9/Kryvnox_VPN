@@ -31,11 +31,10 @@ void main() {
       ),
     ]);
 
-    final endpoints = config['endpoints'] as List;
     final outbounds = config['outbounds'] as List;
-    final entry = endpoints.single as Map;
-    final middle = outbounds[0] as Map;
-    final exit = outbounds[1] as Map;
+    final entry = outbounds[0] as Map;
+    final middle = outbounds[1] as Map;
+    final exit = outbounds[2] as Map;
     final route = config['route'] as Map;
 
     expect(entry['type'], 'wireguard');
@@ -48,8 +47,7 @@ void main() {
     expect((config['inbounds'] as List).single['type'], 'tun');
     final dnsServers =
         ((config['dns'] as Map)['servers'] as List).single as Map;
-    expect(dnsServers['server'], '1.1.1.1');
-    expect(dnsServers['path'], '/dns-query');
+    expect(dnsServers['server'], 'https://1.1.1.1/dns-query');
   });
 
   test('builds a TUIC middle hop with a detour through hop 1', () {
