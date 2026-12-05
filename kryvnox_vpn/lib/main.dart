@@ -85,9 +85,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   Future<void> _init() async {
     try {
-      await StorageService.instance
-          .init()
-          .timeout(const Duration(seconds: 10));
+      await StorageService.instance.init().timeout(const Duration(seconds: 10));
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -97,16 +95,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return;
     }
 
-    final savedMode = StorageService.instance.getPreference(
-        'connection_mode',
+    final savedMode = StorageService.instance.getPreference('connection_mode',
         defaultValue: _ConnectionMode.automatic.name);
     setState(() {
       _connectionMode = _ConnectionMode.values.firstWhere(
         (mode) => mode.name == savedMode,
         orElse: () => _ConnectionMode.automatic,
       );
-      _preset =
-          StorageService.instance.getPreference('preset', defaultValue: 'BROWSE');
+      _preset = StorageService.instance
+          .getPreference('preset', defaultValue: 'BROWSE');
       _killSwitch = StorageService.instance
           .getBoolPreference('kill_switch', defaultValue: true);
       _doh =
