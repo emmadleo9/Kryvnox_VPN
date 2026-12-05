@@ -16,7 +16,7 @@ const kBrandCyan = Color(0xFF00E5FF);
 const kBrandPink = Color(0xFFFF2D95);
 const kDark = Color(0xFF0A0E14);
 
-enum _ConnectionMode { automatic, manual }
+enum _ConnectionMode { automatic, manual, threeHop }
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,6 +73,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   StreamSubscription? _poolSub;
   bool _rotationInProgress = false;
   int _ipFetchFailures = 0;
+  VpnConfig? _selectedPoolConfig;
+  List<VpnConfig> _poolConfigs = [];
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
@@ -543,6 +545,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Future<void> _connectSelectedMode() async {
     if (_connectionMode == _ConnectionMode.automatic) {
       await _connectGateway();
+    } else if (_connectionMode == _ConnectionMode.threeHop) {
+      await _connectThreeHop();
     } else {
       await _connect();
     }
