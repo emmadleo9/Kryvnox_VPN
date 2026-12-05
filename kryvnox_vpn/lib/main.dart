@@ -1,7 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,15 +14,9 @@ import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 import 'widgets/traffic_stats_sheet.dart';
 
-/// Pure black + thin purple design system.
-const kPureBlack = Color(0xFF000000);
-const kPurple = Color(0xFF7C3AED);
-const kPurpleLight = Color(0xFFA855F7);
-const kPurpleDim = Color(0xFF4C1D95);
-const kWhite = Color(0xFFFFFFFF);
-const kGrey = Color(0xFF9CA3AF);
-const kGreyDim = Color(0xFF6B7280);
-const kCardBg = Color(0xFF0A0A0A);
+const kBrandCyan = Color(0xFF00E5FF);
+const kBrandPink = Color(0xFFFF2D95);
+const kDark = Color(0xFF0A0E14);
 
 enum _ConnectionMode { automatic, manual, threeHop }
 
@@ -42,316 +35,17 @@ class KryvnoxApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: kPureBlack,
+        scaffoldBackgroundColor: kDark,
         colorScheme: const ColorScheme.dark(
-          primary: kPurple,
-          secondary: kPurpleLight,
-          surface: kPureBlack,
+          primary: kBrandCyan,
+          secondary: kBrandPink,
+          surface: kDark,
         ),
       ),
       home: const ConnectScreen(),
     );
   }
 }
-
-// ============================================================================
-// ORB — Wireframe polyhedron made of thin purple lines and small nodes.
-// Spins continuously. No heavy 3D libraries — Canvas 2D rotation math only.
-// ============================================================================
-
-class Orb extends StatefulWidget {
-  final bool connected;
-  final bool threeHopActive;
-  final double size;
-
-  const Orb({
-    super.key,
-    this.connected = false,
-    this.threeHopActive = false,
-    this.size = 220,
-  });
-
-  @override
-  State<Orb> createState() => _OrbState();
-}
-
-class _OrbState extends State<Orb> with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late List<_OrbNode> _nodes;
-  late List<_OrbEdge> _edges;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 60),
-    )..repeat();
-
-    _nodes = _generateNodes(40);
-    _edges = _generateEdges(_nodes);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  List<_OrbNode> _generateNodes(int count) {
-    final nodes = <_OrbNode>[];
-    final phi = sqrt(5.0) + 1.0; // golden ratio
-    for (int i = 0; i < count; i++) {
-      final y = 1 - (2 * i + 1) / count;
-      final radius = sqrt(max(0, 1 - y * y));
-      final theta = pi * phi * (2 * i + 1);
-      nodes.add(_OrbNode(
-        x: radius * cos(theta),
-        y: radius * sin(theta),
-        z: y,
-      ));
-    }
-    return nodes;
-  }
-
-  List<_OrbEdge> _generateEdges(List<_OrbNode> nodes) {
-    final edges = <_OrbEdge>[];
-    for (int i = 0; i < nodes.length; i++) {
-      for (int j = i + 1; j < nodes.length; j++) {
-        final dx = nodes[i].x - nodes[j].x;
-        final dy = nodes[i].y - nodes[j].y;
-        final dz = nodes[i].z - nodes[j].z;
-        final dist = sqrt(dx * dx + dy * dy + dz * dz);
-        if (dist < 0.75) {
-          edges.add(_OrbEdge(i, j));
-        }
-      }
-    }
-    return edges;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final spinDeg = (_controller.value * 360) % 360;
-    final color = widget.connected
-        ? (widget.threeHopActive ? kPurpleLight : kPurple)
-        : kPurpleDim;
-    final opacity = widget.connected ? 1.0 : 0.35;
-
-    return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (_, child) {
-          return Transform.rotate(
-            angle: spinDeg * pi / 180,
-            child: CustomPaint(
-              size: Size(widget.size, widget.size),
-              painter: _OrbPainter(
-                nodes: _nodes,
-                edges: _edges,
-                color: color.withValues(alpha: opacity),
-                nodeColor: color.withValues(alpha: opacity),
-                rotationY: spinDeg * pi / 180,
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _OrbNode {
-  final double x, y, z;
-  _OrbNode({required this.x, required this.y, required this.z});
-}
-
-class _OrbEdge {
-  final int i, j;
-  _OrbEdge(this.i, this.j);
-}
-
-class _OrbPainter extends CustomPainter {
-  final List<_OrbNode> nodes;
-  final List<_OrbEdge> edges;
-  final Color color;
-  final Color nodeColor;
-  final double rotationY;
-
-  _OrbPainter({
-    required this.nodes,
-    required this.edges,
-    required this.color,
-    required this.nodeColor,
-    required this.rotationY,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final scale = size.width * 0.38;
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-
-    final nodePaint = Paint()
-      ..color = nodeColor
-      ..style = PaintingStyle.fill;
-
-    // Project 3D nodes to 2D with Y-axis rotation.
-    final projected = <Offset>[];
-    for (final node in nodes) {
-      final rx = node.x * cos(rotationY) + node.z * sin(rotationY);
-      final rz = -node.x * sin(rotationY) + node.z * cos(rotationY);
-      // Simple perspective projection.
-      final persp = 1.0 / (1.5 + rz * 0.5);
-      final sx = center.dx + rx * scale * persp;
-      final sy = center.dy - node.y * scale * persp * 0.6;
-      projected.add(Offset(sx, sy));
-    }
-
-    // Draw edges (back-to-front by average Z for correct layering).
-    final edgeDepth = <MapEntry<double, _OrbEdge>>[];
-    for (final edge in edges) {
-      final n1 = nodes[edge.i];
-      final n2 = nodes[edge.j];
-      final z1 = -n1.x * sin(rotationY) + n1.z * cos(rotationY);
-      final z2 = -n2.x * sin(rotationY) + n2.z * cos(rotationY);
-      edgeDepth.add(MapEntry((z1 + z2) / 2, edge));
-    }
-    edgeDepth.sort((a, b) => b.key.compareTo(a.key));
-
-    for (final entry in edgeDepth) {
-      final p1 = projected[entry.value.i];
-      final p2 = projected[entry.value.j];
-      canvas.drawLine(p1, p2, paint);
-    }
-
-    // Draw nodes.
-    for (final p in projected) {
-      canvas.drawCircle(p, 2.5, nodePaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _OrbPainter old) =>
-      old.color != color || old.rotationY != rotationY;
-}
-
-// ============================================================================
-// SPEEDWAVE — Scrolling sine wave on black, amplitude tied to speed values.
-// ============================================================================
-
-class SpeedWave extends StatefulWidget {
-  final double speedMbps;
-  final Color color;
-
-  const SpeedWave({
-    super.key,
-    this.speedMbps = 0.0,
-    this.color = kPurple,
-  });
-
-  @override
-  State<SpeedWave> createState() => _SpeedWaveState();
-}
-
-class _SpeedWaveState extends State<SpeedWave>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 2),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 60,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (_, child) {
-          return CustomPaint(
-            size: Size(double.infinity, 60),
-            painter: _SpeedWavePainter(
-              progress: _controller.value,
-              amplitude: widget.speedMbps.clamp(0, 100) / 100 * 12 + 4,
-              color: widget.color,
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _SpeedWavePainter extends CustomPainter {
-  final double progress;
-  final double amplitude;
-  final Color color;
-
-  _SpeedWavePainter({
-    required this.progress,
-    required this.amplitude,
-    required this.color,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color.withValues(alpha: 0.6)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2;
-
-    final path = Path();
-    final waveLength = 120.0;
-    final yMid = size.height / 2;
-
-    path.moveTo(0, yMid);
-    for (double x = 0; x <= size.width; x += 4) {
-      final wave = sin((x / waveLength + progress * 4) * 2 * pi);
-      final y = yMid + wave * amplitude;
-      path.lineTo(x, y);
-    }
-    canvas.drawPath(path, paint);
-
-    // Fainter second wave layer.
-    final paint2 = Paint()
-      ..color = color.withValues(alpha: 0.25)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    final path2 = Path();
-    path2.moveTo(0, yMid);
-    for (double x = 0; x <= size.width; x += 4) {
-      final wave = sin((x / (waveLength * 0.75) + progress * 3 + 1) * 2 * pi);
-      final y = yMid + wave * (amplitude * 0.6);
-      path2.lineTo(x, y);
-    }
-    canvas.drawPath(path2, paint2);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SpeedWavePainter old) =>
-      old.progress != progress || old.amplitude != amplitude;
-}
-
-// ============================================================================
-// MAIN SCREEN — UI ONLY. All logic methods are unchanged.
-// ============================================================================
 
 class ConnectScreen extends StatefulWidget {
   const ConnectScreen({super.key});
@@ -394,8 +88,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
   String _manualProtocol = 'wireguard';
-  double _downloadMbps = 0.0;
-  double _uploadMbps = 0.0;
 
   @override
   void initState() {
@@ -413,6 +105,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (connected) {
           _ipFetchFailures = 0;
           _startIpTimer();
+          // Fetch IP automatically 3 seconds after connect
           Future.delayed(const Duration(seconds: 3), () {
             if (mounted && _connected) _fetchCurrentIp();
           });
@@ -553,8 +246,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Load pool configs filtered for ping < 500ms or unknown ping (0).
+  /// Groups by protocol type with up to 20 configs per type.
   Future<void> _loadPoolConfigs() async {
     final allConfigs = _pool.getAllConfigs();
+    // Only show configs with ping < 500ms or unknown ping (0).
     final liveConfigs = allConfigs.where((c) => c.pingMs == 0 || c.pingMs < 500).toList();
     liveConfigs.sort((a, b) {
       final byScore = b.reputationScore.compareTo(a.reputationScore);
@@ -562,6 +258,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return a.pingMs.compareTo(b.pingMs);
     });
 
+    // Group by protocol, up to 20 per type.
     final byProtocol = <String, List<VpnConfig>>{};
     for (final c in liveConfigs) {
       byProtocol.putIfAbsent(c.protocol, () => []).add(c);
@@ -773,6 +470,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         refreshed = true;
       }
 
+      // Defensive: check pool again after refresh
       final configsAfterRefresh = _pool.getAllConfigs();
       if (configsAfterRefresh.isEmpty) {
         setState(() => _statusDetail =
@@ -780,6 +478,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         return;
       }
 
+      // Try WireGuard (1-hop) first if no 3-hop possible
       final useWatch = _preset == 'WATCH';
       final useGhost = _preset == 'GHOST';
       bool threeHopPossible = false;
@@ -795,6 +494,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           setState(() => _statusDetail =
               '3-hop unavailable, using 1-hop fallback');
         }
+        // Try 1-hop WireGuard if available
         final wgConfigs = configsAfterRefresh
             .where((c) => c.protocol == 'wireguard')
             .toList();
@@ -913,7 +613,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
-              ? firstCandidate!
+              ? firstCandidate
               : _createGatewayConfig(
                   excludedConfigIds: excludedConfigIds,
                   watchPreset: useWatch,
@@ -942,6 +642,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           continue;
         }
 
+        // BUG 1 fix: Wait 3 seconds, check real sing-box status
         final singBoxRunning = await _daemon.checkSingBoxStatus();
         if (!singBoxRunning) {
           excludedConfigIds.addAll(
@@ -1002,6 +703,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Dedicated 3-hop mode: always builds a 3-hop chain (entry -> middle -> exit)
+  /// using the BROWSE preset rules (3 different protocols, 3 different countries).
   Future<void> _connectThreeHop() async {
     if (_busy || _connected) return;
     setState(() {
@@ -1009,11 +712,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _statusDetail = 'Building 3-hop gateway…';
     });
     try {
+      // Ensure pool has configs
       if (_pool.isStale) {
         setState(() => _statusDetail = 'Fetching public configs…');
         await _pool.refresh(connected: _connected);
       }
 
+      // Load live configs (ping < 500ms or unknown)
       await _loadPoolConfigs();
       final allConfigs = _poolConfigs.isNotEmpty
           ? _poolConfigs
@@ -1025,6 +730,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         );
       }
 
+      // Diagnostics: show what's available
       final protocols = <String>{};
       final countries = <String>{};
       for (final c in allConfigs) {
@@ -1034,6 +740,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() => _statusDetail =
           'Pool: ${allConfigs.length} configs · Protocols: ${protocols.join(', ')} · Countries: ${countries.join(', ')}');
 
+      // Check if 3-hop is possible
       bool threeHopPossible = false;
       try {
         _createGatewayConfig(watchPreset: false, ghostPreset: false);
@@ -1043,6 +750,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
 
       if (!threeHopPossible) {
+        // Show exactly what's missing
         final entryProtocols = allConfigs
             .where((c) => GatewayPlanner.hopOneProtocols
                 .contains(c.protocol.toLowerCase()))
@@ -1160,6 +868,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Manual 3-hop: user provides 3 configs (hop1, hop2, hop3) and we build
+  /// a real sing-box chained route (Entry → Middle → Exit).
   Future<void> _connectManualThreeHop() async {
     final h1 = _hop1Controller.text.trim();
     final h2 = _hop2Controller.text.trim();
@@ -1170,6 +880,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
     if (_busy || _connected) return;
 
+    // Detect protocol from URI scheme or WireGuard/OpenVPN header
     String detectProtocol(String c) {
       final trimmed = c.trim();
       if (trimmed.startsWith('[Interface]') || trimmed.startsWith('[Peer]')) {
@@ -1192,6 +903,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final p2 = detectProtocol(h2);
     final p3 = detectProtocol(h3);
 
+    // Validate each hop separately with specific error messages
     if (p1 != 'wireguard' && p1 != 'openvpn') {
       setState(() => _statusDetail =
           'Hop 1 Error: Must be WireGuard or OpenVPN (detected: $p1).');
@@ -1529,51 +1241,31 @@ class _ConnectScreenState extends State<ConnectScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kPureBlack,
+      backgroundColor: kDark,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: kPurpleDim, width: 1),
       ),
       builder: (sheetContext) => StatefulBuilder(
         builder: (_, setSheetState) => SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Settings',
-                        style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                            color: kWhite)),
-                    IconButton(
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close,
-                          color: kGrey, size: 20),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                _buildSettingsRow(
-                  title: 'Protocol',
-                  value: 'X25519 + ML-KEM-768',
-                  icon: Icons.vpn_key,
-                ),
-                const SizedBox(height: 16),
-                _buildSettingsRow(
-                  title: 'Theme',
-                  value: 'Dark',
-                  icon: Icons.dark_mode,
-                ),
-                const SizedBox(height: 16),
-                _buildSwitchRow(
-                  title: 'Kill switch',
-                  subtitle: 'Blocks all network traffic if the VPN disconnects',
+                const Text('Settings',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: kBrandCyan)),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Kill switch (enforced)',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Blocks all network traffic if the VPN disconnects',
+                      style: TextStyle(color: Colors.white38)),
                   value: _killSwitch,
                   onChanged: (value) async {
                     setSheetState(() => _killSwitch = value);
@@ -1583,97 +1275,70 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         .setPreference('kill_switch', value.toString());
                   },
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('DNS over HTTPS (sing-box only)',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'WireGuard DNS remains controlled by its config',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _doh,
+                  onChanged: (value) async {
+                    setSheetState(() => _doh = value);
+                    setState(() => _doh = value);
+                    await StorageService.instance
+                        .setPreference('doh', value.toString());
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Block IPv6 (enforced)',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'IPv6 traffic is blocked when the VPN is active',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _ipv6Block,
+                  onChanged: (value) async {
+                    setSheetState(() => _ipv6Block = value);
+                    setState(() => _ipv6Block = value);
+                    await StorageService.instance
+                        .setPreference('ipv6_block', value.toString());
+                  },
+                ),
                 const SizedBox(height: 12),
-                _buildSwitchRow(
-                  title: 'Auto-connect',
-                  subtitle: 'Connect automatically on app start',
-                  value: false,
-                  onChanged: (_) {},
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Memory clean',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Clear app cache and free memory',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.cleaning_services,
+                      color: kBrandCyan, size: 20),
+                  onTap: _cleanMemory,
                 ),
-                const SizedBox(height: 20),
-                SizedBox(
-                  width: double.infinity,
-                  height: 40,
-                  child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: kPurple, width: 1),
-                    ),
-                    onPressed: _runLeakTest,
-                    child: const Text(
-                      'Run DNS leak test',
-                      style: TextStyle(color: kPurple, fontWeight: FontWeight.bold),
-                    ),
-                  ),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Clear all data',
+                      style: TextStyle(color: Colors.redAccent)),
+                  subtitle: const Text(
+                      'Delete all configs, gateways, and settings',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.delete_forever,
+                      color: Colors.redAccent, size: 20),
+                  onTap: _confirmClearData,
+                ),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: _runLeakTest,
+                  icon: const Icon(Icons.science),
+                  label: const Text('Run DNS leak test'),
                 ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildSettingsRow({
-    required String title,
-    required String value,
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: kGrey, size: 20),
-          const SizedBox(width: 12),
-          Text(title,
-              style: const TextStyle(fontSize: 14, color: kGrey)),
-          const Spacer(),
-          Text(value,
-              style: const TextStyle(fontSize: 14, color: kWhite, fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSwitchRow({
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: const TextStyle(
-                        fontSize: 14, color: kWhite, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(subtitle,
-                    style: const TextStyle(fontSize: 11, color: kGrey)),
-              ],
-            ),
-          ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeColor: kPurple,
-            activeTrackColor: kPurple.withValues(alpha: 0.3),
-          ),
-        ],
       ),
     );
   }
@@ -1698,21 +1363,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() => _statusDetail = 'Memory cleaned.');
   }
 
+  /// Show confirmation dialog before clearing all app data.
   void _confirmClearData() {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: kPureBlack,
+        backgroundColor: kDark,
         title: const Text('Clear all data?',
-            style: TextStyle(color: kPurple)),
+            style: TextStyle(color: Colors.redAccent)),
         content: const Text(
             'This will delete all VPN configs, gateways, saved settings, '
             'and pool data. This cannot be undone.',
-            style: TextStyle(color: kGrey)),
+            style: TextStyle(color: Colors.white70)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel', style: TextStyle(color: kGrey)),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
           ),
           TextButton(
             onPressed: () {
@@ -1720,13 +1386,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
               _clearData();
             },
             child: const Text('Clear All',
-                style: TextStyle(color: kPurple)),
+                style: TextStyle(color: Colors.redAccent)),
           ),
         ],
       ),
     );
   }
 
+  /// Clear all app data via Android platform channel.
   Future<void> _clearData() async {
     setState(() => _statusDetail = 'Clearing all data…');
     try {
@@ -1735,6 +1402,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (!mounted) return;
     setState(() => _statusDetail = 'All data cleared.');
 
+    // Reset local state after clearing
     setState(() {
       _ip = 'Offline';
       _country = '--';
@@ -1758,7 +1426,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kPureBlack,
+      backgroundColor: kDark,
       builder: (_) => TrafficStatsSheet(loadStats: _daemon.getTrafficStats),
     );
   }
@@ -1798,18 +1466,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kPureBlack,
+      backgroundColor: kDark,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: kPurpleDim, width: 1),
       ),
       builder: (_) => StatefulBuilder(
         builder: (_, setSheetState) => Padding(
           padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 24,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1819,21 +1486,21 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: kWhite)),
+                      color: kBrandCyan)),
               const SizedBox(height: 8),
               const Text(
                   'Paste the full config from your VPN provider.',
-                  style: TextStyle(color: kGrey, fontSize: 12)),
-              const SizedBox(height: 16),
+                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   const Text('Protocol: ',
-                      style: TextStyle(fontSize: 11, color: kGrey)),
+                      style: TextStyle(fontSize: 11, color: Colors.white38)),
                   const SizedBox(width: 8),
                   DropdownButton<String>(
                     value: _manualProtocol,
-                    dropdownColor: kCardBg,
-                    style: const TextStyle(color: kWhite),
+                    dropdownColor: Colors.white.withValues(alpha: 0.05),
+                    style: const TextStyle(color: Colors.white),
                     items: const [
                       DropdownMenuItem(
                           value: 'wireguard', child: Text('WireGuard')),
@@ -1867,57 +1534,48 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               if (_manualProtocol == 'wireguard') ...[
                 const Text('WireGuard Config',
-                    style: TextStyle(fontSize: 11, color: kGrey)),
+                    style: TextStyle(fontSize: 11, color: Colors.white38)),
                 const SizedBox(height: 4),
                 TextField(
                   controller: _wgController,
                   maxLines: 12,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   decoration: InputDecoration(
                     hintText:
                         '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
-                    hintStyle: const TextStyle(color: kGreyDim, fontSize: 11),
+                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
                     filled: true,
-                    fillColor: kCardBg,
+                    fillColor: Colors.white.withValues(alpha: 0.04),
                     border:
-                        OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: kPurpleDim, width: 1)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: kPurple, width: 1)),
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ] else ...[
                 const Text('OpenVPN Config',
-                    style: TextStyle(fontSize: 11, color: kGrey)),
+                    style: TextStyle(fontSize: 11, color: Colors.white38)),
                 const SizedBox(height: 4),
                 TextField(
                   controller: _ovpnController,
                   maxLines: 12,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   decoration: InputDecoration(
                     hintText: 'client\nremote host 1194 udp\n<ca>...</ca>\n...',
-                    hintStyle: const TextStyle(color: kGreyDim, fontSize: 11),
+                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
                     filled: true,
-                    fillColor: kCardBg,
+                    fillColor: Colors.white.withValues(alpha: 0.04),
                     border:
-                        OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(color: kPurpleDim, width: 1)),
-                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: kPurple, width: 1)),
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,
-                height: 44,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: kPurple, width: 1),
-                  ),
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kBrandCyan),
                   onPressed: () async {
                     await _saveWireGuardConfig();
                     if (!mounted) return;
@@ -1925,7 +1583,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   },
                   child: const Text('Save Config',
                       style: TextStyle(
-                          color: kWhite, fontWeight: FontWeight.bold)),
+                          color: Colors.black, fontWeight: FontWeight.bold)),
                 ),
               ),
             ],
@@ -1939,17 +1597,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kPureBlack,
+      backgroundColor: kDark,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        side: BorderSide(color: kPurpleDim, width: 1),
       ),
       builder: (_) => Padding(
         padding: EdgeInsets.only(
-          left: 24,
-          right: 24,
-          top: 24,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1959,14 +1616,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
-                    color: kWhite)),
+                    color: kBrandCyan)),
             const SizedBox(height: 8),
             const Text(
                 'Paste 3 configs: Hop 1 (WireGuard/OpenVPN entry) → Hop 2 (VLESS/VMess/SS/etc middle) → Hop 3 (Trojan/ShadowTLS exit).',
-                style: TextStyle(color: kGrey, fontSize: 12)),
-            const SizedBox(height: 16),
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+            const SizedBox(height: 8),
             const Text('Hop 1 · Entry (WireGuard / OpenVPN)',
-                style: TextStyle(fontSize: 11, color: kGrey)),
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
               controller: _hop1Controller,
@@ -1974,19 +1631,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
               decoration: InputDecoration(
                 hintText: '[Interface]\nPrivateKey = ...\nor\nvless://.../trojan://...',
-                hintStyle: const TextStyle(color: kGreyDim, fontSize: 10),
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
                 filled: true,
-                fillColor: kCardBg,
+                fillColor: Colors.white.withValues(alpha: 0.04),
                 border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: kPurpleDim, width: 1)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: kPurple, width: 1)),
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Text('Hop 2 · Middle (VLESS / VMess / Shadowsocks / etc)',
-                style: TextStyle(fontSize: 11, color: kGrey)),
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
               controller: _hop2Controller,
@@ -1994,19 +1648,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
               decoration: InputDecoration(
                 hintText: 'vless://uuid@host:port?security=tls',
-                hintStyle: const TextStyle(color: kGreyDim, fontSize: 10),
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
                 filled: true,
-                fillColor: kCardBg,
+                fillColor: Colors.white.withValues(alpha: 0.04),
                 border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: kPurpleDim, width: 1)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: kPurple, width: 1)),
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             const Text('Hop 3 · Exit (Trojan / ShadowTLS)',
-                style: TextStyle(fontSize: 11, color: kGrey)),
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
               controller: _hop3Controller,
@@ -2014,40 +1665,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
               decoration: InputDecoration(
                 hintText: 'trojan://password@host:port?sni=...',
-                hintStyle: const TextStyle(color: kGreyDim, fontSize: 10),
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
                 filled: true,
-                fillColor: kCardBg,
+                fillColor: Colors.white.withValues(alpha: 0.04),
                 border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(color: kPurpleDim, width: 1)),
-                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: kPurple, width: 1)),
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             SizedBox(
               width: double.infinity,
-              height: 44,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: kPurple, width: 1),
-                ),
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: kBrandPink),
                 onPressed: () async {
                   Navigator.pop(context);
                   await _connectManualThreeHop();
                 },
                 child: const Text('Connect 3-Hop',
                     style: TextStyle(
-                        color: kPurple, fontWeight: FontWeight.bold)),
+                        color: Colors.black, fontWeight: FontWeight.bold)),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
-              height: 44,
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: kPurpleDim, width: 1),
+                  side: const BorderSide(color: kBrandCyan),
                 ),
                 onPressed: () async {
                   Navigator.pop(context);
@@ -2055,7 +1699,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 },
                 child: const Text('Validate 3-Hop Config',
                     style: TextStyle(
-                        color: kPurpleLight, fontWeight: FontWeight.bold)),
+                        color: kBrandCyan, fontWeight: FontWeight.bold)),
               ),
             ),
           ],
@@ -2066,515 +1710,450 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = MediaQuery.of(context).size.width > 768;
-
     return Scaffold(
-      backgroundColor: kPureBlack,
       body: SafeArea(
-        child: isDesktop ? _buildDesktopLayout() : _buildMobileLayout(),
-      ),
-    );
-  }
-
-  Widget _buildDesktopLayout() {
-    return Column(
-      children: [
-        // Top bar
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-            ),
-          ),
-          child: Row(
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('KRYVNOX',
-                      style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: kWhite,
-                          letterSpacing: 2)),
-                  const SizedBox(height: 2),
-                  const Text('As long as I live, it\'s all free.',
-                      style: TextStyle(fontSize: 10, color: kGrey)),
-                ],
-              ),
-              const Spacer(),
-              IconButton(
-                tooltip: 'Settings',
-                onPressed: _showSettingsSheet,
-                icon: const Icon(Icons.settings_outlined,
-                    color: kPurple, size: 20),
-              ),
-            ],
-          ),
-        ),
-
-        // Main content: Left panel + Center panel + Right panel
-        Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Left panel — Server list
-              SizedBox(
-                width: 260,
-                child: Column(
-                  children: [
-                    const Text('Servers',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: kGrey)),
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: _poolConfigs.isNotEmpty
-                          ? ListView.builder(
-                              itemCount: _poolConfigs.length,
-                              itemBuilder: (context, index) {
-                                final config = _poolConfigs[index];
-                                final selected =
-                                    _selectedPoolConfig?.id == config.id;
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  decoration: BoxDecoration(
-                                    color: kCardBg,
-                                    border: Border.all(
-                                      color: selected
-                                          ? kPurple
-                                          : kPurpleDim.withValues(alpha: 0.2),
-                                      width: 1,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.all(10),
-                                    title: Text(
-                                      config.name.length > 20
-                                          ? '${config.name.substring(0, 20)}…'
-                                          : config.name,
-                                      style: const TextStyle(
-                                          fontSize: 12, color: kWhite),
-                                    ),
-                                    subtitle: Text(
-                                      '${config.country.toUpperCase()} · ${config.pingMs}ms',
-                                      style: const TextStyle(
-                                          fontSize: 10, color: kGrey),
-                                    ),
-                                    trailing: selected
-                                        ? const Icon(Icons.check_circle,
-                                            color: kPurple, size: 18)
-                                        : null,
-                                    onTap: () async {
-                                      setState(() => _selectedPoolConfig = config);
-                                      await StorageService.instance.saveConfig(config);
-                                    },
-                                  ),
-                                );
-                              },
-                            )
-                          : Center(
-                              child: Text('No servers',
-                                  style: TextStyle(fontSize: 11, color: kGrey)),
-                            ),
-                    ),
-                  ],
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: Alignment.topRight,
+                  child: IconButton(
+                    tooltip: 'Settings',
+                    onPressed: _showSettingsSheet,
+                    icon:
+                        const Icon(Icons.settings_outlined, color: kBrandCyan),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 16),
-
-              // Center panel — Orb, button, waves
-              Expanded(
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                const SizedBox(height: 24),
+                Container(
+                  width: 110,
+                  height: 110,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: kBrandCyan, width: 2),
+                    boxShadow: [
+                      BoxShadow(
+                          color: kBrandCyan.withValues(alpha: 0.4),
+                          blurRadius: 30)
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text('K',
+                      style: TextStyle(
+                          fontSize: 56,
+                          fontWeight: FontWeight.w900,
+                          color: kBrandPink,
+                          shadows: [
+                            Shadow(color: kBrandPink, blurRadius: 25)
+                          ])),
+                ),
+                const SizedBox(height: 12),
+                const Text('KRYVNOX VPN',
+                    style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 3)),
+                const Text('Free. Private. We Never Watch You.',
+                    style: TextStyle(fontSize: 12, color: Colors.white38)),
+                const SizedBox(height: 24),
+                Text(_stateText,
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: _connected ? kBrandCyan : Colors.white54)),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.04),
+                    borderRadius: BorderRadius.circular(16),
+                    border:
+                        Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                  ),
+                  child: Column(
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Orb(
-                            connected: _connected,
-                            threeHopActive: _connectionMode == _ConnectionMode.threeHop,
-                            size: 200,
-                          ),
-                          const SizedBox(height: 32),
-                          Container(
-                            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 32),
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: _connected ? kPurple : kPurpleDim,
-                                width: 1,
-                              ),
-                              borderRadius: BorderRadius.circular(50),
-                            ),
-                            child: GestureDetector(
-                              onTap: _busy
-                                  ? null
-                                  : (_connected ? _disconnect : _connectSelectedMode),
-                              child: Text(
-                                _connected ? 'DISCONNECT' : 'CONNECT',
-                                style: TextStyle(
+                          const Text('IP',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.white38)),
+                          Text(_ip,
+                              style: const TextStyle(
                                   fontSize: 16,
-                                  fontWeight: FontWeight.w800,
-                                  color: _connected ? kPurpleLight : kPurple,
-                                  letterSpacing: 1,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 32),
-                          Column(
-                            children: [
-                              Row(
-                                children: [
-                                  const Text('Download',
-                                      style: TextStyle(
-                                          fontSize: 10, color: kGrey)),
-                                  const Spacer(),
-                                  Text('${_downloadMbps.toStringAsFixed(1)} Mbps',
-                                      style: const TextStyle(
-                                          fontSize: 10, color: kGrey)),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              SpeedWave(speedMbps: _downloadMbps, color: kPurpleLight),
-                              const SizedBox(height: 16),
-                              Row(
-                                children: [
-                                  const Text('Upload',
-                                      style: TextStyle(
-                                          fontSize: 10, color: kGrey)),
-                                  const Spacer(),
-                                  Text('${_uploadMbps.toStringAsFixed(1)} Mbps',
-                                      style: const TextStyle(
-                                          fontSize: 10, color: kGrey)),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              SpeedWave(speedMbps: _uploadMbps, color: kPurple),
-                            ],
-                          ),
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                  fontFamily: 'monospace')),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 16),
-
-              // Right panel — Settings
-              SizedBox(
-                width: 280,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Settings',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: kGrey)),
-                    const SizedBox(height: 12),
-                    _buildSettingsRow(
-                      title: 'Protocol',
-                      value: 'X25519 + ML-KEM-768',
-                      icon: Icons.vpn_key,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSettingsRow(
-                      title: 'Theme',
-                      value: 'Dark',
-                      icon: Icons.dark_mode,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildSwitchRow(
-                      title: 'Kill switch',
-                      subtitle: 'Blocks all network traffic if the VPN disconnects',
-                      value: _killSwitch,
-                      onChanged: (value) async {
-                        setState(() => _killSwitch = value);
-                        await _daemon.setKillSwitch(value);
-                        await StorageService.instance
-                            .setPreference('kill_switch', value.toString());
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSwitchRow(
-                      title: 'Auto-connect',
-                      subtitle: 'Connect automatically on app start',
-                      value: false,
-                      onChanged: (_) {},
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        // Bottom panels
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Kryvnox Logs',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: kGrey)),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: kCardBg,
-                        border: Border.all(
-                            color: kPurpleDim.withValues(alpha: 0.2), width: 1),
-                        borderRadius: BorderRadius.circular(6),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Country',
+                              style: TextStyle(
+                                  fontSize: 11, color: Colors.white38)),
+                          Text('$_country · $_city',
+                              style: const TextStyle(
+                                  fontSize: 14, color: Colors.white70)),
+                        ],
                       ),
-                      child: Text(
-                        _statusDetail.isNotEmpty
-                            ? _statusDetail
-                            : 'Ready',
-                        style: const TextStyle(
-                            fontSize: 10, color: kWhite, fontFamily: 'monospace'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Quantum Status',
-                        style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: kGrey)),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: kCardBg,
-                        border: Border.all(
-                            color: kPurpleDim.withValues(alpha: 0.2), width: 1),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${_connected ? 'X25519 + ML-KEM-768, AES-256' : 'X25519 + ML-KEM-768'}, '
-                        'Kill Switch ${_killSwitch ? 'ON' : 'OFF'}',
-                        style: const TextStyle(
-                            fontSize: 10, color: kWhite, fontFamily: 'monospace'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMobileLayout() {
-    return SingleChildScrollView(
-      child: Column(
-        children: [
-          // Top bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-              ),
-            ),
-            child: Row(
-              children: [
-                const Text('KRYVNOX',
-                    style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        color: kWhite,
-                        letterSpacing: 2)),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Settings',
-                  onPressed: _showSettingsSheet,
-                  icon: const Icon(Icons.settings_outlined,
-                      color: kPurple, size: 20),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Orb
-          Center(
-            child: Orb(
-              connected: _connected,
-              threeHopActive: _connectionMode == _ConnectionMode.threeHop,
-              size: 160,
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Connect button
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 32),
-            decoration: BoxDecoration(
-              border: Border.all(
-                color: _connected ? kPurple : kPurpleDim,
-                width: 1,
-              ),
-              borderRadius: BorderRadius.circular(50),
-            ),
-            child: GestureDetector(
-              onTap: _busy
-                  ? null
-                  : (_connected ? _disconnect : _connectSelectedMode),
-              child: Text(
-                _connected ? 'DISCONNECT' : 'CONNECT',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: _connected ? kPurpleLight : kPurple,
-                  letterSpacing: 1,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Download wave
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Download',
-                  style: TextStyle(fontSize: 10, color: kGrey)),
-              const SizedBox(height: 8),
-              SpeedWave(speedMbps: _downloadMbps, color: kPurpleLight),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // Upload wave
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Upload',
-                  style: TextStyle(fontSize: 10, color: kGrey)),
-              const SizedBox(height: 8),
-              SpeedWave(speedMbps: _uploadMbps, color: kPurple),
-            ],
-          ),
-          const SizedBox(height: 24),
-
-          // Server list (3 cards)
-          const Text('Servers',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: kGrey)),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 320,
-            child: _poolConfigs.isNotEmpty
-                ? ListView.builder(
-                    itemCount: _poolConfigs.length.clamp(0, 3),
-                    itemBuilder: (context, index) {
-                      final config = _poolConfigs[index];
-                      final selected =
-                          _selectedPoolConfig?.id == config.id;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        decoration: BoxDecoration(
-                          color: kCardBg,
-                          border: Border.all(
-                            color: selected
-                                ? kPurple
-                                : kPurpleDim.withValues(alpha: 0.2),
-                            width: 1,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.all(10),
-                          title: Text(
-                            config.name.length > 20
-                                ? '${config.name.substring(0, 20)}…'
-                                : config.name,
-                            style: const TextStyle(
-                                fontSize: 12, color: kWhite),
-                          ),
-                          subtitle: Text(
-                            '${config.country.toUpperCase()} · ${config.pingMs}ms',
-                            style: const TextStyle(
-                                fontSize: 10, color: kGrey),
-                          ),
-                          trailing: selected
-                              ? const Icon(Icons.check_circle,
-                                  color: kPurple, size: 18)
-                              : null,
-                          onTap: () async {
-                            setState(() => _selectedPoolConfig = config);
-                            await StorageService.instance.saveConfig(config);
-                          },
-                        ),
-                      );
-                    },
-                  )
-                : Center(
-                    child: Text('No servers',
-                        style: TextStyle(fontSize: 11, color: kGrey)),
+                    ],
                   ),
-          ),
-          const SizedBox(height: 24),
-
-          // Bottom nav
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: kPurpleDim.withValues(alpha: 0.3), width: 1),
-              ),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildNavItem('Home', Icons.home, true),
-                _buildNavItem('Servers', Icons.device_hub, false),
-                _buildNavItem('Stats', Icons.query_stats, false),
-                _buildNavItem('Settings', Icons.settings, false),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: ['WATCH', 'BROWSE', 'GHOST'].map((preset) {
+                    final selected = preset == _preset;
+                    return Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            side: BorderSide(
+                                color: selected ? kBrandPink : Colors.white24),
+                            backgroundColor: selected
+                                ? kBrandPink.withValues(alpha: 0.12)
+                                : Colors.transparent,
+                          ),
+                          onPressed: () => _setPreset(preset),
+                          child: Text(preset,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color:
+                                      selected ? kBrandPink : Colors.white54)),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                SegmentedButton<_ConnectionMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _ConnectionMode.automatic,
+                      icon: Icon(Icons.auto_awesome),
+                      label: Text('Automatic'),
+                    ),
+                    ButtonSegment(
+                      value: _ConnectionMode.manual,
+                      icon: Icon(Icons.tune),
+                      label: Text('Manual'),
+                    ),
+                    ButtonSegment(
+                      value: _ConnectionMode.threeHop,
+                      icon: Icon(Icons.router),
+                      label: Text('3 Hop'),
+                    ),
+                  ],
+                  selected: {_connectionMode},
+                  onSelectionChanged: _busy || _connected
+                      ? null
+                      : (selection) => _setConnectionMode(selection.first),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _connectionMode == _ConnectionMode.automatic
+                      ? 'Find public configs and build a supported route for you.'
+                      : _connectionMode == _ConnectionMode.threeHop
+                      ? 'Build a real 3-hop chain (Entry → Middle → Exit).'
+                      : 'Use your own WireGuard configuration.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 11, color: Colors.white38),
+                ),
+                if (_statusDetail.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(_statusDetail,
+                      textAlign: TextAlign.center,
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.white38)),
+                ],
+                const SizedBox(height: 24),
+                GestureDetector(
+                  onTap: _busy
+                      ? null
+                      : (_connected ? _disconnect : _connectSelectedMode),
+                  child: Container(
+                    width: 190,
+                    height: 190,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: _connected
+                          ? const LinearGradient(
+                              colors: [kBrandPink, kBrandCyan])
+                          : const LinearGradient(
+                              colors: [Color(0xFF16202B), Color(0xFF16202B)]),
+                      border: Border.all(
+                          color: _connected ? Colors.transparent : kBrandCyan,
+                          width: 3),
+                      boxShadow: [
+                        BoxShadow(
+                            color: (_connected ? kBrandPink : kBrandCyan)
+                                .withValues(alpha: 0.35),
+                            blurRadius: 40)
+                      ],
+                    ),
+                    alignment: Alignment.center,
+                    child: _busy
+                        ? const CircularProgressIndicator(color: kBrandCyan)
+                        : Text(_connected ? 'DISCONNECT' : 'CONNECT',
+                            style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: _connected ? Colors.white : kBrandCyan)),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _runLeakTest,
+                      icon: const Icon(Icons.science, color: kBrandCyan),
+                      label: const Text('Leak test'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _toggleRotation,
+                      icon: Icon(
+                        _rotationPaused ? Icons.play_arrow : Icons.pause,
+                        color: kBrandPink,
+                      ),
+                      label: Text(_rotationPaused
+                          ? 'Resume rotation'
+                          : 'Pause rotation'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _showTrafficStats,
+                      icon: const Icon(Icons.query_stats, color: kBrandCyan),
+                      label: const Text('Traffic stats'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (_poolStatus.isNotEmpty) ...[
+                  Text(_poolStatus,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 11, color: kBrandCyan)),
+                  const SizedBox(height: 8),
+                ],
+                if (_poolConfigs.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border:
+                          Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Top VPNs from Free Pool',
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: kBrandCyan)),
+                            Text('${_poolConfigs.length} configs',
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.white38)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        // Protocol type filter chips
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            FilterChip(
+                              label: const Text('All',
+                                  style: TextStyle(fontSize: 10)),
+                              selected: _selectedPoolProtocol == null,
+                              onSelected: (_) => setState(() =>
+                                  _selectedPoolProtocol = null),
+                            ),
+                            ..._poolProtocolGroups.entries.map((entry) {
+                              final protocol = entry.key;
+                              final isSelected =
+                                  _selectedPoolProtocol == protocol;
+                              return FilterChip(
+                                label: Text(
+                                    '${protocol.toUpperCase()} (${entry.value.length})',
+                                    style: const TextStyle(fontSize: 10)),
+                                selected: isSelected,
+                                onSelected: (_) => setState(() =>
+                                    _selectedPoolProtocol = protocol),
+                              );
+                            }),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        // Show configs filtered by selected protocol
+                        ...(_selectedPoolProtocol == null
+                                ? _poolConfigs
+                                : _poolProtocolGroups[
+                                    _selectedPoolProtocol!] ??
+                                    [])
+                            .take(20)
+                            .map((config) {
+                          final selected =
+                              _selectedPoolConfig?.id == config.id;
+                          return InkWell(
+                            onTap: () async {
+                              setState(() => _selectedPoolConfig = config);
+                              await StorageService.instance.saveConfig(config);
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? kBrandCyan.withValues(alpha: 0.2)
+                                    : Colors.white.withValues(alpha: 0.03),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: selected
+                                      ? kBrandCyan
+                                      : Colors.white.withValues(alpha: 0.1),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(_countryFlag(config.country),
+                                      style: const TextStyle(fontSize: 16)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              config.name.length > 25
+                                                  ? '${config.name.substring(0, 25)}…'
+                                                  : config.name,
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.white),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.1),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                '${config.pingMs}ms',
+                                                style: const TextStyle(
+                                                    fontSize: 10,
+                                                    color: kBrandCyan),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Text(
+                                          '${config.protocol.toUpperCase()} · ${config.country.toUpperCase()}',
+                                          style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.white38),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (selected)
+                                    const Icon(Icons.check_circle,
+                                        color: kBrandCyan, size: 20),
+                                  IconButton(
+                                    tooltip: 'Copy config',
+                                    icon: const Icon(Icons.copy,
+                                        color: Colors.white54, size: 18),
+                                    onPressed: () async {
+                                      final buildContext = context;
+                                      await Clipboard.setData(
+                                          ClipboardData(text: config.rawConfig));
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(buildContext)
+                                          .showSnackBar(const SnackBar(
+                                        content: Text('Config copied to clipboard'),
+                                        duration: Duration(seconds: 2),
+                                      ));
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy || _selectedPoolConfig == null
+                          ? null
+                          : _connectSelectedPoolConfig,
+                      icon: const Icon(Icons.vpn_key, color: kBrandCyan),
+                      label: const Text('Connect Selected VPN'),
+                    ),
+                  ),
+                ],
+                if (_connectionMode == _ConnectionMode.automatic ||
+                    _connectionMode == _ConnectionMode.threeHop)
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _fetchFreePool,
+                    icon: const Icon(Icons.cloud_download, color: kBrandCyan),
+                    label: const Text('Refresh public configs',
+                        style: TextStyle(color: Colors.white70)),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _showPasteSheet,
+                    icon: const Icon(Icons.edit_note, color: kBrandCyan),
+                    label: Text(
+                      _manualProtocol == 'openvpn'
+                          ? (_ovpnController.text.trim().isEmpty
+                              ? 'Add OpenVPN config'
+                              : 'Edit OpenVPN config')
+                          : (_wgController.text.trim().isEmpty
+                              ? 'Add WireGuard config'
+                              : 'Edit WireGuard config'),
+                    ),
+                  ),
+                const SizedBox(height: 24),
+                const Text(
+                    'Android: WireGuard or supported sing-box route',
+                    style: TextStyle(fontSize: 11, color: Colors.white24)),
+                const SizedBox(height: 8),
+                const Text(
+                    'Entry: WireGuard, OpenVPN (VPNGate). Middle: VLESS, VMess, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC. Exit: Trojan, ShadowTLS.',
+                    style: TextStyle(fontSize: 10, color: Colors.white24)),
+                const SizedBox(height: 4),
+                const Text(
+                    'Not supported: AmneziaWG, IPSec/IKEv1, SoftEther, TINC, Trojan-Go, SOCKS.',
+                    style: TextStyle(fontSize: 10, color: Colors.white24)),
+                const SizedBox(height: 8),
               ],
             ),
           ),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget _buildNavItem(String label, IconData icon, bool active) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon,
-            color: active ? kPurple : kGrey, size: 20),
-        const SizedBox(height: 2),
-        Text(label,
-            style: TextStyle(
-                fontSize: 10,
-                color: active ? kPurple : kGrey,
-                fontWeight: active ? FontWeight.bold : FontWeight.normal)),
-      ],
     );
   }
 
