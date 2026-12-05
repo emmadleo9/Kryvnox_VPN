@@ -136,13 +136,13 @@ class FreePoolScraper {
 
       final host = cells[1];
       final port = cells[2];
-      final ping = int.tryParse(cells[4]) ?? 9999;
+      final ping = int.tryParse(cells[4]);
       final country = cells[5];
       final name = cells[6];
       final base64Ovpn = cells[14];
 
       // DISCARD dead servers: ping == 0 or ping > 5000
-      if (ping == 0 || ping > 5000) continue;
+      if (ping == null || ping == 0 || ping > 5000) continue;
 
       final rawConfig = _decodeBase64Str(base64Ovpn);
       if (rawConfig == null) continue;
