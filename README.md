@@ -10,7 +10,7 @@ Built with Flutter, Android `VpnService`, WireGuard, and sing-box.
 
 ![Flutter](https://img.shields.io/badge/Flutter-Dart%203.x-02569B?logo=flutter&logoColor=white)
 ![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-0.1.0-7C4DFF)
+![Version](https://img.shields.io/badge/Version-0.1.1-7C4DFF)
 ![ABIs](https://img.shields.io/badge/Android%20ABIs-ARMv7%20%7C%20ARM64-00A8A8)
 
 </div>
