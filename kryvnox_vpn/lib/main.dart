@@ -72,6 +72,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Timer? _ipTimer;
   StreamSubscription? _poolSub;
   bool _rotationInProgress = false;
+  int _ipFetchFailures = 0;
   final TextEditingController _wgController = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
@@ -90,6 +91,21 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _connected = connected;
         _stateText = connected ? 'Connected' : 'Disconnected';
         _busy = false;
+        if (connected) {
+          _ipFetchFailures = 0;
+          _startIpTimer();
+          // Fetch IP automatically 3 seconds after connect
+          Future.delayed(const Duration(seconds: 3), () {
+            if (mounted && _connected) _fetchCurrentIp();
+          });
+        } else {
+          _ipTimer?.cancel();
+          setState(() {
+            _ip = 'Offline';
+            _country = '--';
+            _city = '--';
+          });
+        }
       });
     };
     _daemon.onStatusUpdate = (status) {
@@ -160,11 +176,57 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _statusDetail = '';
       }
     });
-    await _refreshIp();
-    if (!mounted) return;
-    _ipTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshIp());
+    await _fetchCurrentIp();
+    _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
     _rotationTimer =
         Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());
+  }
+
+  void _startIpTimer() {
+    _ipTimer?.cancel();
+    _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
+  }
+
+  Future<void> _fetchCurrentIp() async {
+    if (!_connected) return;
+    try {
+      final data = await IpService.fetchCurrentIP();
+      if (!mounted) return;
+      final ip = data['ip'] ?? 'Offline';
+      if (ip == 'Offline') {
+        _ipFetchFailures++;
+        if (_ipFetchFailures >= 2) {
+          setState(() {
+            _ip = 'IP: Fetching…';
+            _country = '--';
+            _city = '--';
+          });
+        } else {
+          setState(() {
+            _ip = 'Offline';
+            _country = '-';
+            _city = '-';
+          });
+        }
+        return;
+      }
+      _ipFetchFailures = 0;
+      setState(() {
+        _ip = ip;
+        _country = data['country'] ?? '-';
+        _city = data['city'] ?? '-';
+      });
+    } catch (_) {
+      _ipFetchFailures++;
+      if (!mounted) return;
+      if (_ipFetchFailures >= 2) {
+        setState(() {
+          _ip = 'IP: Fetching…';
+          _country = '--';
+          _city = '--';
+        });
+      }
+    }
   }
 
   Future<void> _hotRotate() async {
@@ -191,7 +253,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       final replacement = await _createValidatedGatewayConfig();
       await _daemon.rotateGateway(replacement.value);
-      final egress = await IpService.getCurrentIp();
+      final egress = await IpService.fetchCurrentIP();
       if (egress['ip'] == null ||
           egress['ip']!.isEmpty ||
           egress['ip'] == 'Offline' ||
@@ -234,14 +296,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   MapEntry<Gateway, String> _createGatewayConfig({
     Set<String> excludedConfigIds = const {},
+    bool watchPreset = false,
+    bool ghostPreset = false,
   }) {
-    final storedConfigs = StorageService.instance.getAllConfigs();
+    final storedConfigs = _pool.getAllConfigs();
     final candidates = storedConfigs
         .where((config) => !excludedConfigIds.contains(config.id))
         .toList();
     final gateway = _gatewayPlanner.plan(
       candidates,
       now: DateTime.now(),
+      watchPreset: watchPreset,
+      ghostPreset: ghostPreset,
     );
     final configsById = {for (final config in candidates) config.id: config};
     final hops = gateway.hops.map((hop) {
@@ -260,7 +326,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (currentGateway == null) {
       throw StateError('No saved active gateway is available for rollback.');
     }
-    final configs = StorageService.instance.getAllConfigs();
+    final configs = _pool.getAllConfigs();
     final configsById = {for (final config in configs) config.id: config};
     final previousHops = currentGateway.hops.map((hop) {
       final config = configsById[hop.configId];
@@ -287,25 +353,68 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _busy = true;
       _statusDetail = _pool.isStale
           ? 'Finding public VPN configs…'
-          : 'Preparing a supported 3-hop gateway…';
+          : 'Preparing a supported route…';
     });
     try {
       var refreshed = false;
       if (_pool.isStale) {
-        await _pool.refresh();
+        await _pool.refresh(connected: _connected);
         refreshed = true;
       }
+
+      // Try WireGuard (1-hop) first if no 3-hop possible
+      final useWatch = _preset == 'WATCH';
+      final useGhost = _preset == 'GHOST';
+      bool threeHopPossible = false;
+      try {
+        _createGatewayConfig(watchPreset: useWatch, ghostPreset: useGhost);
+        threeHopPossible = true;
+      } on GatewayPlanningException {
+        threeHopPossible = false;
+      }
+
+      if (!threeHopPossible && _preset != 'WATCH') {
+        if (mounted) {
+          setState(() => _statusDetail =
+              'Not enough live servers for 3-hop, using 1-hop for now');
+        }
+        // Try 1-hop WireGuard if available
+        final wgConfigs = _pool.getAllConfigs()
+            .where((c) => c.protocol == 'wireguard')
+            .toList();
+        if (wgConfigs.isNotEmpty) {
+          final wgConfig = wgConfigs.first;
+          if (mounted) {
+            setState(() => _statusDetail = 'Connecting via WireGuard (1-hop)…');
+          }
+          final success = await _daemon.connect('wireguard', wgConfig.rawConfig);
+          if (success && mounted) {
+            await Future.delayed(const Duration(seconds: 3));
+            await _fetchCurrentIp();
+            if (!mounted) return;
+            setState(() {
+              _ip = 'Connected';
+              _country = wgConfig.country;
+              _statusDetail = 'WireGuard 1-hop connected';
+            });
+            return;
+          }
+        }
+        throw StateError(
+            'Not enough live servers for 3-hop, using 1-hop for now');
+      }
+
       late MapEntry<Gateway, String> firstCandidate;
       try {
-        firstCandidate = _createGatewayConfig();
+        firstCandidate = _createGatewayConfig(watchPreset: useWatch);
       } on GatewayPlanningException {
         if (refreshed) rethrow;
         if (mounted) {
           setState(() => _statusDetail = 'Looking for compatible VPN configs…');
         }
-        await _pool.refresh();
+        await _pool.refresh(connected: _connected);
         refreshed = true;
-        firstCandidate = _createGatewayConfig();
+        firstCandidate = _createGatewayConfig(watchPreset: useWatch);
       }
       const maxAttempts = 3;
       final excludedConfigIds = <String>{};
@@ -316,7 +425,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
         try {
           candidate = attempt == 1
               ? firstCandidate
-              : _createGatewayConfig(excludedConfigIds: excludedConfigIds);
+              : _createGatewayConfig(
+                  excludedConfigIds: excludedConfigIds,
+                  watchPreset: useWatch,
+                  ghostPreset: useGhost,
+                );
         } on GatewayPlanningException catch (error) {
           lastFailure = error.message;
           break;
@@ -324,7 +437,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
         if (mounted) {
           setState(() =>
-              _statusDetail = 'Testing 3-hop route $attempt of $maxAttempts…');
+              _statusDetail = 'Testing route $attempt of $maxAttempts…');
         }
         final connected = await _daemon.connect('singbox', candidate.value);
         if (!connected) {
@@ -337,7 +450,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
           continue;
         }
 
-        final egress = await IpService.getCurrentIp();
+        // BUG 1 fix: Wait 3 seconds, check real sing-box status
+        final singBoxRunning = await _daemon.checkSingBoxStatus();
+        if (!singBoxRunning) {
+          excludedConfigIds.addAll(
+            candidate.key.hops.map((hop) => hop.configId),
+          );
+          lastFailure = _daemon.statusDetail.isEmpty
+              ? 'sing-box failed to start.'
+              : _daemon.statusDetail;
+          if (mounted) {
+            setState(() => _statusDetail = 'Failed - trying next server');
+          }
+          continue;
+        }
+
+        final egress = await IpService.fetchCurrentIP();
         final ip = egress['ip'];
         if (ip != null && ip.isNotEmpty && ip != 'Offline' && ip != 'Unknown') {
           candidate.key.isActive = true;
@@ -348,7 +476,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _country = egress['country'] ?? '-';
             _city = egress['city'] ?? '-';
             _statusDetail =
-                '3-hop egress check passed; individual hop health and server trust are unverified.';
+                'Route established; individual hop health and server trust are unverified.';
           });
           return;
         }
@@ -373,7 +501,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() {
         _statusDetail = _connectionMode == _ConnectionMode.automatic
             ? 'Automatic connection failed: $error. Try again later or choose Manual mode.'
-            : 'Unable to start a 3-hop gateway: $error';
+            : 'Unable to start a gateway: $error';
       });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -385,25 +513,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() => _rotationPaused = paused);
     await StorageService.instance
         .setPreference('rotation_paused', paused.toString());
-  }
-
-  Future<void> _refreshIp() async {
-    try {
-      final data = await IpService.getCurrentIp();
-      if (!mounted) return;
-      setState(() {
-        _ip = data['ip'] ?? 'Offline';
-        _country = data['country'] ?? '-';
-        _city = data['city'] ?? '-';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _ip = 'Offline';
-        _country = '-';
-        _city = '-';
-      });
-    }
   }
 
   Future<void> _connect() async {
@@ -421,8 +530,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       final success =
           await _daemon.connect('wireguard', _wgController.text.trim());
       if (success && mounted) {
-        await Future.delayed(const Duration(seconds: 2));
-        await _refreshIp();
+        await Future.delayed(const Duration(seconds: 3));
+        await _fetchCurrentIp();
       }
     } catch (e) {
       if (mounted) setState(() => _statusDetail = 'Connect failed: $e');
@@ -447,7 +556,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Future<void> _fetchFreePool() async {
     setState(() => _poolStatus = 'Refreshing Free Pool…');
     try {
-      final stats = await _pool.refresh();
+      final stats = await _pool.refresh(connected: _connected);
       if (!mounted) return;
       setState(() => _poolStatus = stats.toString());
     } catch (e) {
@@ -532,7 +641,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 FilledButton.icon(
                   onPressed: _runLeakTest,
                   icon: const Icon(Icons.science),
-                  label: const Text('Run IP and DNS leak test'),
+                  label: const Text('Run DNS leak test'),
                 ),
               ],
             ),
@@ -542,16 +651,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
+  /// DNS leak test only — does NOT update dashboard IP.
   Future<void> _runLeakTest() async {
-    setState(() => _statusDetail = 'Running leak test…');
-    final ip = await IpService.getCurrentIp();
+    setState(() => _statusDetail = 'Running DNS leak test…');
     final dns = await IpService.getDnsLeak();
     if (!mounted) return;
     setState(() {
-      _ip = ip['ip'] ?? 'Offline';
-      _country = ip['country'] ?? '-';
-      _city = ip['city'] ?? '-';
-      _statusDetail = 'IP: ${dns['dns_ip']} · DNS: ${dns['dns_country']}';
+      _statusDetail = 'DNS: ${dns['dns_ip']} · ${dns['dns_country']}';
     });
   }
 
@@ -569,7 +675,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() => _busy = true);
       await _daemon.disconnect();
       await StorageService.instance.rotateGateway();
-      await _refreshIp();
     } catch (e) {
       if (mounted) setState(() => _statusDetail = 'Disconnect failed: $e');
     } finally {
@@ -903,11 +1008,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 const SizedBox(height: 24),
                 const Text(
-                    'Android: WireGuard or supported 3-hop sing-box route',
+                    'Android: WireGuard or supported sing-box route',
                     style: TextStyle(fontSize: 11, color: Colors.white24)),
                 const SizedBox(height: 8),
                 const Text(
-                    'Supported entry: WireGuard, OpenVPN (VPNGate). Middle: VLESS, VMess, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC. Exit: Trojan, ShadowTLS.',
+                    'Entry: WireGuard, OpenVPN (VPNGate). Middle: VLESS, VMess, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC. Exit: Trojan, ShadowTLS.',
                     style: TextStyle(fontSize: 10, color: Colors.white24)),
                 const SizedBox(height: 4),
                 const Text(

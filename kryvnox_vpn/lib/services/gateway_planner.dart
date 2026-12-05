@@ -41,6 +41,18 @@ class GatewayPlanner {
     'ae',
     'sg',
   };
+
+  /// Continent mapping for GHOST preset (3 different continents).
+  static const _continentByCountry = {
+    'pk': 'asia', 'ae': 'asia', 'sg': 'asia', 'jp': 'asia', 'kr': 'asia',
+    'hk': 'asia', 'in': 'asia', 'vn': 'asia', 'id': 'asia', 'th': 'asia',
+    'tr': 'asia', 'ru': 'asia',
+    'de': 'europe', 'gb': 'europe', 'fr': 'europe', 'nl': 'europe',
+    'us': 'americas', 'ca': 'americas',
+    'br': 'americas',
+    'au': 'oceania',
+  };
+
   static const _countryAliases = {
     'pakistan': 'pk',
     'pk': 'pk',
@@ -99,6 +111,8 @@ class GatewayPlanner {
     required DateTime now,
     Set<String> nearbyCountries = nearbyEntryCountries,
     int minimumReputation = 0,
+    bool watchPreset = false,
+    bool ghostPreset = false,
   }) {
     final candidates = configs.where((config) {
       return config.rawConfig.trim().isNotEmpty &&
@@ -125,6 +139,42 @@ class GatewayPlanner {
           .where((c) => hopThreeProtocols.contains(c.protocol.toLowerCase())),
     );
 
+    if (watchPreset) {
+      // WATCH = 2 hops: Hop 1 (entry, near user, fast) + Hop 3 (exit, HTTPS-like)
+      // Speed first: pick best entry + best exit, different countries/protocols.
+      if (firstHops.isEmpty) {
+        throw GatewayPlanningException(
+            'No healthy Hop 1 config is available in any country.');
+      }
+      if (exitHops.isEmpty) {
+        throw GatewayPlanningException(
+            'No healthy encrypted config is available for the exit role.');
+      }
+
+      for (final first in firstHops.take(10)) {
+        for (final exit in exitHops.take(10)) {
+          if (_country(first.country) == _country(exit.country) ||
+              first.protocol.toLowerCase() == exit.protocol.toLowerCase()) {
+            continue;
+          }
+          final createdAt = now;
+          return Gateway(
+            id: 'gateway_${now.microsecondsSinceEpoch}',
+            hops: [
+              _hop(1, first, createdAt),
+              _hop(3, exit, createdAt),
+            ],
+            createdAt: createdAt,
+            expiresAt: createdAt.add(const Duration(minutes: 7)),
+          );
+        }
+      }
+
+      throw GatewayPlanningException(
+          'No two-hop WATCH route satisfies the country and protocol rules.');
+    }
+
+    // BROWSE/GHOST = 3 hops
     if (firstHops.isEmpty) {
       throw GatewayPlanningException(
           'No healthy Hop 1 config is available in any country.');
@@ -157,6 +207,16 @@ class GatewayPlanner {
           };
           if (countries.length != 3 || protocols.length != 3) continue;
 
+          // GHOST: require 3 different continents
+          if (ghostPreset) {
+            final continents = {
+              _continent(first.country),
+              _continent(middle.country),
+              _continent(exit.country),
+            };
+            if (continents.length != 3) continue;
+          }
+
           final createdAt = now;
           return Gateway(
             id: 'gateway_${now.microsecondsSinceEpoch}',
@@ -174,6 +234,12 @@ class GatewayPlanner {
 
     throw GatewayPlanningException(
         'No three-hop gateway satisfies the protocol and country rules.');
+  }
+
+  String? _continent(String countryCode) {
+    final code = _country(countryCode);
+    if (code == null) return null;
+    return _continentByCountry[code];
   }
 
   List<VpnConfig> _rank(Iterable<VpnConfig> configs) {

@@ -136,7 +136,6 @@ class FreePoolScraper {
 
       final host = cells[1];
       final port = cells[2];
-      final scoreRaw = int.tryParse(cells[3]) ?? 0;
       final ping = int.tryParse(cells[4]) ?? 9999;
       final country = cells[5];
       final name = cells[6];
