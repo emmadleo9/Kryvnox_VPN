@@ -13,16 +13,12 @@ class StorageService {
   StorageService._();
 
   Future<void> init() async {
-    try {
-      final baseDir = await getApplicationDocumentsDirectory();
-      final data = Directory('${baseDir.path}/kryvnox_data');
-      if (!data.existsSync()) {
-        await data.create(recursive: true);
-      }
-      _dir = data;
-    } catch (_) {
-      _dir = null;
+    final baseDir = await getApplicationDocumentsDirectory();
+    final data = Directory('${baseDir.path}/kryvnox_data');
+    if (!data.existsSync()) {
+      await data.create(recursive: true);
     }
+    _dir = data;
   }
 
   Future<void> setPreference(String key, String value) async {
