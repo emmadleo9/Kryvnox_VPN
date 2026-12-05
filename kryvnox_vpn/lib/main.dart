@@ -871,7 +871,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_busy || _connected) return;
 
     // Detect protocol from URI scheme or WireGuard/OpenVPN header
-    String _detectProtocol(String c) {
+    String detectProtocol(String c) {
       final trimmed = c.trim();
       if (trimmed.startsWith('[Interface]') || trimmed.startsWith('[Peer]')) {
         return 'wireguard';
@@ -883,9 +883,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return scheme;
     }
 
-    final p1 = _detectProtocol(h1);
-    final p2 = _detectProtocol(h2);
-    final p3 = _detectProtocol(h3);
+    final p1 = detectProtocol(h1);
+    final p2 = detectProtocol(h2);
+    final p3 = detectProtocol(h3);
 
     const middleProtocols = {
       'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
@@ -1345,6 +1345,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Align(
+                  alignment: Alignment.topRight,
+                  child: IconButton(
+                    tooltip: 'Settings',
+                    onPressed: _showSettingsSheet,
                     icon:
                         const Icon(Icons.settings_outlined, color: kBrandCyan),
                   ),
