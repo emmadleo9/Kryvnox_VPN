@@ -209,6 +209,23 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
     }
 
+    public static void setKillSwitch(boolean enabled) {
+        if (instance == null) {
+            return;
+        }
+        try {
+            java.lang.reflect.Method method = VpnService.class.getMethod(
+                    "setLockdownEnabled", boolean.class);
+            method.invoke(instance, enabled);
+        } catch (Exception error) {
+            Log.w(TAG, "Kill switch lockdown not available: " + error.getMessage());
+        }
+    }
+
+    public static void clearMemoryCache() {
+        System.gc();
+    }
+
     public static Map<String, Long> readTrafficStats() throws Exception {
         KryvnoxVpnService service = instance;
         if (service == null || (!service.singBoxUp

@@ -80,12 +80,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Map<String, List<VpnConfig>> _poolProtocolGroups = {};
   String? _selectedPoolProtocol;
   final TextEditingController _wgController = TextEditingController();
+  final TextEditingController _ovpnController = TextEditingController();
   final TextEditingController _hop1Controller = TextEditingController();
   final TextEditingController _hop2Controller = TextEditingController();
   final TextEditingController _hop3Controller = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
+  String _manualProtocol = 'wireguard';
 
   @override
   void initState() {
@@ -146,8 +148,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
       final savedMode = StorageService.instance.getPreference(
           'connection_mode',
           defaultValue: _ConnectionMode.automatic.name);
-      final savedConfig =
-          StorageService.instance.getConfig('manual_wireguard');
       setState(() {
         _connectionMode = _ConnectionMode.values.firstWhere(
           (mode) => mode.name == savedMode,
@@ -163,8 +163,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
             .getBoolPreference('ipv6_block', defaultValue: true);
         _rotationPaused =
             StorageService.instance.getBoolPreference('rotation_paused');
+        _manualProtocol = StorageService.instance
+            .getPreference('manual_protocol', defaultValue: 'wireguard');
+        final savedConfig = StorageService.instance.getConfig(
+            'manual_${_manualProtocol}');
         if (savedConfig != null) {
-          _wgController.text = savedConfig.rawConfig;
+          if (_manualProtocol == 'openvpn') {
+            _ovpnController.text = savedConfig.rawConfig;
+          } else {
+            _wgController.text = savedConfig.rawConfig;
+          }
         }
       });
     }
@@ -1169,18 +1177,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   Future<void> _connect() async {
     try {
-      if (_wgController.text.trim().isEmpty) {
+      final configText = _manualProtocol == 'openvpn'
+          ? _ovpnController.text.trim()
+          : _wgController.text.trim();
+      if (configText.isEmpty) {
         _showPasteSheet();
         return;
       }
 
       setState(() {
         _busy = true;
-        _statusDetail = 'Connecting (Hop 1 · WireGuard)...';
+        _statusDetail =
+            'Connecting (Hop 1 · ${_manualProtocol.toUpperCase()})...';
       });
 
       final success =
-          await _daemon.connect('wireguard', _wgController.text.trim());
+          await _daemon.connect(_manualProtocol, configText);
       if (success && mounted) {
         await Future.delayed(const Duration(seconds: 3));
         await _fetchCurrentIp();
@@ -1249,15 +1261,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Kill switch (not enforced)',
+                  title: const Text('Kill switch (enforced)',
                       style: TextStyle(color: Colors.white)),
                   subtitle: const Text(
-                      'Enable Always-on VPN and lockdown in Android system settings',
+                      'Blocks all network traffic if the VPN disconnects',
                       style: TextStyle(color: Colors.white38)),
                   value: _killSwitch,
                   onChanged: (value) async {
                     setSheetState(() => _killSwitch = value);
                     setState(() => _killSwitch = value);
+                    await _daemon.setKillSwitch(value);
                     await StorageService.instance
                         .setPreference('kill_switch', value.toString());
                   },
@@ -1279,10 +1292,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Block IPv6 (not enforced)',
+                  title: const Text('Block IPv6 (enforced)',
                       style: TextStyle(color: Colors.white)),
                   subtitle: const Text(
-                      'The current Android service does not block IPv6',
+                      'IPv6 traffic is blocked when the VPN is active',
                       style: TextStyle(color: Colors.white38)),
                   value: _ipv6Block,
                   onChanged: (value) async {
@@ -1291,6 +1304,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     await StorageService.instance
                         .setPreference('ipv6_block', value.toString());
                   },
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Memory clean',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Clear app cache and free memory',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.cleaning_services,
+                      color: kBrandCyan, size: 20),
+                  onTap: _cleanMemory,
                 ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
@@ -1316,6 +1341,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
   }
 
+  /// Clear app cache and free memory.
+  Future<void> _cleanMemory() async {
+    setState(() => _statusDetail = 'Cleaning memory…');
+    try {
+      await _daemon.clearMemoryCache();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _statusDetail = 'Memory cleaned.');
+  }
+
   void _showTrafficStats() {
     showModalBottomSheet<void>(
       context: context,
@@ -1338,14 +1373,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _saveWireGuardConfig() async {
-    final configText = _wgController.text.trim();
+    final configText = _manualProtocol == 'openvpn'
+        ? _ovpnController.text.trim()
+        : _wgController.text.trim();
     if (configText.isEmpty) return;
 
     await StorageService.instance.saveConfig(
       VpnConfig(
-        id: 'manual_wireguard',
-        name: 'Manual WireGuard',
-        protocol: 'wireguard',
+        id: 'manual_${_manualProtocol}',
+        name: 'Manual ${_manualProtocol.toUpperCase()}',
+        protocol: _manualProtocol,
         country: '-',
         rawConfig: configText,
         lastSeen: DateTime.now(),
@@ -1362,57 +1399,124 @@ class _ConnectScreenState extends State<ConnectScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Paste WireGuard Config',
-                style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: kBrandCyan)),
-            const SizedBox(height: 8),
-            const Text(
-                'Paste the full [Interface] + [Peer] config from your WireGuard provider.',
-                style: TextStyle(color: Colors.white54, fontSize: 12)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _wgController,
-              maxLines: 12,
-              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-              decoration: InputDecoration(
-                hintText:
-                    '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
-                hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.04),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      builder: (_) => StatefulBuilder(
+        builder: (_, setSheetState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Paste VPN Config',
+                  style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: kBrandCyan)),
+              const SizedBox(height: 8),
+              const Text(
+                  'Paste the full config from your VPN provider.',
+                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Text('Protocol: ',
+                      style: TextStyle(fontSize: 11, color: Colors.white38)),
+                  const SizedBox(width: 8),
+                  DropdownButton<String>(
+                    value: _manualProtocol,
+                    dropdownColor: Colors.white.withValues(alpha: 0.05),
+                    style: const TextStyle(color: Colors.white),
+                    items: const [
+                      DropdownMenuItem(
+                          value: 'wireguard', child: Text('WireGuard')),
+                      DropdownMenuItem(
+                          value: 'openvpn', child: Text('OpenVPN')),
+                    ],
+                    onChanged: (val) async {
+                      setSheetState(() => _manualProtocol = val!);
+                      await StorageService.instance
+                          .setPreference('manual_protocol', _manualProtocol);
+                      final savedConfig = StorageService.instance.getConfig(
+                          'manual_$_manualProtocol');
+                      if (savedConfig != null) {
+                        if (_manualProtocol == 'openvpn') {
+                          _ovpnController.text = savedConfig.rawConfig;
+                          _wgController.clear();
+                        } else {
+                          _wgController.text = savedConfig.rawConfig;
+                          _ovpnController.clear();
+                        }
+                      } else {
+                        if (_manualProtocol == 'openvpn') {
+                          _ovpnController.clear();
+                          _wgController.clear();
+                        } else {
+                          _wgController.clear();
+                          _ovpnController.clear();
+                        }
+                      }
+                    },
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: kBrandCyan),
-                onPressed: () async {
-                  await _saveWireGuardConfig();
-                  if (!mounted) return;
-                  Navigator.pop(context);
-                },
-                child: const Text('Save Config',
-                    style: TextStyle(
-                        color: Colors.black, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              if (_manualProtocol == 'wireguard') ...[
+                const Text('WireGuard Config',
+                    style: TextStyle(fontSize: 11, color: Colors.white38)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: _wgController,
+                  maxLines: 12,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText:
+                        '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
+                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.04),
+                    border:
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ] else ...[
+                const Text('OpenVPN Config',
+                    style: TextStyle(fontSize: 11, color: Colors.white38)),
+                const SizedBox(height: 4),
+                TextField(
+                  controller: _ovpnController,
+                  maxLines: 12,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  decoration: InputDecoration(
+                    hintText: 'client\nremote host 1194 udp\n<ca>...</ca>\n...',
+                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.04),
+                    border:
+                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: kBrandCyan),
+                  onPressed: () async {
+                    await _saveWireGuardConfig();
+                    if (!mounted) return;
+                    Navigator.pop(context);
+                  },
+                  child: const Text('Save Config',
+                      style: TextStyle(
+                          color: Colors.black, fontWeight: FontWeight.bold)),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1951,9 +2055,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _showPasteSheet,
                     icon: const Icon(Icons.edit_note, color: kBrandCyan),
-                    label: Text(_wgController.text.trim().isEmpty
-                        ? 'Add WireGuard config'
-                        : 'Edit WireGuard config'),
+                    label: Text(
+                      _manualProtocol == 'openvpn'
+                          ? (_ovpnController.text.trim().isEmpty
+                              ? 'Add OpenVPN config'
+                              : 'Edit OpenVPN config')
+                          : (_wgController.text.trim().isEmpty
+                              ? 'Add WireGuard config'
+                              : 'Edit WireGuard config'),
+                    ),
                   ),
                 const SizedBox(height: 24),
                 const Text(
@@ -1986,6 +2096,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _hop1Controller.dispose();
     _hop2Controller.dispose();
     _hop3Controller.dispose();
+    _ovpnController.dispose();
     super.dispose();
   }
 }

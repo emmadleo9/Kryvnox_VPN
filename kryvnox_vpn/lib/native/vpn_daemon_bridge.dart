@@ -316,6 +316,26 @@ class VpnDaemonBridge {
     }
   }
 
+  /// Enable or disable Android VpnService lockdown (kill switch).
+  Future<void> setKillSwitch(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
+    } on PlatformException catch (e) {
+      _statusDetail = 'Kill switch failed: ${e.message}';
+    }
+  }
+
+  /// Clear app memory cache via System.gc().
+  Future<void> clearMemoryCache() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('clearMemoryCache');
+    } on PlatformException catch (e) {
+      _statusDetail = 'Memory clean failed: ${e.message}';
+    }
+  }
+
   Future<void> pollStatus() async {
     if (Platform.isAndroid) return;
     try {

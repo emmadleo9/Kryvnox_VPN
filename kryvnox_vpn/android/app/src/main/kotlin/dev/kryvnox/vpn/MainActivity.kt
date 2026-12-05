@@ -96,6 +96,39 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "isPrepared" -> result.success(VpnService.prepare(this) == null)
+                    "setKillSwitch" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        statsExecutor.execute {
+                            try {
+                                KryvnoxVpnService.setKillSwitch(enabled)
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "KILL_SWITCH_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    "clearMemoryCache" -> {
+                        statsExecutor.execute {
+                            try {
+                                KryvnoxVpnService.clearMemoryCache()
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "MEMORY_CLEAN_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
