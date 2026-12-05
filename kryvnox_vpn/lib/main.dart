@@ -84,41 +84,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
-    try {
-      await StorageService.instance.init().timeout(const Duration(seconds: 10));
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _statusDetail = 'Storage initialization failed: $error';
-      });
-      return;
-    }
-
-    final savedMode = StorageService.instance.getPreference('connection_mode',
-        defaultValue: _ConnectionMode.automatic.name);
-    setState(() {
-      _connectionMode = _ConnectionMode.values.firstWhere(
-        (mode) => mode.name == savedMode,
-        orElse: () => _ConnectionMode.automatic,
-      );
-      _preset = StorageService.instance
-          .getPreference('preset', defaultValue: 'BROWSE');
-      _killSwitch = StorageService.instance
-          .getBoolPreference('kill_switch', defaultValue: true);
-      _doh =
-          StorageService.instance.getBoolPreference('doh', defaultValue: true);
-      _ipv6Block = StorageService.instance
-          .getBoolPreference('ipv6_block', defaultValue: true);
-      _rotationPaused =
-          StorageService.instance.getBoolPreference('rotation_paused');
-    });
-
-    final savedConfig = StorageService.instance.getConfig('manual_wireguard');
-    if (savedConfig != null && mounted) {
-      setState(() => _wgController.text = savedConfig.rawConfig);
-    }
-
     _daemon.onConnectionChanged = (connected) {
       if (!mounted) return;
       setState(() {
@@ -143,6 +108,42 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() => _poolStatus = msg);
     });
 
+    var storageReady = false;
+    String? storageError;
+    try {
+      await StorageService.instance.init().timeout(const Duration(seconds: 10));
+      storageReady = true;
+    } catch (error) {
+      storageError = 'Storage initialization failed: $error';
+    }
+
+    if (storageReady && mounted) {
+      final savedMode = StorageService.instance.getPreference(
+          'connection_mode',
+          defaultValue: _ConnectionMode.automatic.name);
+      final savedConfig =
+          StorageService.instance.getConfig('manual_wireguard');
+      setState(() {
+        _connectionMode = _ConnectionMode.values.firstWhere(
+          (mode) => mode.name == savedMode,
+          orElse: () => _ConnectionMode.automatic,
+        );
+        _preset = StorageService.instance
+            .getPreference('preset', defaultValue: 'BROWSE');
+        _killSwitch = StorageService.instance
+            .getBoolPreference('kill_switch', defaultValue: true);
+        _doh =
+            StorageService.instance.getBoolPreference('doh', defaultValue: true);
+        _ipv6Block = StorageService.instance
+            .getBoolPreference('ipv6_block', defaultValue: true);
+        _rotationPaused =
+            StorageService.instance.getBoolPreference('rotation_paused');
+        if (savedConfig != null) {
+          _wgController.text = savedConfig.rawConfig;
+        }
+      });
+    }
+
     try {
       await _daemon.startDaemon();
     } catch (e) {
@@ -153,9 +154,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      if (_statusDetail == 'Starting…') _statusDetail = '';
+      if (storageError != null) {
+        _statusDetail = storageError;
+      } else if (_statusDetail == 'Starting…') {
+        _statusDetail = '';
+      }
     });
     await _refreshIp();
+    if (!mounted) return;
     _ipTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshIp());
     _rotationTimer =
         Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());

@@ -24,7 +24,9 @@ class StorageService {
   Future<void> setPreference(String key, String value) async {
     final f = _file(key);
     if (f == null) return;
-    await f.writeAsString(value);
+    try {
+      await f.writeAsString(value);
+    } catch (_) {}
   }
 
   String getPreference(String key, {String defaultValue = ''}) {
