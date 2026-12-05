@@ -40,9 +40,18 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            storeFile file("release-keystore.jks")
+            storePassword "kryvnox_release_2026"
+            keyAlias "kryvnox_release"
+            keyPassword "kryvnox_release_2026"
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
         }
         debug {
             ndk {
