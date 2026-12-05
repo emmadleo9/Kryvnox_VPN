@@ -66,7 +66,7 @@ void main() {
       ),
     ]);
 
-    final middle = (config['outbounds'] as List)[0] as Map;
+    final middle = (config['outbounds'] as List)[1] as Map;
     expect(middle['type'], 'tuic');
     expect(middle['detour'], 'hop-1');
   });
@@ -98,8 +98,7 @@ void main() {
       ),
     ]);
 
-    final endpoints = config['endpoints'] as List;
-    final entry = endpoints.single as Map;
+    final entry = (config['outbounds'] as List)[0] as Map;
     expect(entry['type'], 'openvpn-client');
     expect(entry['network'], 'udp');
     expect(entry['username'], 'vpn');
