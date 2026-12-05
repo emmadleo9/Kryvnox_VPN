@@ -157,7 +157,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return;
     }
     if (_rotationInProgress) {
-      setState(() => _statusDetail = 'A gateway rotation is already in progress.');
+      setState(
+          () => _statusDetail = 'A gateway rotation is already in progress.');
       return;
     }
 
@@ -211,14 +212,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
-  MapEntry<Gateway, String> _createGatewayConfig({bool excludeActive = false}) {
+  MapEntry<Gateway, String> _createGatewayConfig({
+    Set<String> excludedConfigIds = const {},
+  }) {
     final storedConfigs = StorageService.instance.getAllConfigs();
-    final activeGateway = StorageService.instance.getActiveGateway();
-    final excludedIds = excludeActive
-        ? activeGateway?.hops.map((hop) => hop.configId).toSet() ?? <String>{}
-        : <String>{};
-    final candidates =
-        storedConfigs.where((config) => !excludedIds.contains(config.id)).toList();
+    final candidates = storedConfigs
+        .where((config) => !excludedConfigIds.contains(config.id))
+        .toList();
     final gateway = _gatewayPlanner.plan(
       candidates,
       now: DateTime.now(),
@@ -227,7 +227,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final hops = gateway.hops.map((hop) {
       final config = configsById[hop.configId];
       if (config == null) {
-        throw StateError('Selected gateway config ${hop.configId} disappeared.');
+        throw StateError(
+            'Selected gateway config ${hop.configId} disappeared.');
       }
       return config;
     }).toList();
@@ -244,13 +245,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final previousHops = currentGateway.hops.map((hop) {
       final config = configsById[hop.configId];
       if (config == null) {
-        throw StateError('Active gateway config ${hop.configId} is unavailable.');
+        throw StateError(
+            'Active gateway config ${hop.configId} is unavailable.');
       }
       return config;
     }).toList();
-    final previousConfig =
-        _singBoxConfigBuilder.encodeGateway(previousHops);
-    final replacement = _createGatewayConfig(excludeActive: true);
+    final previousConfig = _singBoxConfigBuilder.encodeGateway(previousHops);
+    final replacement = _createGatewayConfig(
+      excludedConfigIds: currentGateway.hops.map((hop) => hop.configId).toSet(),
+    );
     return _ValidatedGateway(
       key: replacement.key,
       value: replacement.value,
@@ -272,29 +275,79 @@ class _ConnectScreenState extends State<ConnectScreen> {
         await _pool.refresh();
         refreshed = true;
       }
-      late final MapEntry<Gateway, String> candidate;
+      late MapEntry<Gateway, String> firstCandidate;
       try {
-        candidate = _createGatewayConfig();
+        firstCandidate = _createGatewayConfig();
       } on GatewayPlanningException {
         if (refreshed) rethrow;
         if (mounted) {
           setState(() => _statusDetail = 'Looking for compatible VPN configs…');
         }
         await _pool.refresh();
-        candidate = _createGatewayConfig();
+        refreshed = true;
+        firstCandidate = _createGatewayConfig();
       }
-      final connected = await _daemon.connect('singbox', candidate.value);
-      if (!connected) {
-        throw StateError('Android did not confirm the sing-box tunnel start.');
+      const maxAttempts = 3;
+      final excludedConfigIds = <String>{};
+      var lastFailure = 'No route attempt was made.';
+
+      for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+        late final MapEntry<Gateway, String> candidate;
+        try {
+          candidate = attempt == 1
+              ? firstCandidate
+              : _createGatewayConfig(excludedConfigIds: excludedConfigIds);
+        } on GatewayPlanningException catch (error) {
+          lastFailure = error.message;
+          break;
+        }
+
+        if (mounted) {
+          setState(() =>
+              _statusDetail = 'Testing 3-hop route $attempt of $maxAttempts…');
+        }
+        final connected = await _daemon.connect('singbox', candidate.value);
+        if (!connected) {
+          excludedConfigIds.addAll(
+            candidate.key.hops.map((hop) => hop.configId),
+          );
+          lastFailure = _daemon.statusDetail.isEmpty
+              ? 'Android did not start the tunnel.'
+              : _daemon.statusDetail;
+          continue;
+        }
+
+        final egress = await IpService.getCurrentIp();
+        final ip = egress['ip'];
+        if (ip != null && ip.isNotEmpty && ip != 'Offline' && ip != 'Unknown') {
+          candidate.key.isActive = true;
+          await StorageService.instance.saveGateway(candidate.key);
+          if (!mounted) return;
+          setState(() {
+            _ip = ip;
+            _country = egress['country'] ?? '-';
+            _city = egress['city'] ?? '-';
+            _statusDetail =
+                '3-hop egress check passed; individual hop health and server trust are unverified.';
+          });
+          return;
+        }
+
+        excludedConfigIds.addAll(candidate.key.hops.map((hop) => hop.configId));
+        lastFailure =
+            'The route started, but its egress IP could not be verified.';
+        try {
+          await _daemon.disconnect();
+        } catch (error) {
+          throw StateError(
+            '$lastFailure Tunnel cleanup also failed: $error',
+          );
+        }
       }
-      candidate.key.isActive = true;
-      await StorageService.instance.saveGateway(candidate.key);
-      if (!mounted) return;
-      setState(() {
-        _statusDetail =
-            '3-hop tunnel started; peer reachability and server trust are unverified.';
-      });
-      await _refreshIp();
+
+      throw StateError(
+        'No working route found after up to $maxAttempts attempts: $lastFailure',
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -834,7 +887,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     style: TextStyle(fontSize: 11, color: Colors.white24)),
                 const SizedBox(height: 8),
                 const Text(
-                    'Supported entry: WireGuard, OpenVPN (VPNGate). Middle: VLESS, VMess, Shadowsocks 2022, Hysteria2, AnyTLS. Exit: Trojan, ShadowTLS.',
+                    'Supported entry: WireGuard, OpenVPN (VPNGate). Middle: VLESS, VMess, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC. Exit: Trojan, ShadowTLS.',
                     style: TextStyle(fontSize: 10, color: Colors.white24)),
                 const SizedBox(height: 4),
                 const Text(

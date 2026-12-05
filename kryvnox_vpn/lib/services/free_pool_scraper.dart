@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
@@ -21,7 +22,7 @@ class ScrapeResult {
 /// "We never trust a free server" — every config comes back raw and
 /// untested; reputation scoring happens elsewhere (PLAN_V2 Code 2).
 class FreePoolScraper {
-  static const _timeout = Duration(seconds: 20);
+  static const _timeout = Duration(seconds: 30);
   final http.Client _client;
 
   /// Optional callback so the caller can persist each config as it lands.
@@ -49,6 +50,12 @@ class FreePoolScraper {
 
       final body = utf8.decode(resp.bodyBytes, allowMalformed: true);
       final configs = parse(source, body, maxConfigs: maxPerSource);
+      if (configs.isEmpty) {
+        return ScrapeResult(
+          source,
+          error: 'Feed returned no supported VPN configurations.',
+        );
+      }
 
       var stored = 0;
       if (onConfig != null) {
@@ -57,6 +64,8 @@ class FreePoolScraper {
         }
       }
       return ScrapeResult(source, fetched: configs.length, stored: stored);
+    } on TimeoutException {
+      return ScrapeResult(source, error: 'request timed out after 30 seconds');
     } on SocketException catch (e) {
       return ScrapeResult(source, error: 'network: ${e.message}');
     } catch (e) {
@@ -97,7 +106,7 @@ class FreePoolScraper {
       case 'plain_links':
         return _parsePlainLinks(body, source, maxConfigs);
       default:
-        return _parsePlainLinks(body, source, maxConfigs);
+        throw ArgumentError.value(source.format, 'source.format');
     }
   }
 
@@ -117,6 +126,20 @@ class FreePoolScraper {
       final country = cells[5];
       final name = cells[6];
       final base64Ovpn = cells[14];
+      final rawConfig = _decodeBase64Str(base64Ovpn);
+      if (rawConfig == null ||
+          !RegExp(
+            r'^remote\s+\S+\s+\d+',
+            caseSensitive: false,
+            multiLine: true,
+          ).hasMatch(rawConfig) ||
+          !RegExp(
+            r'^<ca>\s*$',
+            caseSensitive: false,
+            multiLine: true,
+          ).hasMatch(rawConfig)) {
+        continue;
+      }
 
       final id = _stableId('vpngate', '$host:$port');
       out.add(VpnConfig(
@@ -124,7 +147,7 @@ class FreePoolScraper {
         name: '$name ($country)',
         protocol: 'openvpn',
         country: country,
-        rawConfig: _decodeBase64Str(base64Ovpn) ?? '',
+        rawConfig: rawConfig,
         pingMs: ping,
         reputationScore: score.clamp(0, 100),
         lastSeen: DateTime.now(),
@@ -164,6 +187,7 @@ class FreePoolScraper {
     String? protocol;
     String country = 'Unknown';
     String name = '';
+    final parsedUri = Uri.tryParse(uri);
 
     switch (scheme) {
       case 'vless':
@@ -204,15 +228,109 @@ class FreePoolScraper {
       try {
         final json =
             jsonDecode(_decodeBase64Str(payload) ?? '') as Map<String, dynamic>;
+        final host = json['add']?.toString() ?? '';
+        final port = int.tryParse('${json['port']}');
+        final uuid = json['id']?.toString() ?? '';
+        final security = (json['scy'] ?? 'auto').toString().toLowerCase();
+        final tls = (json['tls'] ?? '').toString().toLowerCase() == 'tls';
+        const supportedSecurity = {
+          'auto',
+          'none',
+          'zero',
+          'aes-128-cfb',
+          'aes-128-gcm',
+          'chacha20-poly1305',
+        };
+        if (host.isEmpty ||
+            port == null ||
+            port < 1 ||
+            port > 65535 ||
+            uuid.isEmpty ||
+            !supportedSecurity.contains(security) ||
+            (security == 'none' && !tls)) {
+          return null;
+        }
         name = (json['ps'] ?? json['remark'] ?? '').toString();
-          country = _flagToCountry(name);
-          if (country == 'Unknown') {
-            country = _flagToCountry(json['add']?.toString() ?? '');
-          }
+        country = _flagToCountry(name);
+        if (country == 'Unknown') {
+          country = _flagToCountry(json['add']?.toString() ?? '');
+        }
       } catch (_) {
-        // fall through, name stays blank
+        return null;
       }
       return _make(source, protocol, country, name, uri);
+    }
+
+    if (parsedUri == null || parsedUri.host.isEmpty || !parsedUri.hasPort) {
+      return null;
+    }
+    late final int port;
+    try {
+      port = parsedUri.port;
+    } on FormatException {
+      return null;
+    }
+    if (port < 1 ||
+        port > 65535 ||
+        (parsedUri.userInfo.isEmpty && scheme != 'shadowtls')) {
+      return null;
+    }
+
+    final query = parsedUri.queryParameters;
+    if (query['insecure'] == '1' || query['allowInsecure'] == '1') {
+      return null;
+    }
+    switch (scheme) {
+      case 'vless':
+        final security = (query['security'] ?? '').toLowerCase();
+        if (security != 'tls' &&
+            (security != 'reality' || (query['pbk'] ?? '').isEmpty)) {
+          return null;
+        }
+        break;
+      case 'ss':
+        var credentials = parsedUri.userInfo;
+        if (!credentials.contains(':')) {
+          credentials = _decodeBase64Str(credentials) ?? '';
+        }
+        final separator = credentials.indexOf(':');
+        const secureMethods = {
+          'aes-128-gcm',
+          'aes-192-gcm',
+          'aes-256-gcm',
+          'chacha20-ietf-poly1305',
+          'xchacha20-ietf-poly1305',
+          '2022-blake3-aes-128-gcm',
+          '2022-blake3-aes-256-gcm',
+          '2022-blake3-chacha20-poly1305',
+        };
+        if (separator <= 0 ||
+            separator == credentials.length - 1 ||
+            !secureMethods.contains(credentials.substring(0, separator))) {
+          return null;
+        }
+        if (query.containsKey('plugin')) return null;
+        break;
+      case 'shadowtls':
+        final version = int.tryParse(query['version'] ?? '1');
+        if (version == null ||
+            version < 1 ||
+            version > 3 ||
+            (version > 1 && parsedUri.userInfo.isEmpty)) {
+          return null;
+        }
+        break;
+      case 'tuic':
+        final parts = parsedUri.userInfo.split(':');
+        if (parts.length != 2 || parts.any((part) => part.isEmpty)) {
+          return null;
+        }
+        break;
+      case 'trojan':
+      case 'hysteria2':
+      case 'hy2':
+      case 'anytls':
+        break;
     }
 
     // vless/trojan/ss: userinfo@host:port?params#name
@@ -224,14 +342,7 @@ class FreePoolScraper {
       } on ArgumentError {
         name = encodedName;
       }
-      final at = uri.indexOf('@');
-      if (at > 0) {
-        final hostPart = uri.substring(at + 1, hash);
-        final colon = hostPart.indexOf(':');
-        if (colon > 0) {
-          country = _flagToCountry(name.isNotEmpty ? name : hostPart);
-        }
-      }
+      country = _flagToCountry(name.isNotEmpty ? name : parsedUri.host);
     }
     return _make(source, protocol, country, name, uri);
   }
@@ -250,15 +361,12 @@ class FreePoolScraper {
   }
 
   bool _isShadowsocks2022(String uri) {
-    final payload = uri
-        .substring(uri.indexOf('://') + 3)
-        .split(RegExp(r'[?#]'))
-        .first;
+    final payload =
+        uri.substring(uri.indexOf('://') + 3).split(RegExp(r'[?#]')).first;
     final at = payload.lastIndexOf('@');
     final userInfo = at < 0 ? payload : payload.substring(0, at);
-    final credentials = userInfo.contains(':')
-        ? userInfo
-        : (_decodeBase64Str(userInfo) ?? '');
+    final credentials =
+        userInfo.contains(':') ? userInfo : (_decodeBase64Str(userInfo) ?? '');
     return credentials.split(':').first.startsWith('2022-');
   }
 
@@ -268,7 +376,12 @@ class FreePoolScraper {
 
   String? _decodeBase64Str(String s) {
     try {
-      final cleaned = s.replaceAll('\n', '').replaceAll('\r', '').trim();
+      final cleaned = s
+          .replaceAll('\n', '')
+          .replaceAll('\r', '')
+          .replaceAll('-', '+')
+          .replaceAll('_', '/')
+          .trim();
       final normalized = cleaned.length % 4 == 0
           ? cleaned
           : cleaned.padRight(cleaned.length + (4 - cleaned.length % 4), '=');
@@ -306,29 +419,46 @@ class FreePoolScraper {
     return out;
   }
 
-  /// Rough country inference from flag emoji / hostname TLD / name text.
+  /// Extracts an ISO country code from a flag emoji in the config name.
   String _flagToCountry(String text) {
     const flags = {
-      '🇺🇸': 'United States',
-      '🇬🇧': 'United Kingdom',
-      '🇩🇪': 'Germany',
-      '🇫🇷': 'France',
-      '🇯🇵': 'Japan',
-      '🇰🇷': 'South Korea',
-      '🇸🇬': 'Singapore',
-      '🇭🇰': 'Hong Kong',
-      '🇳🇱': 'Netherlands',
-      '🇨🇦': 'Canada',
-      '🇦🇪': 'UAE',
-      '🇵🇰': 'Pakistan',
-      '🇮🇳': 'India',
-      '🇷🇺': 'Russia',
-      '🇧🇷': 'Brazil',
-      '🇦🇺': 'Australia',
-      '🇹🇷': 'Turkey',
+      '🇺🇸': 'us',
+      '🇬🇧': 'gb',
+      '🇩🇪': 'de',
+      '🇫🇷': 'fr',
+      '🇯🇵': 'jp',
+      '🇰🇷': 'kr',
+      '🇸🇬': 'sg',
+      '🇭🇰': 'hk',
+      '🇳🇱': 'nl',
+      '🇨🇦': 'ca',
+      '🇦🇪': 'ae',
+      '🇵🇰': 'pk',
+      '🇮🇳': 'in',
+      '🇷🇺': 'ru',
+      '🇧🇷': 'br',
+      '🇦🇺': 'au',
+      '🇹🇷': 'tr',
+      '🇻🇳': 'vn',
+      '🇮🇩': 'id',
+      '🇹🇭': 'th',
     };
     for (final entry in flags.entries) {
       if (text.contains(entry.key)) return entry.value;
+    }
+    final runes = text.runes.toList();
+    for (var index = 0; index + 1 < runes.length; index++) {
+      final first = runes[index];
+      final second = runes[index + 1];
+      if (first >= 0x1f1e6 &&
+          first <= 0x1f1ff &&
+          second >= 0x1f1e6 &&
+          second <= 0x1f1ff) {
+        return String.fromCharCodes([
+          first - 0x1f1e6 + 0x41,
+          second - 0x1f1e6 + 0x41,
+        ]).toLowerCase();
+      }
     }
     return 'Unknown';
   }

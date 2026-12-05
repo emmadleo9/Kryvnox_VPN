@@ -53,7 +53,9 @@ class FreePoolManager {
             : '${source.name}: ${r.stored} new configs');
       }
 
-      await _storage.setLastPoolRefresh(DateTime.now());
+      if (results.every((result) => result.error == null)) {
+        await _storage.setLastPoolRefresh(DateTime.now());
+      }
     } finally {
       scraper?.dispose();
     }
@@ -64,7 +66,8 @@ class FreePoolManager {
       sourcesOk: results.where((r) => r.error == null).length,
       sourcesFailed: results.where((r) => r.error != null).length,
       perSource: {
-        for (final r in results) r.source.name: r.error ?? '${r.stored} new',
+        for (final r in results)
+          r.source.name: r.error ?? '${r.fetched} found · ${r.stored} new',
       },
     );
   }
@@ -104,5 +107,6 @@ class PoolStats {
 
   @override
   String toString() =>
-      '$totalConfigs configs · $sourcesOk sources OK · $sourcesFailed failed';
+      '$totalConfigs configs · $sourcesOk/${sourcesOk + sourcesFailed} sources OK'
+      '${perSource.isEmpty ? '' : '\n${perSource.entries.map((entry) => '${entry.key}: ${entry.value}').join('\n')}'}';
 }

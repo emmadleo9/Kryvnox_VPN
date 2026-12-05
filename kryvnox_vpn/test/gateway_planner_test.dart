@@ -46,6 +46,20 @@ void main() {
     expect(gateway.hops.first.country, 'PK');
   });
 
+  test('falls back to available VPNGate countries when no nearby entry exists',
+      () {
+    final gateway = GatewayPlanner().plan(
+      [
+        _config('entry', 'openvpn', 'Viet Nam'),
+        _config('middle', 'vless', 'Germany'),
+        _config('exit', 'trojan', 'United States'),
+      ],
+      now: now,
+    );
+
+    expect(gateway.hops.first.country, 'Viet Nam');
+  });
+
   test('fails explicitly when no valid three-country route exists', () {
     expect(
       () => GatewayPlanner().plan(
@@ -77,7 +91,7 @@ void main() {
   test('plans parsed Shadowsocks 2022 and ShadowTLS configs into their roles',
       () {
     final parsed = FreePoolScraper().parse(
-      VpnSources.v2rayfreeMain,
+      VpnSources.soliSpiritShadowsocks,
       'ss://2022-blake3-aes-256-gcm:password@example.org:8388#🇩🇪\n'
       'shadowtls://password@example.net:443?version=3#🇺🇸\n',
     );
@@ -90,6 +104,28 @@ void main() {
       gateway.hops.map((hop) => hop.protocol),
       ['wireguard', 'shadowsocks2022', 'shadowtls'],
     );
+  });
+
+  test('TUIC can fill the middle-hop role', () {
+    final parsed = FreePoolScraper().parse(
+      VpnSources.soliSpiritVless,
+      'tuic://11111111-1111-4111-8111-111111111111:secret@middle.example:443'
+      '?sni=middle.example#🇩🇪',
+    );
+    final gateway = GatewayPlanner().plan(
+      [
+        _config('entry', 'wireguard', 'Pakistan'),
+        ...parsed,
+        _config('exit', 'trojan', 'United States'),
+      ],
+      now: now,
+    );
+
+    expect(gateway.hops.map((hop) => hop.protocol), [
+      'wireguard',
+      'tuic',
+      'trojan',
+    ]);
   });
 }
 

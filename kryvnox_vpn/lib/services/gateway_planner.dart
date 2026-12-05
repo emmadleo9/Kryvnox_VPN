@@ -28,6 +28,7 @@ class GatewayPlanner {
     'hysteria2',
     'hy2',
     'anytls',
+    'tuic',
   };
 
   static const hopThreeProtocols = {
@@ -36,16 +37,57 @@ class GatewayPlanner {
   };
 
   static const nearbyEntryCountries = {
-    'pakistan',
-    'uae',
-    'singapore',
+    'pk',
+    'ae',
+    'sg',
   };
   static const _countryAliases = {
-    'pk': 'pakistan',
-    'ae': 'uae',
-    'uae': 'uae',
-    'united arab emirates': 'uae',
-    'sg': 'singapore',
+    'pakistan': 'pk',
+    'pk': 'pk',
+    'uae': 'ae',
+    'united arab emirates': 'ae',
+    'ae': 'ae',
+    'singapore': 'sg',
+    'sg': 'sg',
+    'united states': 'us',
+    'united states of america': 'us',
+    'us': 'us',
+    'united kingdom': 'gb',
+    'uk': 'gb',
+    'gb': 'gb',
+    'germany': 'de',
+    'de': 'de',
+    'france': 'fr',
+    'fr': 'fr',
+    'japan': 'jp',
+    'jp': 'jp',
+    'korea republic of': 'kr',
+    'south korea': 'kr',
+    'kr': 'kr',
+    'hong kong': 'hk',
+    'hk': 'hk',
+    'netherlands': 'nl',
+    'nl': 'nl',
+    'canada': 'ca',
+    'ca': 'ca',
+    'india': 'in',
+    'in': 'in',
+    'russian federation': 'ru',
+    'russia': 'ru',
+    'ru': 'ru',
+    'brazil': 'br',
+    'br': 'br',
+    'australia': 'au',
+    'au': 'au',
+    'turkey': 'tr',
+    'tr': 'tr',
+    'viet nam': 'vn',
+    'vietnam': 'vn',
+    'vn': 'vn',
+    'indonesia': 'id',
+    'id': 'id',
+    'thailand': 'th',
+    'th': 'th',
   };
 
   GatewayPlanner({Random? random}) : _random = random ?? Random.secure();
@@ -65,10 +107,14 @@ class GatewayPlanner {
           _country(config.country) != null;
     }).toList();
 
+    final entryCandidates = candidates
+        .where(
+            (config) => hopOneProtocols.contains(config.protocol.toLowerCase()))
+        .toList();
+    final nearbyEntries = entryCandidates.where((config) =>
+        nearbyCountries.map(_country).contains(_country(config.country)));
     final firstHops = _rank(
-      candidates.where((c) =>
-          hopOneProtocols.contains(c.protocol.toLowerCase()) &&
-          nearbyCountries.map(_country).contains(_country(c.country))),
+      nearbyEntries.isNotEmpty ? nearbyEntries : entryCandidates,
     );
     final middleHops = _rank(
       candidates
@@ -81,7 +127,7 @@ class GatewayPlanner {
 
     if (firstHops.isEmpty) {
       throw GatewayPlanningException(
-          'No healthy Hop 1 config is available in a nearby country.');
+          'No healthy Hop 1 config is available in any country.');
     }
     if (middleHops.isEmpty) {
       throw GatewayPlanningException(

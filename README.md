@@ -36,17 +36,17 @@ The planner builds a distinct-protocol, distinct-country chain:
 ```mermaid
 flowchart LR
     Device[Android device] --> TUN[Android VPN TUN]
-    TUN --> Entry[Entry hop<br/>WireGuard or OpenVPN]
-    Entry --> Middle[Middle hop<br/>VLESS, VMess, Shadowsocks,<br/>Hysteria2, or AnyTLS]
+    TUN -->     Entry[Entry hop<br/>WireGuard or OpenVPN]
+    Entry --> Middle[Middle hop<br/>VLESS, VMess, Shadowsocks,<br/>Hysteria2, AnyTLS, or TUIC]
     Middle --> Exit[Exit hop<br/>Trojan or ShadowTLS]
     Exit --> Internet[Internet]
 ```
 
 For a planned gateway, the app requires three configs with known, different
-countries and three different protocols. The entry hop is currently selected
-from Pakistan, UAE, or Singapore when a suitable config is available. These are
-selection rules—not a guarantee that every chosen server works or that a route
-is anonymous.
+countries and three different protocols. The entry hop prefers Pakistan, UAE, or Singapore when a suitable config is
+available, then falls back to another available country. These are selection
+rules—not a guarantee that every chosen server works or that a route is
+anonymous.
 
 ## Features
 
@@ -54,8 +54,9 @@ is anonymous.
   stale public config sources, chooses a compatible three-hop route, and
   retries source discovery if the saved pool has no compatible route. Manual
   mode lets you paste and save your own WireGuard profile.
-- **Public config discovery** — fetch and locally store configs from enabled
-  public sources, with deduplication and a default cap of 500 configs per source.
+- **Public config discovery** — fetch and locally store configs from seven
+  enabled feeds, with a default cap of 500 supported configs per source and
+  per-source status reporting.
 - **Three-hop route planning** — choose compatible entry, middle, and exit
   configs and assemble a sing-box configuration.
 - **Periodic route rotation** — attempts a sing-box gateway rotation every
@@ -76,20 +77,21 @@ routing policies.
 | Route role | Supported by the three-hop planner |
 |---|---|
 | Entry | WireGuard; supported OpenVPN profiles (including VPNGate profiles with required material inline) |
-| Middle | VLESS, VMess, Shadowsocks, Shadowsocks 2022, Hysteria2, AnyTLS |
+| Middle | VLESS, VMess, Shadowsocks, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC |
 | Exit | Trojan, ShadowTLS |
 
 Other formats are not part of the three-hop planner. For example, SOCKS proxies,
-TUIC, AmneziaWG, IPSec/IKE, SoftEther, and external-file OpenVPN profiles are
-not supported as gateway hops.
+AmneziaWG, IPSec/IKE, SoftEther, and external-file OpenVPN profiles are not
+supported as gateway hops.
 
 ## Public configuration sources
 
-The app fetches enabled sources when the user requests a pool refresh. Sources
+The app fetches enabled sources when the user requests a pool refresh. They
 currently include [VPNGate](https://www.vpngate.net/),
-[V2ray-Configs](https://github.com/barry-far/V2ray-Configs),
-[v2ray-sub](https://github.com/mfuu/v2ray), and
-[V2Ray-Config](https://github.com/khosen/V2Ray-Config). A VPNGate backup source
+[V2ray Collector](https://github.com/MohammadBahemmat/V2ray-Collector),
+[mfuu FreeProxies](https://github.com/mfuu/FreeProxies), and
+[SoliSpirit/v2ray-configs](https://github.com/SoliSpirit/v2ray-configs), with
+separate VLESS, VMess, Trojan, and Shadowsocks feeds. A VPNGate backup source
 is present but disabled by default.
 
 These are third-party lists of public configurations, not Kryvnox-operated

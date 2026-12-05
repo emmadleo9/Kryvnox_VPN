@@ -21,15 +21,18 @@ class SingBoxConfigBuilder {
     'hysteria2',
     'hy2',
     'anytls',
+    'tuic',
   };
   static const _exitProtocols = {'trojan', 'shadowtls'};
 
   Map<String, dynamic> buildGateway(List<VpnConfig> hops) {
     if (hops.length != 3) {
-      throw SingBoxConfigException('A gateway must contain exactly three hops.');
+      throw SingBoxConfigException(
+          'A gateway must contain exactly three hops.');
     }
     if (hops.map((hop) => hop.id).toSet().length != 3) {
-      throw SingBoxConfigException('Gateway hops must use three different configs.');
+      throw SingBoxConfigException(
+          'Gateway hops must use three different configs.');
     }
     if (hops.any((hop) => hop.rawConfig.trim().isEmpty)) {
       throw SingBoxConfigException('A gateway hop has an empty config.');
@@ -66,7 +69,11 @@ class SingBoxConfigBuilder {
       'log': {'level': 'warn'},
       'dns': {
         'servers': [
-          {'type': 'https', 'tag': 'secure-dns', 'server': 'https://1.1.1.1/dns-query'},
+          {
+            'type': 'https',
+            'tag': 'secure-dns',
+            'server': 'https://1.1.1.1/dns-query'
+          },
         ],
         'final': 'secure-dns',
         'strategy': 'prefer_ipv4',
@@ -114,18 +121,22 @@ class SingBoxConfigBuilder {
         inlineBody.clear();
         continue;
       }
-      if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) continue;
+      if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) {
+        continue;
+      }
       final parts = line.split(RegExp(r'\s+'));
       directives.putIfAbsent(parts.first.toLowerCase(), () => []).addAll(
-            [parts.skip(1).join(' ')],
-          );
+        [parts.skip(1).join(' ')],
+      );
     }
     if (inlineTag != null) {
-      throw SingBoxConfigException('OpenVPN config has an unclosed <$inlineTag> block.');
+      throw SingBoxConfigException(
+          'OpenVPN config has an unclosed <$inlineTag> block.');
     }
     final remotes = directives['remote'] ?? const <String>[];
     if (remotes.isEmpty) {
-      throw SingBoxConfigException('OpenVPN config is missing a remote server.');
+      throw SingBoxConfigException(
+          'OpenVPN config is missing a remote server.');
     }
     final remoteParts = remotes.first.split(RegExp(r'\s+'));
     if (remoteParts.length < 2) {
@@ -147,7 +158,8 @@ class SingBoxConfigBuilder {
             ? 'udp'
             : '';
     if (network.isEmpty) {
-      throw SingBoxConfigException('OpenVPN transport "$proto" is unsupported.');
+      throw SingBoxConfigException(
+          'OpenVPN transport "$proto" is unsupported.');
     }
     final certificate = inline['ca'];
     if (certificate == null || certificate.trim().isEmpty) {
@@ -156,7 +168,9 @@ class SingBoxConfigBuilder {
       );
     }
 
-    final tls = <String, dynamic>{'certificate': [certificate.trim()]};
+    final tls = <String, dynamic>{
+      'certificate': [certificate.trim()]
+    };
     final wrapType = inline.containsKey('tls-crypt')
         ? 'tls_crypt'
         : inline.containsKey('tls-auth')
@@ -171,9 +185,8 @@ class SingBoxConfigBuilder {
         'type': wrapType,
         'key': [key.trim()],
         if (wrapType == 'tls_auth')
-          'direction': directives['key-direction']?.first == '0'
-              ? 'server'
-              : 'client',
+          'direction':
+              directives['key-direction']?.first == '0' ? 'server' : 'client',
       };
     } else if (inline.containsKey('tls-crypt-v2')) {
       throw SingBoxConfigException('OpenVPN tls-crypt-v2 is not supported.');
@@ -186,7 +199,8 @@ class SingBoxConfigBuilder {
         'OpenVPN config requires credentials that are not embedded.',
       );
     }
-    if ((directives.containsKey('tls-auth') && !inline.containsKey('tls-auth')) ||
+    if ((directives.containsKey('tls-auth') &&
+            !inline.containsKey('tls-auth')) ||
         (directives.containsKey('tls-crypt') &&
             !inline.containsKey('tls-crypt'))) {
       throw SingBoxConfigException(
@@ -336,7 +350,8 @@ class SingBoxConfigBuilder {
         final vmessSecurity = _vmessSecurity('${settings['scy'] ?? 'auto'}');
         final vmessTls = '${settings['tls'] ?? ''}'.toLowerCase() == 'tls';
         if (vmessHost.isEmpty || vmessPort == null || uuid.isEmpty) {
-          throw SingBoxConfigException('VMess config is missing server fields.');
+          throw SingBoxConfigException(
+              'VMess config is missing server fields.');
         }
         if (vmessSecurity == 'none' && !vmessTls) {
           throw SingBoxConfigException(
@@ -349,21 +364,21 @@ class SingBoxConfigBuilder {
           ..['type'] = 'vmess'
           ..['uuid'] = uuid
           ..['security'] = vmessSecurity;
-          if (vmessTls) {
-            common['tls'] = _tlsOptions({
-              'sni': '${settings['sni'] ?? settings['host'] ?? vmessHost}',
-              'alpn': '${settings['alpn'] ?? ''}',
-              'insecure': settings['allowInsecure']?.toString() ?? '',
-            }, fallbackServerName: vmessHost);
-          }
-          if (network != 'tcp') {
-            common['transport'] = _transport({
-              'type': network,
-              'path': '${settings['path'] ?? ''}',
-              'host': '${settings['host'] ?? ''}',
-              'serviceName': '${settings['path'] ?? ''}',
-            });
-          }
+        if (vmessTls) {
+          common['tls'] = _tlsOptions({
+            'sni': '${settings['sni'] ?? settings['host'] ?? vmessHost}',
+            'alpn': '${settings['alpn'] ?? ''}',
+            'insecure': settings['allowInsecure']?.toString() ?? '',
+          }, fallbackServerName: vmessHost);
+        }
+        if (network != 'tcp') {
+          common['transport'] = _transport({
+            'type': network,
+            'path': '${settings['path'] ?? ''}',
+            'host': '${settings['host'] ?? ''}',
+            'serviceName': '${settings['path'] ?? ''}',
+          });
+        }
         break;
       case 'trojan':
         common.addAll({
@@ -428,7 +443,8 @@ class SingBoxConfigBuilder {
           'type': 'shadowtls',
           'version': version,
           if (version > 1) 'password': uri.userInfo,
-          'tls': _tlsOptions(query, fallbackServerName: query['host'] ?? uri.host),
+          'tls':
+              _tlsOptions(query, fallbackServerName: query['host'] ?? uri.host),
         });
         break;
       case 'tuic':
@@ -526,7 +542,8 @@ class SingBoxConfigBuilder {
   Map<String, dynamic> _decodeVmess(String raw) {
     final payload = raw.substring(raw.indexOf('://') + 3).split('#').first;
     try {
-      final decoded = utf8.decode(base64Url.decode(base64Url.normalize(payload)));
+      final decoded =
+          utf8.decode(base64Url.decode(base64Url.normalize(payload)));
       final value = jsonDecode(decoded);
       if (value is Map<String, dynamic>) return value;
     } on FormatException {

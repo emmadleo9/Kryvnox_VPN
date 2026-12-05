@@ -22,7 +22,7 @@ void main() {
         'middle',
         'vless',
         'vless://11111111-1111-4111-8111-111111111111@middle.example:443'
-        '?security=tls&sni=middle.example#middle',
+            '?security=tls&sni=middle.example#middle',
       ),
       _config(
         'exit',
@@ -47,25 +47,46 @@ void main() {
     expect((config['inbounds'] as List).single['type'], 'tun');
   });
 
+  test('builds a TUIC middle hop with a detour through hop 1', () {
+    final config = builder.buildGateway([
+      _config('entry', 'wireguard', wireGuard),
+      _config(
+        'middle',
+        'tuic',
+        'tuic://11111111-1111-4111-8111-111111111111:secret'
+            '@middle.example:443?sni=middle.example',
+      ),
+      _config(
+        'exit',
+        'trojan',
+        'trojan://secret@exit.example:443?sni=exit.example',
+      ),
+    ]);
+
+    final middle = (config['outbounds'] as List)[1] as Map;
+    expect(middle['type'], 'tuic');
+    expect(middle['detour'], 'hop-1');
+  });
+
   test('translates public VPNGate OpenVPN profile as the entry endpoint', () {
     final config = builder.buildGateway([
       _config(
         'vpngate_entry',
         'openvpn',
         'client\n'
-        'remote entry.example 1194 udp\n'
-        'auth-user-pass\n'
-        '<ca>\n-----BEGIN CERTIFICATE-----\npublic-ca\n'
-        '-----END CERTIFICATE-----\n</ca>\n'
-        '<tls-auth>\n-----BEGIN OpenVPN Static key V1-----\npublic-key\n'
-        '-----END OpenVPN Static key V1-----\n</tls-auth>\n'
-        'key-direction 1\n',
+            'remote entry.example 1194 udp\n'
+            'auth-user-pass\n'
+            '<ca>\n-----BEGIN CERTIFICATE-----\npublic-ca\n'
+            '-----END CERTIFICATE-----\n</ca>\n'
+            '<tls-auth>\n-----BEGIN OpenVPN Static key V1-----\npublic-key\n'
+            '-----END OpenVPN Static key V1-----\n</tls-auth>\n'
+            'key-direction 1\n',
       ),
       _config(
         'middle',
         'vless',
         'vless://11111111-1111-4111-8111-111111111111@middle.example:443'
-        '?security=tls&sni=middle.example',
+            '?security=tls&sni=middle.example',
       ),
       _config(
         'exit',
@@ -120,8 +141,10 @@ void main() {
       () {
     expect(
       () => builder.buildGateway([
-        _config('entry', 'openvpn', 'client\nremote host 1194 udp\nca ca.pem\n'),
-        _config('middle', 'vless', 'vless://id@middle.example:443?security=tls'),
+        _config(
+            'entry', 'openvpn', 'client\nremote host 1194 udp\nca ca.pem\n'),
+        _config(
+            'middle', 'vless', 'vless://id@middle.example:443?security=tls'),
         _config('exit', 'trojan', 'trojan://pass@exit.example:443'),
       ]),
       throwsA(isA<SingBoxConfigException>()),
