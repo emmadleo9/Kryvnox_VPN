@@ -226,6 +226,15 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         System.gc();
     }
 
+    public static void clearAppData(android.content.Context context) {
+        try {
+            context.getPackageManager().clearApplicationUserData(
+                    context.getPackageName(), null);
+        } catch (Exception error) {
+            Log.w(TAG, "Clear app data failed: " + error.getMessage());
+        }
+    }
+
     public static Map<String, Long> readTrafficStats() throws Exception {
         KryvnoxVpnService service = instance;
         if (service == null || (!service.singBoxUp

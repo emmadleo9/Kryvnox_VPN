@@ -1317,6 +1317,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       color: kBrandCyan, size: 20),
                   onTap: _cleanMemory,
                 ),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Clear all data',
+                      style: TextStyle(color: Colors.redAccent)),
+                  subtitle: const Text(
+                      'Delete all configs, gateways, and settings',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.delete_forever,
+                      color: Colors.redAccent, size: 20),
+                  onTap: _confirmClearData,
+                ),
                 const SizedBox(height: 12),
                 FilledButton.icon(
                   onPressed: _runLeakTest,
@@ -1349,6 +1361,65 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (_) {}
     if (!mounted) return;
     setState(() => _statusDetail = 'Memory cleaned.');
+  }
+
+  /// Show confirmation dialog before clearing all app data.
+  void _confirmClearData() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: kDark,
+        title: const Text('Clear all data?',
+            style: TextStyle(color: Colors.redAccent)),
+        content: const Text(
+            'This will delete all VPN configs, gateways, saved settings, '
+            'and pool data. This cannot be undone.',
+            style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _clearData();
+            },
+            child: const Text('Clear All',
+                style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Clear all app data via Android platform channel.
+  Future<void> _clearData() async {
+    setState(() => _statusDetail = 'Clearing all data…');
+    try {
+      await _daemon.clearAppData();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _statusDetail = 'All data cleared.');
+
+    // Reset local state after clearing
+    setState(() {
+      _ip = 'Offline';
+      _country = '--';
+      _city = '--';
+      _poolConfigs = [];
+      _poolProtocolGroups = {};
+      _selectedPoolConfig = null;
+      _poolStatus = '';
+      _selectedPoolProtocol = null;
+      _connected = false;
+      _stateText = 'Disconnected';
+      _wgController.clear();
+      _ovpnController.clear();
+      _hop1Controller.clear();
+      _hop2Controller.clear();
+      _hop3Controller.clear();
+    });
   }
 
   void _showTrafficStats() {

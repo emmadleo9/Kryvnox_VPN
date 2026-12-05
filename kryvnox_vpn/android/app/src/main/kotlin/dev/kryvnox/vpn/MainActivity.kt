@@ -129,6 +129,22 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "clearAppData" -> {
+                        statsExecutor.execute {
+                            try {
+                                KryvnoxVpnService.clearAppData(this@MainActivity)
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "CLEAR_DATA_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

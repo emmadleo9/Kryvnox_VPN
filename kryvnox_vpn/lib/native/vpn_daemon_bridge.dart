@@ -336,6 +336,16 @@ class VpnDaemonBridge {
     }
   }
 
+  /// Clear all app data (configs, gateways, preferences, pool data).
+  Future<void> clearAppData() async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('clearAppData');
+    } on PlatformException catch (e) {
+      _statusDetail = 'Clear data failed: ${e.message}';
+    }
+  }
+
   Future<void> pollStatus() async {
     if (Platform.isAndroid) return;
     try {
