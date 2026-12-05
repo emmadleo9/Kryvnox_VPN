@@ -1022,7 +1022,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_connectionMode == _ConnectionMode.automatic) {
       await _connectGateway();
     } else if (_connectionMode == _ConnectionMode.threeHop) {
-      await _connectThreeHop();
+      _showManualThreeHopSheet();
     } else {
       await _connect();
     }
@@ -1245,19 +1245,106 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _showManualThreeHopSheet() {
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Align(
-                  alignment: Alignment.topRight,
-                  child: IconButton(
-                    tooltip: 'Settings',
-                    onPressed: _showSettingsSheet,
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Manual 3-Hop Config',
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: kBrandCyan)),
+            const SizedBox(height: 8),
+            const Text(
+                'Paste 3 configs: Hop 1 (WireGuard/OpenVPN entry) → Hop 2 (VLESS/VMess/SS/etc middle) → Hop 3 (Trojan/ShadowTLS exit).',
+                style: TextStyle(color: Colors.white54, fontSize: 12)),
+            const SizedBox(height: 8),
+            const Text('Hop 1 · Entry (WireGuard / OpenVPN)',
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
+            const SizedBox(height: 4),
+            TextField(
+              controller: _hop1Controller,
+              maxLines: 6,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              decoration: InputDecoration(
+                hintText: '[Interface]\nPrivateKey = ...\nor\nvless://.../trojan://...',
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.04),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text('Hop 2 · Middle (VLESS / VMess / Shadowsocks / etc)',
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
+            const SizedBox(height: 4),
+            TextField(
+              controller: _hop2Controller,
+              maxLines: 4,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              decoration: InputDecoration(
+                hintText: 'vless://uuid@host:port?security=tls',
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.04),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text('Hop 3 · Exit (Trojan / ShadowTLS)',
+                style: TextStyle(fontSize: 11, color: Colors.white38)),
+            const SizedBox(height: 4),
+            TextField(
+              controller: _hop3Controller,
+              maxLines: 4,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              decoration: InputDecoration(
+                hintText: 'trojan://password@host:port?sni=...',
+                hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.04),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: kBrandPink),
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await _connectManualThreeHop();
+                },
+                child: const Text('Connect 3-Hop',
+                    style: TextStyle(
+                        color: Colors.black, fontWeight: FontWeight.bold)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
                     icon:
                         const Icon(Icons.settings_outlined, color: kBrandCyan),
                   ),
