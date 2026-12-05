@@ -358,10 +358,25 @@ class _ConnectScreenState extends State<ConnectScreen> {
           : 'Preparing a supported route…';
     });
     try {
+      final allConfigs = _pool.getAllConfigs();
+      if (allConfigs.isEmpty) {
+        setState(() => _statusDetail =
+            'Pool empty. Tap Refresh public configs first.');
+        return;
+      }
+
       var refreshed = false;
       if (_pool.isStale) {
         await _pool.refresh(connected: _connected);
         refreshed = true;
+      }
+
+      // Defensive: check pool again after refresh
+      final configsAfterRefresh = _pool.getAllConfigs();
+      if (configsAfterRefresh.isEmpty) {
+        setState(() => _statusDetail =
+            'Pool still empty after refresh. Try again.');
+        return;
       }
 
       // Try WireGuard (1-hop) first if no 3-hop possible
@@ -378,10 +393,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (!threeHopPossible && _preset != 'WATCH') {
         if (mounted) {
           setState(() => _statusDetail =
-              'Not enough live servers for 3-hop, using 1-hop for now');
+              '3-hop unavailable, using 1-hop fallback');
         }
         // Try 1-hop WireGuard if available
-        final wgConfigs = _pool.getAllConfigs()
+        final wgConfigs = configsAfterRefresh
             .where((c) => c.protocol == 'wireguard')
             .toList();
         if (wgConfigs.isNotEmpty) {
@@ -402,31 +417,112 @@ class _ConnectScreenState extends State<ConnectScreen> {
             return;
           }
         }
-        throw StateError(
-            'Not enough live servers for 3-hop, using 1-hop for now');
+        if (mounted) {
+          setState(() => _statusDetail =
+              '3-hop unavailable, no 1-hop WireGuard available either');
+        }
+        return;
       }
 
-      late MapEntry<Gateway, String> firstCandidate;
+      MapEntry<Gateway, String>? firstCandidate;
       try {
         firstCandidate = _createGatewayConfig(watchPreset: useWatch);
       } on GatewayPlanningException {
-        if (refreshed) rethrow;
+        if (refreshed) {
+          if (mounted) {
+            setState(() => _statusDetail =
+                '3-hop unavailable after refresh, using 1-hop');
+          }
+          final wgConfigs = configsAfterRefresh
+              .where((c) => c.protocol == 'wireguard')
+              .toList();
+          if (wgConfigs.isNotEmpty) {
+            final wgConfig = wgConfigs.first;
+            if (mounted) {
+              setState(() => _statusDetail =
+                  'Connecting via WireGuard (1-hop)…');
+            }
+            final success = await _daemon.connect(
+                'wireguard', wgConfig.rawConfig);
+            if (success && mounted) {
+              await Future.delayed(const Duration(seconds: 3));
+              await _fetchCurrentIp();
+              if (!mounted) return;
+              setState(() {
+                _ip = 'Connected';
+                _country = wgConfig.country;
+                _statusDetail = 'WireGuard 1-hop connected';
+              });
+              return;
+            }
+          }
+          if (mounted) {
+            setState(() => _statusDetail =
+                '3-hop unavailable, no WireGuard fallback');
+          }
+          return;
+        }
         if (mounted) {
           setState(() => _statusDetail = 'Looking for compatible VPN configs…');
         }
         await _pool.refresh(connected: _connected);
         refreshed = true;
-        firstCandidate = _createGatewayConfig(watchPreset: useWatch);
+        try {
+          firstCandidate = _createGatewayConfig(watchPreset: useWatch);
+        } on GatewayPlanningException {
+          if (mounted) {
+            setState(() => _statusDetail =
+                '3-hop unavailable, using 1-hop fallback');
+          }
+          final wgConfigs = _pool.getAllConfigs()
+              .where((c) => c.protocol == 'wireguard')
+              .toList();
+          if (wgConfigs.isNotEmpty) {
+            final wgConfig = wgConfigs.first;
+            if (mounted) {
+              setState(() => _statusDetail =
+                  'Connecting via WireGuard (1-hop)…');
+            }
+            final success = await _daemon.connect(
+                'wireguard', wgConfig.rawConfig);
+            if (success && mounted) {
+              await Future.delayed(const Duration(seconds: 3));
+              await _fetchCurrentIp();
+              if (!mounted) return;
+              setState(() {
+                _ip = 'Connected';
+                _country = wgConfig.country;
+                _statusDetail = 'WireGuard 1-hop connected';
+              });
+              return;
+            }
+          }
+          if (mounted) {
+            setState(() => _statusDetail =
+                '3-hop unavailable, no WireGuard fallback');
+          }
+          return;
+        }
       }
+
+      if (firstCandidate == null) {
+        if (mounted) {
+          setState(() => _statusDetail =
+              '3-hop unavailable, unable to build route');
+        }
+        return;
+      }
+
       const maxAttempts = 3;
       final excludedConfigIds = <String>{};
       var lastFailure = 'No route attempt was made.';
 
       for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-        late final MapEntry<Gateway, String> candidate;
+        if (!mounted) return;
+        MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
-              ? firstCandidate
+              ? firstCandidate!
               : _createGatewayConfig(
                   excludedConfigIds: excludedConfigIds,
                   watchPreset: useWatch,
@@ -434,6 +530,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 );
         } on GatewayPlanningException catch (error) {
           lastFailure = error.message;
+          if (mounted) {
+            setState(() => _statusDetail = lastFailure);
+          }
           break;
         }
 
@@ -489,15 +588,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
         try {
           await _daemon.disconnect();
         } catch (error) {
-          throw StateError(
-            '$lastFailure Tunnel cleanup also failed: $error',
-          );
+          if (mounted) {
+            setState(() => _statusDetail =
+                '$lastFailure Tunnel cleanup also failed: $error');
+          }
+          return;
         }
       }
 
-      throw StateError(
-        'No working route found after up to $maxAttempts attempts: $lastFailure',
-      );
+      if (mounted) {
+        setState(() => _statusDetail =
+            'No working route found after $maxAttempts attempts: $lastFailure');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
