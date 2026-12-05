@@ -75,8 +75,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     "singboxStatus" -> {
-                        val status = if (KryvnoxVpnService.instance != null &&
-                            KryvnoxVpnService.instance!!.singBoxUp) "RUNNING" else "STOPPED"
+                        val status = if (KryvnoxVpnService.isSingBoxUp()) "RUNNING" else "STOPPED"
                         result.success(status)
                     }
                     "setNetworkBypass" -> {

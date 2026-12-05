@@ -45,6 +45,14 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static final int RESULT_ERROR = -1;
     private static final int NOTIFICATION_ID = 1;
 
+    public static KryvnoxVpnService getInstance() {
+        return instance;
+    }
+
+    public static boolean isSingBoxUp() {
+        return instance != null && instance.singBoxUp;
+    }
+
     private Backend backend;
     private LibboxRuntime singBoxRuntime;
     private volatile boolean singBoxUp;
