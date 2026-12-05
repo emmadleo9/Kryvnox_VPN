@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
@@ -1713,6 +1714,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                   if (selected)
                                     const Icon(Icons.check_circle,
                                         color: kBrandCyan, size: 20),
+                                  IconButton(
+                                    tooltip: 'Copy config',
+                                    icon: const Icon(Icons.copy,
+                                        color: Colors.white54, size: 18),
+                                    onPressed: () async {
+                                      final buildContext = context;
+                                      await Clipboard.setData(
+                                          ClipboardData(text: config.rawConfig));
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(buildContext)
+                                          .showSnackBar(const SnackBar(
+                                        content: Text('Config copied to clipboard'),
+                                        duration: Duration(seconds: 2),
+                                      ));
+                                    },
+                                  ),
                                 ],
                               ),
                             ),
