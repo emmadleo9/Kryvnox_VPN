@@ -231,16 +231,39 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
-  /// Load top pool configs sorted by reputation score and ping for display.
+  /// Load pool configs filtered for ping < 500ms or unknown ping (0).
+  /// Groups by protocol type with up to 20 configs per type.
   Future<void> _loadPoolConfigs() async {
-    final configs = _pool.getAllConfigs();
-    configs.sort((a, b) {
+    final allConfigs = _pool.getAllConfigs();
+    // Only show configs with ping < 500ms or unknown ping (0).
+    final liveConfigs = allConfigs.where((c) => c.pingMs == 0 || c.pingMs < 500).toList();
+    liveConfigs.sort((a, b) {
       final byScore = b.reputationScore.compareTo(a.reputationScore);
       if (byScore != 0) return byScore;
       return a.pingMs.compareTo(b.pingMs);
     });
+
+    // Group by protocol, up to 20 per type.
+    final byProtocol = <String, List<VpnConfig>>{};
+    for (final c in liveConfigs) {
+      byProtocol.putIfAbsent(c.protocol, () => []).add(c);
+    }
+
+    final selected = <VpnConfig>[];
+    for (final entries in byProtocol.entries) {
+      selected.addAll(entries.value.take(20));
+    }
+    selected.sort((a, b) {
+      final byScore = b.reputationScore.compareTo(a.reputationScore);
+      if (byScore != 0) return byScore;
+      return a.pingMs.compareTo(b.pingMs);
+    });
+
     if (!mounted) return;
-    setState(() => _poolConfigs = configs.take(20).toList());
+    setState(() => _poolConfigs = selected.take(100).toList());
+    _poolProtocolGroups = Map.fromEntries(
+      byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(20).toList())),
+    );
   }
 
   String _countryFlag(String country) {

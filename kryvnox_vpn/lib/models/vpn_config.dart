@@ -18,7 +18,7 @@ class VpnConfig {
     required this.protocol,
     required this.country,
     required this.rawConfig,
-    this.pingMs = 9999,
+    this.pingMs = 0,
     this.speedMbps = 0.0,
     this.uptimeMinutes = 0,
     this.failCount = 0,
