@@ -55,10 +55,11 @@ class SingBoxConfigBuilder {
       );
     }
 
-    final firstEndpoint = firstProtocol == 'wireguard'
+    final firstOutbound = firstProtocol == 'wireguard'
         ? _wireGuardEndpoint(hops[0].rawConfig, 'hop-1')
         : _openVpnEndpoint(hops[0]);
     final outbounds = <Map<String, dynamic>>[
+      firstOutbound,
       _proxyOutbound(hops[1], 'hop-2', 'hop-1'),
       _proxyOutbound(hops[2], 'hop-3', 'hop-2'),
       {'type': 'direct', 'tag': 'direct'},
@@ -71,8 +72,7 @@ class SingBoxConfigBuilder {
           {
             'type': 'https',
             'tag': 'secure-dns',
-            'server': '1.1.1.1',
-            'path': '/dns-query',
+            'server': 'https://1.1.1.1/dns-query',
           },
         ],
         'final': 'secure-dns',
@@ -90,7 +90,6 @@ class SingBoxConfigBuilder {
           'stack': 'system',
         },
       ],
-      'endpoints': [firstEndpoint],
       'outbounds': outbounds,
       'route': {
         'auto_detect_interface': true,
