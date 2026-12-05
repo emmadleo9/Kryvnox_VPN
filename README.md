@@ -50,7 +50,10 @@ is anonymous.
 
 ## Features
 
-- **Manual WireGuard setup** — paste and save a provider's WireGuard profile.
+- **Automatic or manual connection** — Automatic is the default: it refreshes
+  stale public config sources, chooses a compatible three-hop route, and
+  retries source discovery if the saved pool has no compatible route. Manual
+  mode lets you paste and save your own WireGuard profile.
 - **Public config discovery** — fetch and locally store configs from enabled
   public sources, with deduplication and a default cap of 500 configs per source.
 - **Three-hop route planning** — choose compatible entry, middle, and exit
@@ -62,8 +65,11 @@ is anonymous.
 - **Local config persistence** — app configs and gateway state are stored in
   files in the app's documents directory.
 
-The WATCH, BROWSE, and GHOST buttons are currently UI selections only; they do
-not apply different routing policies.
+The connection mode is saved on the device. Automatic mode can only connect if
+the public pool contains configs compatible with the supported route planner;
+it does not guarantee that any route will be available. The WATCH, BROWSE, and
+GHOST buttons are currently UI selections only; they do not apply different
+routing policies.
 
 ## Protocol support
 

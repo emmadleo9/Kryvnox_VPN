@@ -16,6 +16,8 @@ const kBrandCyan = Color(0xFF00E5FF);
 const kBrandPink = Color(0xFFFF2D95);
 const kDark = Color(0xFF0A0E14);
 
+enum _ConnectionMode { automatic, manual }
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -58,6 +60,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   String _stateText = 'Disconnected';
   bool _connected = false;
   bool _busy = false;
+  _ConnectionMode _connectionMode = _ConnectionMode.automatic;
   String _statusDetail = '';
   String _ip = 'Checking...';
   String _country = '-';
@@ -84,6 +87,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _init() async {
+    final savedMode = StorageService.instance.getPreference(
+      'connection_mode',
+      defaultValue: _ConnectionMode.automatic.name,
+    );
+    _connectionMode = _ConnectionMode.values.firstWhere(
+      (mode) => mode.name == savedMode,
+      orElse: () => _ConnectionMode.automatic,
+    );
     _preset =
         StorageService.instance.getPreference('preset', defaultValue: 'BROWSE');
     _killSwitch = StorageService.instance
@@ -251,10 +262,27 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_busy || _connected) return;
     setState(() {
       _busy = true;
-      _statusDetail = 'Preparing a supported 3-hop gateway…';
+      _statusDetail = _pool.isStale
+          ? 'Finding public VPN configs…'
+          : 'Preparing a supported 3-hop gateway…';
     });
     try {
-      final candidate = _createGatewayConfig();
+      var refreshed = false;
+      if (_pool.isStale) {
+        await _pool.refresh();
+        refreshed = true;
+      }
+      late final MapEntry<Gateway, String> candidate;
+      try {
+        candidate = _createGatewayConfig();
+      } on GatewayPlanningException {
+        if (refreshed) rethrow;
+        if (mounted) {
+          setState(() => _statusDetail = 'Looking for compatible VPN configs…');
+        }
+        await _pool.refresh();
+        candidate = _createGatewayConfig();
+      }
       final connected = await _daemon.connect('singbox', candidate.value);
       if (!connected) {
         throw StateError('Android did not confirm the sing-box tunnel start.');
@@ -269,7 +297,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
       await _refreshIp();
     } catch (error) {
       if (!mounted) return;
-      setState(() => _statusDetail = 'Unable to start a 3-hop gateway: $error');
+      setState(() {
+        _statusDetail = _connectionMode == _ConnectionMode.automatic
+            ? 'Automatic connection failed: $error. Try again later or choose Manual mode.'
+            : 'Unable to start a 3-hop gateway: $error';
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -326,6 +358,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  Future<void> _connectSelectedMode() async {
+    if (_connectionMode == _ConnectionMode.automatic) {
+      await _connectGateway();
+    } else {
+      await _connect();
+    }
+  }
+
+  Future<void> _setConnectionMode(_ConnectionMode mode) async {
+    setState(() => _connectionMode = mode);
+    await StorageService.instance.setPreference('connection_mode', mode.name);
+  }
+
   Future<void> _fetchFreePool() async {
     setState(() => _poolStatus = 'Refreshing Free Pool…');
     try {
@@ -336,58 +381,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (!mounted) return;
       setState(() => _poolStatus = 'Free Pool refresh failed: $e');
     }
-  }
-
-  Future<void> _showConfigPicker() async {
-    final configs = _pool.bestConfigs(limit: 50);
-    if (configs.isEmpty) {
-      await _fetchFreePool();
-      return;
-    }
-    if (!mounted) return;
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kDark,
-      builder: (_) => SafeArea(
-        child: ListView.builder(
-          itemCount: configs.length,
-          itemBuilder: (_, i) {
-            final c = configs[i];
-            return ListTile(
-              leading: Icon(_protoIcon(c.protocol), color: kBrandCyan),
-              title: Text(c.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, color: Colors.white)),
-              subtitle: Text(
-                  '${c.protocol} · ${c.country} · ping ${c.pingMs == 9999 ? '?' : c.pingMs}ms · score ${c.reputationScore}',
-                  style: const TextStyle(fontSize: 11, color: Colors.white38)),
-              onTap: () {
-                Navigator.pop(context);
-                _usePoolConfig(c);
-              },
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  void _usePoolConfig(VpnConfig c) {
-    if (c.protocol.toLowerCase() != 'wireguard') {
-      setState(() {
-        _statusDetail =
-            'Choose a 3-hop gateway to use public ${c.protocol} configs.';
-      });
-      return;
-    }
-    setState(() => _statusDetail = 'Using ${c.name} (${c.protocol})');
-    _daemon.connect(c.protocol, c.rawConfig).then((ok) async {
-      if (ok) {
-        await Future.delayed(const Duration(seconds: 2));
-        await _refreshIp();
-      }
-    });
   }
 
   Future<void> _setPreset(String preset) async {
@@ -498,22 +491,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  IconData _protoIcon(String p) {
-    switch (p) {
-      case 'openvpn':
-        return Icons.lan;
-      case 'vless':
-      case 'vmess':
-        return Icons.bolt;
-      case 'trojan':
-        return Icons.shield;
-      case 'shadowsocks':
-        return Icons.vpn_key;
-      default:
-        return Icons.public;
-    }
-  }
-
   Future<void> _disconnect() async {
     try {
       setState(() => _busy = true);
@@ -541,6 +518,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         lastSeen: DateTime.now(),
       ),
     );
+    if (mounted) setState(() {});
   }
 
   void _showPasteSheet() {
@@ -731,6 +709,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     );
                   }).toList(),
                 ),
+                const SizedBox(height: 16),
+                SegmentedButton<_ConnectionMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _ConnectionMode.automatic,
+                      icon: Icon(Icons.auto_awesome),
+                      label: Text('Automatic'),
+                    ),
+                    ButtonSegment(
+                      value: _ConnectionMode.manual,
+                      icon: Icon(Icons.tune),
+                      label: Text('Manual'),
+                    ),
+                  ],
+                  selected: {_connectionMode},
+                  onSelectionChanged: _busy || _connected
+                      ? null
+                      : (selection) => _setConnectionMode(selection.first),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _connectionMode == _ConnectionMode.automatic
+                      ? 'Find public configs and build a supported route for you.'
+                      : 'Use your own WireGuard configuration.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 11, color: Colors.white38),
+                ),
                 if (_statusDetail.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Text(_statusDetail,
@@ -740,7 +745,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ],
                 const SizedBox(height: 24),
                 GestureDetector(
-                  onTap: _busy ? null : (_connected ? _disconnect : _connect),
+                  onTap: _busy
+                      ? null
+                      : (_connected ? _disconnect : _connectSelectedMode),
                   child: Container(
                     width: 190,
                     height: 190,
@@ -806,33 +813,21 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       style: const TextStyle(fontSize: 11, color: kBrandCyan)),
                   const SizedBox(height: 8),
                 ],
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _fetchFreePool,
-                  icon: const Icon(Icons.cloud_download, color: kBrandCyan),
-                  label: const Text('Fetch Free Pool (live sources)',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _showConfigPicker,
-                  icon: const Icon(Icons.dns, color: kBrandPink),
-                  label: const Text('Pick a Free Pool config',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _busy || _connected ? null : _connectGateway,
-                  icon: const Icon(Icons.alt_route, color: kBrandCyan),
-                  label: const Text('Connect 3-hop gateway',
-                      style: TextStyle(color: Colors.white70)),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : _showPasteSheet,
-                  icon: const Icon(Icons.edit_note, color: kBrandCyan),
-                  label: const Text('Paste WireGuard Config (Day 1)',
-                      style: TextStyle(color: Colors.white70)),
-                ),
+                if (_connectionMode == _ConnectionMode.automatic)
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _fetchFreePool,
+                    icon: const Icon(Icons.cloud_download, color: kBrandCyan),
+                    label: const Text('Refresh public configs',
+                        style: TextStyle(color: Colors.white70)),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _showPasteSheet,
+                    icon: const Icon(Icons.edit_note, color: kBrandCyan),
+                    label: Text(_wgController.text.trim().isEmpty
+                        ? 'Add WireGuard config'
+                        : 'Edit WireGuard config'),
+                  ),
                 const SizedBox(height: 24),
                 const Text(
                     'Android: WireGuard or supported 3-hop sing-box route',

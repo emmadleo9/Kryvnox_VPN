@@ -40,6 +40,13 @@ class GatewayPlanner {
     'uae',
     'singapore',
   };
+  static const _countryAliases = {
+    'pk': 'pakistan',
+    'ae': 'uae',
+    'uae': 'uae',
+    'united arab emirates': 'uae',
+    'sg': 'singapore',
+  };
 
   GatewayPlanner({Random? random}) : _random = random ?? Random.secure();
 
@@ -151,6 +158,6 @@ class GatewayPlanner {
     if (normalized.isEmpty || normalized == '-' || normalized == 'unknown') {
       return null;
     }
-    return normalized;
+    return _countryAliases[normalized] ?? normalized;
   }
 }

@@ -32,6 +32,20 @@ void main() {
     expect(gateway.expiresAt, now.add(const Duration(minutes: 7)));
   });
 
+  test('recognizes VPNGate country codes for nearby entry selection', () {
+    final gateway = GatewayPlanner().plan(
+      [
+        _config('entry', 'openvpn', 'PK'),
+        _config('middle', 'vless', 'Germany'),
+        _config('exit', 'trojan', 'United States'),
+      ],
+      now: now,
+    );
+
+    expect(gateway.hops.first.protocol, 'openvpn');
+    expect(gateway.hops.first.country, 'PK');
+  });
+
   test('fails explicitly when no valid three-country route exists', () {
     expect(
       () => GatewayPlanner().plan(
