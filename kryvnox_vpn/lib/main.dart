@@ -1336,7 +1336,42 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        ..._poolConfigs.map((config) {
+                        // Protocol type filter chips
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            FilterChip(
+                              label: const Text('All',
+                                  style: TextStyle(fontSize: 10)),
+                              selected: _selectedPoolProtocol == null,
+                              onSelected: (_) => setState(() =>
+                                  _selectedPoolProtocol = null),
+                            ),
+                            ..._poolProtocolGroups.entries.map((entry) {
+                              final protocol = entry.key;
+                              final isSelected =
+                                  _selectedPoolProtocol == protocol;
+                              return FilterChip(
+                                label: Text(
+                                    '${protocol.toUpperCase()} (${entry.value.length})',
+                                    style: const TextStyle(fontSize: 10)),
+                                selected: isSelected,
+                                onSelected: (_) => setState(() =>
+                                    _selectedPoolProtocol = protocol),
+                              );
+                            }).toList(),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        // Show configs filtered by selected protocol
+                        ...(_selectedPoolProtocol == null
+                                ? _poolConfigs
+                                : _poolProtocolGroups[
+                                    _selectedPoolProtocol!] ??
+                                    [])
+                            .take(20)
+                            .map((config) {
                           final selected =
                               _selectedPoolConfig?.id == config.id;
                           return InkWell(
