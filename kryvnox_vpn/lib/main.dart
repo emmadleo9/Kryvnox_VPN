@@ -1195,6 +1195,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       icon: Icon(Icons.tune),
                       label: Text('Manual'),
                     ),
+                    ButtonSegment(
+                      value: _ConnectionMode.threeHop,
+                      icon: Icon(Icons.router),
+                      label: Text('3 Hop'),
+                    ),
                   ],
                   selected: {_connectionMode},
                   onSelectionChanged: _busy || _connected
@@ -1205,6 +1210,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 Text(
                   _connectionMode == _ConnectionMode.automatic
                       ? 'Find public configs and build a supported route for you.'
+                      : _connectionMode == _ConnectionMode.threeHop
+                      ? 'Build a real 3-hop chain (Entry → Middle → Exit).'
                       : 'Use your own WireGuard configuration.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11, color: Colors.white38),
@@ -1286,7 +1293,128 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       style: const TextStyle(fontSize: 11, color: kBrandCyan)),
                   const SizedBox(height: 8),
                 ],
-                if (_connectionMode == _ConnectionMode.automatic)
+                if (_poolConfigs.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(12),
+                      border:
+                          Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Top VPNs from Free Pool',
+                                style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.bold,
+                                    color: kBrandCyan)),
+                            Text('${_poolConfigs.length} configs',
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.white38)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ..._poolConfigs.map((config) {
+                          final selected =
+                              _selectedPoolConfig?.id == config.id;
+                          return InkWell(
+                            onTap: () async {
+                              setState(() => _selectedPoolConfig = config);
+                              await StorageService.instance.saveConfig(config);
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 6),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? kBrandCyan.withValues(alpha: 0.2)
+                                    : Colors.white.withValues(alpha: 0.03),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: selected
+                                      ? kBrandCyan
+                                      : Colors.white.withValues(alpha: 0.1),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Text(_countryFlag(config.country),
+                                      style: const TextStyle(fontSize: 16)),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Text(
+                                              config.name.length > 25
+                                                  ? '${config.name.substring(0, 25)}…'
+                                                  : config.name,
+                                              style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.white),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(
+                                                  horizontal: 6, vertical: 2),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white
+                                                    .withValues(alpha: 0.1),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                              ),
+                                              child: Text(
+                                                '${config.pingMs}ms',
+                                                style: const TextStyle(
+                                                    fontSize: 10,
+                                                    color: kBrandCyan),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Text(
+                                          '${config.protocol.toUpperCase()} · ${config.country.toUpperCase()}',
+                                          style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.white38),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (selected)
+                                    const Icon(Icons.check_circle,
+                                        color: kBrandCyan, size: 20),
+                                ],
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _busy || _selectedPoolConfig == null
+                          ? null
+                          : _connectSelectedPoolConfig,
+                      icon: const Icon(Icons.vpn_key, color: kBrandCyan),
+                      label: const Text('Connect Selected VPN'),
+                    ),
+                  ),
+                ],
+                if (_connectionMode == _ConnectionMode.automatic ||
+                    _connectionMode == _ConnectionMode.threeHop)
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _fetchFreePool,
                     icon: const Icon(Icons.cloud_download, color: kBrandCyan),
