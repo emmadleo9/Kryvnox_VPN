@@ -147,6 +147,9 @@ class VpnDaemonBridge {
     _stdin.sink.add(jsonEncode(message));
   }
 
+  /// Connect to a tunnel engine on Android.
+  /// Returns true if the tunnel started. The caller must verify sing-box
+  /// status separately after a short delay (see [checkSingBoxStatus]).
   Future<bool> connect(String protocol, String configText) async {
     if (Platform.isAndroid) {
       if (protocol != 'wireguard' && protocol != 'singbox') {
@@ -187,7 +190,7 @@ class VpnDaemonBridge {
         _isConnected = true;
         _currentProtocol = protocol;
         _statusDetail = protocol == 'singbox'
-            ? 'sing-box tunnel started; peer reachability is not confirmed'
+            ? 'sing-box tunnel started; verifying peer reachability…'
             : 'WireGuard tunnel started; peer reachability is not confirmed';
         onConnectionChanged?.call(true);
         return true;
@@ -211,6 +214,34 @@ class VpnDaemonBridge {
     } catch (e) {
       _statusDetail = 'Connect error: $e';
       onError?.call(_statusDetail);
+      return false;
+    }
+  }
+
+  /// After starting sing-box, wait and check the real engine status.
+  /// Returns true only if sing-box reports RUNNING.
+  Future<bool> checkSingBoxStatus({Duration wait = const Duration(seconds: 3)}) async {
+    if (!Platform.isAndroid || _currentProtocol != 'singbox') {
+      return false;
+    }
+    await Future.delayed(wait);
+    try {
+      final status = await _channel.invokeMethod<String>('singboxStatus') ?? '';
+      final running = status.toLowerCase() == 'running';
+      _statusDetail = running
+          ? 'sing-box tunnel RUNNING; peer reachability unverified'
+          : 'sing-box NOT running ($status)';
+      if (!running) {
+        _isConnected = false;
+        _currentProtocol = '';
+        onConnectionChanged?.call(false);
+      }
+      return running;
+    } on PlatformException catch (e) {
+      _statusDetail = 'Cannot verify sing-box status: ${e.message}';
+      _isConnected = false;
+      _currentProtocol = '';
+      onConnectionChanged?.call(false);
       return false;
     }
   }
@@ -272,6 +303,17 @@ class VpnDaemonBridge {
     _isConnected = false;
     _currentProtocol = '';
     onConnectionChanged?.call(false);
+  }
+
+  /// Bypass or restore the VPN tunnel for HTTP fetches.
+  /// When [bypass] is true, traffic goes outside the tunnel (default network).
+  Future<void> setNetworkBypass(bool bypass) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('setNetworkBypass', {'bypass': bypass});
+    } on PlatformException catch (e) {
+      _statusDetail = 'Network bypass failed: ${e.message}';
+    }
   }
 
   Future<void> pollStatus() async {

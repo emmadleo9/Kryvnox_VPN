@@ -74,6 +74,28 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "singboxStatus" -> {
+                        val status = if (KryvnoxVpnService.instance != null &&
+                            KryvnoxVpnService.instance!!.singBoxUp) "RUNNING" else "STOPPED"
+                        result.success(status)
+                    }
+                    "setNetworkBypass" -> {
+                        val bypass = call.argument<Boolean>("bypass") ?: false
+                        statsExecutor.execute {
+                            try {
+                                KryvnoxVpnService.setNetworkBypass(this@MainActivity, bypass)
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "NETWORK_BYPASS_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
                     "isPrepared" -> result.success(VpnService.prepare(this) == null)
                     else -> result.notImplemented()
                 }

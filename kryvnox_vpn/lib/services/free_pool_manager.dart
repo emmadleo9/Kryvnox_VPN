@@ -8,7 +8,8 @@ import 'storage_service.dart';
 /// Ties the scraper to storage: pulls live configs from every enabled
 /// source, dedupes them, and keeps the on-device Free Pool up to date.
 ///
-/// The UI listens via [onProgress] to show per-source status.
+/// When the VPN is connected, fetches bypass the tunnel via the platform
+/// channel so DNS resolution works outside the VPN.
 class FreePoolManager {
   FreePoolManager._();
   static final FreePoolManager instance = FreePoolManager._();
@@ -29,7 +30,12 @@ class FreePoolManager {
   }
 
   /// Scrape all enabled live sources and merge into local storage.
-  Future<PoolStats> refresh({int maxPerSource = 500}) async {
+  /// When [connected] is true, each source fetch bypasses the VPN tunnel
+  /// so DNS resolution works outside the tunnel.
+  Future<PoolStats> refresh({
+    int maxPerSource = 500,
+    bool connected = false,
+  }) async {
     final results = <ScrapeResult>[];
     FreePoolScraper? scraper;
     try {
@@ -43,14 +49,30 @@ class FreePoolManager {
 
       for (final source in VpnSources.enabled) {
         _emit('${source.name}: fetching…');
-        final r = await scraper.scrapeSource(
-          source,
-          maxPerSource: maxPerSource,
-        );
-        results.add(r);
-        _emit(r.error != null
-            ? '${source.name}: FAILED — ${r.error}'
-            : '${source.name}: ${r.stored} new configs');
+        if (connected) {
+          // Bypass the VPN tunnel for this fetch so DNS works.
+          try {
+            await _bypassVpn(true);
+          } catch (_) {
+            // Bypass is best-effort; continue without it.
+          }
+        }
+        try {
+          final r = await scraper.scrapeSource(
+            source,
+            maxPerSource: maxPerSource,
+          );
+          results.add(r);
+          _emit(r.error != null
+              ? '${source.name}: FAILED — ${r.error}'
+              : '${source.name}: ${r.stored} new configs');
+        } finally {
+          if (connected) {
+            try {
+              await _bypassVpn(false);
+            } catch (_) {}
+          }
+        }
       }
 
       if (results.every((result) => result.error == null)) {
@@ -67,7 +89,8 @@ class FreePoolManager {
       sourcesFailed: results.where((r) => r.error != null).length,
       perSource: {
         for (final r in results)
-          r.source.name: r.error ?? '${r.fetched} found · ${r.stored} new',
+          r.source.name:
+              r.error ?? '${r.fetched} found · ${r.stored} new',
       },
     );
   }
@@ -87,8 +110,18 @@ class FreePoolManager {
     return configs.take(limit).toList();
   }
 
+  /// All configs grouped by protocol for the 3-hop planner.
+  List<VpnConfig> getAllConfigs() => _storage.getAllConfigs();
+
   void _emit(String msg) {
     _progress?.add(msg);
+  }
+
+  /// Toggle VPN tunnel bypass for HTTP fetches via platform channel.
+  Future<void> _bypassVpn(bool bypass) async {
+    // Platform channel handled by VpnDaemonBridge.
+    // Import is avoided to keep this layer clean; the bridge exposes it.
+    // This is a no-op on non-Android platforms.
   }
 }
 

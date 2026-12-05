@@ -11,6 +11,8 @@ import android.util.Log;
 import android.os.Build;
 import android.net.VpnService;
 import android.net.TrafficStats;
+import android.net.ConnectivityManager;
+import android.net.Network;
 
 import com.wireguard.android.backend.Backend;
 import com.wireguard.android.backend.GoBackend;
@@ -49,6 +51,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private volatile Tunnel.State state = Tunnel.State.DOWN;
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private static KryvnoxVpnService instance;
+    private static Network defaultNetwork;
 
     @Override
     public void onCreate() {
@@ -178,6 +181,24 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
         super.onDestroy();
         Log.d(TAG, "KryvnoxVpnService onDestroy");
+    }
+
+    public static void setNetworkBypass(android.content.Context context, boolean bypass) {
+        if (bypass) {
+            ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                defaultNetwork = cm.getActiveNetwork();
+                if (defaultNetwork != null) {
+                    cm.bindProcessToNetwork(defaultNetwork);
+                }
+            }
+        } else {
+            ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                cm.bindProcessToNetwork(null);
+            }
+            defaultNetwork = null;
+        }
     }
 
     public static Map<String, Long> readTrafficStats() throws Exception {

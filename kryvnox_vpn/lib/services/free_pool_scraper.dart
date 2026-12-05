@@ -19,19 +19,18 @@ class ScrapeResult {
 /// Scrapes every enabled [VpnSource], parses live VPN configs out of the
 /// raw payloads, and returns ready-to-store [VpnConfig]s.
 ///
-/// "We never trust a free server" — every config comes back raw and
-/// untested; reputation scoring happens elsewhere (PLAN_V2 Code 2).
+/// Each protocol has its own dedicated parser. Subscription bodies are
+/// Base64-decoded as a whole before being split into individual URIs.
 class FreePoolScraper {
-  static const _timeout = Duration(seconds: 30);
+  static const _timeout = Duration(seconds: 8);
   final http.Client _client;
 
-  /// Optional callback so the caller can persist each config as it lands.
   final Future<bool> Function(VpnConfig config)? onConfig;
 
   FreePoolScraper({this.onConfig, http.Client? client})
       : _client = client ?? http.Client();
 
-  /// Scrape one source and return parsed configs.
+  /// Scrape one source with an 8-second timeout.
   Future<ScrapeResult> scrapeSource(
     VpnSource source, {
     int maxPerSource = 500,
@@ -41,8 +40,10 @@ class FreePoolScraper {
     }
 
     try {
-      final resp = await _client.get(Uri.parse(source.url),
-          headers: {'User-Agent': 'Kryvnox/0.1'}).timeout(_timeout);
+      final resp = await _client.get(
+        Uri.parse(source.url),
+        headers: {'User-Agent': 'Kryvnox/1.0'},
+      ).timeout(_timeout);
 
       if (resp.statusCode != 200) {
         return ScrapeResult(source, error: 'HTTP ${resp.statusCode}');
@@ -65,7 +66,7 @@ class FreePoolScraper {
       }
       return ScrapeResult(source, fetched: configs.length, stored: stored);
     } on TimeoutException {
-      return ScrapeResult(source, error: 'request timed out after 30 seconds');
+      return ScrapeResult(source, error: 'Failed - timeout');
     } on SocketException catch (e) {
       return ScrapeResult(source, error: 'network: ${e.message}');
     } catch (e) {
@@ -73,7 +74,7 @@ class FreePoolScraper {
     }
   }
 
-  /// Scrape all enabled sources, capped so we don't blow up the pool.
+  /// Scrape all enabled sources sequentially with per-source timeouts.
   Future<List<ScrapeResult>> scrapeAll({int maxPerSource = 500}) async {
     final results = <ScrapeResult>[];
     for (final source in VpnSources.enabled) {
@@ -84,12 +85,10 @@ class FreePoolScraper {
     return results;
   }
 
-  /// Cap-aware single-source scrape (used by scrapeAll).
-  // ------------------------------------------------------------------
-  // Parsing
-  // ------------------------------------------------------------------
+  // ========================================================================
+  // Parsing — one dedicated parser per protocol family
+  // ========================================================================
 
-  /// Parse a source payload into VpnConfigs based on its declared format.
   List<VpnConfig> parse(
     VpnSource source,
     String body, {
@@ -98,42 +97,66 @@ class FreePoolScraper {
     if (maxConfigs < 1) {
       throw ArgumentError.value(maxConfigs, 'maxConfigs');
     }
+
+    // For Base64 subscription sources, decode the whole body first,
+    // then split into individual URIs.
+    String toParse = body.trim();
+    if (source.format == 'base64_sub') {
+      final decoded = _decodeBase64Str(toParse);
+      if (decoded != null && decoded.contains('://')) {
+        toParse = decoded;
+      }
+    }
+
     switch (source.format) {
       case 'vpngate_csv':
-        return _parseVpngateCsv(body, maxConfigs);
-      case 'base64_sub':
-        return _parseBase64Sub(body, source, maxConfigs);
+        return _parseVpngateCsv(toParse, maxConfigs);
       case 'plain_links':
-        return _parsePlainLinks(body, source, maxConfigs);
+        return _parsePlainLinks(toParse, source, maxConfigs);
+      case 'base64_sub':
+        return _parsePlainLinks(toParse, source, maxConfigs);
       default:
         throw ArgumentError.value(source.format, 'source.format');
     }
   }
 
-  /// VPNGate CSV: first line is `# <headers>`, rows have inline base64 ovpn.
+  // ------------------------------------------------------------------
+  // VPNGate CSV — OpenVPN inline profiles with ping, score, auth, CA cert
+  // ------------------------------------------------------------------
+
   List<VpnConfig> _parseVpngateCsv(String body, int maxConfigs) {
     final out = <VpnConfig>[];
     final lines = const LineSplitter().convert(body);
     for (final line in lines.skip(1)) {
       if (out.length >= maxConfigs) break;
       if (line.startsWith('#') || line.trim().isEmpty) continue;
+
       final cells = _splitCsv(line);
       if (cells.length < 15) continue;
-      final host = cells[1]; // IP/hostname
+
+      final host = cells[1];
       final port = cells[2];
-      final score = int.tryParse(cells[3]) ?? 0;
+      final scoreRaw = int.tryParse(cells[3]) ?? 0;
       final ping = int.tryParse(cells[4]) ?? 9999;
       final country = cells[5];
       final name = cells[6];
       final base64Ovpn = cells[14];
+
+      // DISCARD dead servers: ping == 0 or ping > 5000
+      if (ping == 0 || ping > 5000) continue;
+
       final rawConfig = _decodeBase64Str(base64Ovpn);
-      if (rawConfig == null ||
-          !RegExp(
+      if (rawConfig == null) continue;
+
+      // Must be a valid OpenVPN config with inline CA cert
+      if (!RegExp(
             r'^remote\s+\S+\s+\d+',
             caseSensitive: false,
             multiLine: true,
-          ).hasMatch(rawConfig) ||
-          !RegExp(
+          ).hasMatch(rawConfig)) {
+        continue;
+      }
+      if (!RegExp(
             r'^<ca>\s*$',
             caseSensitive: false,
             multiLine: true,
@@ -141,53 +164,81 @@ class FreePoolScraper {
         continue;
       }
 
+      // Inject auth credentials for VPNGate
+      final authInjected = _injectVpngateAuth(rawConfig);
+      if (authInjected == null) continue;
+
+      final computedScore = (100 - (ping / 10)).clamp(0, 99).round();
+
       final id = _stableId('vpngate', '$host:$port');
       out.add(VpnConfig(
         id: id,
         name: '$name ($country)',
         protocol: 'openvpn',
         country: country,
-        rawConfig: rawConfig,
+        rawConfig: authInjected,
         pingMs: ping,
-        reputationScore: score.clamp(0, 100),
+        reputationScore: computedScore,
         lastSeen: DateTime.now(),
       ));
     }
     return out;
   }
 
-  /// Base64 subscription: whole body is base64 of newline-separated URIs.
-  List<VpnConfig> _parseBase64Sub(
-      String body, VpnSource source, int maxConfigs) {
-    final decoded = _decodeBase64Str(body.trim());
-    if (decoded != null && decoded.contains('://')) {
-      return _parsePlainLinks(decoded, source, maxConfigs);
+  /// Injects username="vpn", password="vpn" auth-user-pass into a VPNGate
+  /// OpenVPN config and ensures the CA cert is embedded. Skips if no CA cert.
+  String? _injectVpngateAuth(String ovpn) {
+    final lines = <String>[];
+    var hasCa = false;
+    var hasAuthUserPass = false;
+    for (final line in const LineSplitter().convert(ovpn)) {
+      final trimmed = line.trim();
+      if (trimmed.toLowerCase().startsWith('<ca>')) {
+        hasCa = true;
+      }
+      if (trimmed.toLowerCase().startsWith('auth-user-pass')) {
+        hasAuthUserPass = true;
+      }
+      lines.add(line);
     }
-    // Some "base64" lists are actually plain links already.
-    return _parsePlainLinks(body, source, maxConfigs);
+    if (!hasCa) return null;
+
+    if (!hasAuthUserPass) {
+      lines.add('auth-user-pass');
+    }
+    lines.add('username vpn');
+    lines.add('password vpn');
+    return lines.join('\n');
   }
 
-  /// Plain link list with one supported proxy URI per line.
+  // ------------------------------------------------------------------
+  // Plain links — one URI per line, routed to per-protocol parsers
+  // ------------------------------------------------------------------
+
   List<VpnConfig> _parsePlainLinks(
       String body, VpnSource source, int maxConfigs) {
     final out = <VpnConfig>[];
-    for (var line in const LineSplitter().convert(body)) {
+    for (final line in const LineSplitter().convert(body)) {
       if (out.length >= maxConfigs) break;
-      line = line.trim();
-      if (line.isEmpty) continue;
-      final config = _parseLink(line, source);
-      if (config != null) out.add(config);
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      try {
+        final config = _parseLink(trimmed, source);
+        if (config != null) out.add(config);
+      } catch (_) {
+        // Skip individual link failures, never crash the whole list
+        continue;
+      }
     }
     return out;
   }
 
-  /// Parse one URI into a VpnConfig.
+  /// Parse one URI into a VpnConfig using a dedicated parser per scheme.
   VpnConfig? _parseLink(String uri, VpnSource source) {
     final scheme = uri.split('://').first.toLowerCase();
     String? protocol;
     String country = 'Unknown';
     String name = '';
-    final parsedUri = Uri.tryParse(uri);
 
     switch (scheme) {
       case 'vless':
@@ -217,34 +268,28 @@ class FreePoolScraper {
         break;
       case 'socks':
       case 'socks5':
-        return null; // not a VPN, skip
+        return null;
       default:
         return null;
     }
 
-    // vmess:// base64 json with country/name fields
+    // VMess: decode base64 JSON payload
     if (scheme == 'vmess') {
-      final payload = uri.substring('vmess://'.length).trim();
+      final payload = uri.substring('vmess://'.length).split('#').first.trim();
       try {
-        final json =
-            jsonDecode(_decodeBase64Str(payload) ?? '') as Map<String, dynamic>;
+        final decoded = _decodeBase64Str(payload) ?? '';
+        final json = jsonDecode(decoded) as Map<String, dynamic>;
         final host = json['add']?.toString() ?? '';
         final port = int.tryParse('${json['port']}');
         final uuid = json['id']?.toString() ?? '';
         final security = (json['scy'] ?? 'auto').toString().toLowerCase();
         final tls = (json['tls'] ?? '').toString().toLowerCase() == 'tls';
         const supportedSecurity = {
-          'auto',
-          'none',
-          'zero',
-          'aes-128-cfb',
-          'aes-128-gcm',
+          'auto', 'none', 'zero', 'aes-128-cfb', 'aes-128-gcm',
           'chacha20-poly1305',
         };
         if (host.isEmpty ||
-            port == null ||
-            port < 1 ||
-            port > 65535 ||
+            port == null || port < 1 || port > 65535 ||
             uuid.isEmpty ||
             !supportedSecurity.contains(security) ||
             (security == 'none' && !tls)) {
@@ -253,7 +298,7 @@ class FreePoolScraper {
         name = (json['ps'] ?? json['remark'] ?? '').toString();
         country = _flagToCountry(name);
         if (country == 'Unknown') {
-          country = _flagToCountry(json['add']?.toString() ?? '');
+          country = _flagToCountry(host);
         }
       } catch (_) {
         return null;
@@ -261,25 +306,25 @@ class FreePoolScraper {
       return _make(source, protocol, country, name, uri);
     }
 
+    // All other URI schemes: userinfo@host:port?params#name
+    final parsedUri = Uri.tryParse(uri);
     if (parsedUri == null || parsedUri.host.isEmpty || !parsedUri.hasPort) {
       return null;
     }
-    late final int port;
+    int port;
     try {
       port = parsedUri.port;
     } on FormatException {
       return null;
     }
-    if (port < 1 ||
-        port > 65535 ||
-        (parsedUri.userInfo.isEmpty && scheme != 'shadowtls')) {
-      return null;
-    }
+    if (port < 1 || port > 65535) return null;
 
+    // Skip insecure configs
     final query = parsedUri.queryParameters;
     if (query['insecure'] == '1' || query['allowInsecure'] == '1') {
       return null;
     }
+
     switch (scheme) {
       case 'vless':
         final security = (query['security'] ?? '').toLowerCase();
@@ -295,13 +340,9 @@ class FreePoolScraper {
         }
         final separator = credentials.indexOf(':');
         const secureMethods = {
-          'aes-128-gcm',
-          'aes-192-gcm',
-          'aes-256-gcm',
-          'chacha20-ietf-poly1305',
-          'xchacha20-ietf-poly1305',
-          '2022-blake3-aes-128-gcm',
-          '2022-blake3-aes-256-gcm',
+          'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
+          'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305',
+          '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm',
           '2022-blake3-chacha20-poly1305',
         };
         if (separator <= 0 ||
@@ -313,12 +354,8 @@ class FreePoolScraper {
         break;
       case 'shadowtls':
         final version = int.tryParse(query['version'] ?? '1');
-        if (version == null ||
-            version < 1 ||
-            version > 3 ||
-            (version > 1 && parsedUri.userInfo.isEmpty)) {
-          return null;
-        }
+        if (version == null || version < 1 || version > 3) return null;
+        if (version > 1 && parsedUri.userInfo.isEmpty) return null;
         break;
       case 'tuic':
         final parts = parsedUri.userInfo.split(':');
@@ -333,7 +370,7 @@ class FreePoolScraper {
         break;
     }
 
-    // vless/trojan/ss: userinfo@host:port?params#name
+    // Extract name from fragment
     final hash = uri.indexOf('#');
     if (hash > 0) {
       final encodedName = uri.substring(hash + 1);
@@ -344,6 +381,7 @@ class FreePoolScraper {
       }
       country = _flagToCountry(name.isNotEmpty ? name : parsedUri.host);
     }
+
     return _make(source, protocol, country, name, uri);
   }
 
@@ -370,9 +408,9 @@ class FreePoolScraper {
     return credentials.split(':').first.startsWith('2022-');
   }
 
-  // ------------------------------------------------------------------
+  // ========================================================================
   // Helpers
-  // ------------------------------------------------------------------
+  // ========================================================================
 
   String? _decodeBase64Str(String s) {
     try {
@@ -384,7 +422,8 @@ class FreePoolScraper {
           .trim();
       final normalized = cleaned.length % 4 == 0
           ? cleaned
-          : cleaned.padRight(cleaned.length + (4 - cleaned.length % 4), '=');
+          : cleaned.padRight(
+              cleaned.length + (4 - cleaned.length % 4), '=');
       return utf8.decode(base64.decode(normalized), allowMalformed: true);
     } catch (_) {
       return null;
@@ -399,7 +438,6 @@ class FreePoolScraper {
     return '${namespace}_${hash.toRadixString(16).padLeft(8, '0')}';
   }
 
-  /// Minimal CSV split that respects quoted fields.
   List<String> _splitCsv(String line) {
     final out = <String>[];
     var cur = StringBuffer();
@@ -419,29 +457,13 @@ class FreePoolScraper {
     return out;
   }
 
-  /// Extracts an ISO country code from a flag emoji in the config name.
   String _flagToCountry(String text) {
     const flags = {
-      '🇺🇸': 'us',
-      '🇬🇧': 'gb',
-      '🇩🇪': 'de',
-      '🇫🇷': 'fr',
-      '🇯🇵': 'jp',
-      '🇰🇷': 'kr',
-      '🇸🇬': 'sg',
-      '🇭🇰': 'hk',
-      '🇳🇱': 'nl',
-      '🇨🇦': 'ca',
-      '🇦🇪': 'ae',
-      '🇵🇰': 'pk',
-      '🇮🇳': 'in',
-      '🇷🇺': 'ru',
-      '🇧🇷': 'br',
-      '🇦🇺': 'au',
-      '🇹🇷': 'tr',
-      '🇻🇳': 'vn',
-      '🇮🇩': 'id',
-      '🇹🇭': 'th',
+      '🇺🇸': 'us', '🇬🇧': 'gb', '🇩🇪': 'de', '🇫🇷': 'fr',
+      '🇯🇵': 'jp', '🇰🇷': 'kr', '🇸🇬': 'sg', '🇭🇰': 'hk',
+      '🇳🇱': 'nl', '🇨🇦': 'ca', '🇦🇪': 'ae', '🇵🇰': 'pk',
+      '🇮🇳': 'in', '🇷🇺': 'ru', '🇧🇷': 'br', '🇦🇺': 'au',
+      '🇹🇷': 'tr', '🇻🇳': 'vn', '🇮🇩': 'id', '🇹🇭': 'th',
     };
     for (final entry in flags.entries) {
       if (text.contains(entry.key)) return entry.value;
@@ -450,10 +472,8 @@ class FreePoolScraper {
     for (var index = 0; index + 1 < runes.length; index++) {
       final first = runes[index];
       final second = runes[index + 1];
-      if (first >= 0x1f1e6 &&
-          first <= 0x1f1ff &&
-          second >= 0x1f1e6 &&
-          second <= 0x1f1ff) {
+      if (first >= 0x1f1e6 && first <= 0x1f1ff &&
+          second >= 0x1f1e6 && second <= 0x1f1ff) {
         return String.fromCharCodes([
           first - 0x1f1e6 + 0x41,
           second - 0x1f1e6 + 0x41,
