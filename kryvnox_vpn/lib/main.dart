@@ -78,6 +78,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Map<String, List<VpnConfig>> _poolProtocolGroups = {};
   String? _selectedPoolProtocol;
   final TextEditingController _wgController = TextEditingController();
+  final TextEditingController _hop1Controller = TextEditingController();
+  final TextEditingController _hop2Controller = TextEditingController();
+  final TextEditingController _hop3Controller = TextEditingController();
   final FreePoolManager _pool = FreePoolManager.instance;
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
@@ -855,6 +858,134 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Manual 3-hop: user provides 3 configs (hop1, hop2, hop3) and we build
+  /// a real sing-box chained route (Entry → Middle → Exit).
+  Future<void> _connectManualThreeHop() async {
+    final h1 = _hop1Controller.text.trim();
+    final h2 = _hop2Controller.text.trim();
+    final h3 = _hop3Controller.text.trim();
+    if (h1.isEmpty || h2.isEmpty || h3.isEmpty) {
+      setState(() => _statusDetail = 'Fill all 3 hop configs.');
+      return;
+    }
+    if (_busy || _connected) return;
+
+    // Detect protocol from URI scheme or WireGuard/OpenVPN header
+    String _detectProtocol(String c) {
+      final trimmed = c.trim();
+      if (trimmed.startsWith('[Interface]') || trimmed.startsWith('[Peer]')) {
+        return 'wireguard';
+      }
+      if (trimmed.startsWith('client') || trimmed.startsWith('remote ')) {
+        return 'openvpn';
+      }
+      final scheme = trimmed.split('://').first.toLowerCase();
+      return scheme;
+    }
+
+    final p1 = _detectProtocol(h1);
+    final p2 = _detectProtocol(h2);
+    final p3 = _detectProtocol(h3);
+
+    const middleProtocols = {
+      'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
+      'hysteria2', 'hy2', 'anytls', 'tuic',
+    };
+    const exitProtocols = {'trojan', 'shadowtls'};
+
+    // Validate: hop1 must be wireguard/openvpn, hop2 middle, hop3 exit
+    if (p1 != 'wireguard' && p1 != 'openvpn') {
+      setState(() => _statusDetail =
+          'Hop 1 must be WireGuard or OpenVPN (got $p1).');
+      return;
+    }
+    if (!middleProtocols.contains(p2)) {
+      setState(() => _statusDetail =
+          'Hop 2 must be VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS (got $p2).');
+      return;
+    }
+    if (!exitProtocols.contains(p3)) {
+      setState(() => _statusDetail =
+          'Hop 3 must be Trojan/ShadowTLS (got $p3).');
+      return;
+    }
+
+    setState(() {
+      _busy = true;
+      _statusDetail = 'Building manual 3-hop route…';
+    });
+    try {
+      final hops = [
+        VpnConfig(
+          id: 'manual_hop1',
+          name: 'Manual Hop 1',
+          protocol: p1,
+          country: '-',
+          rawConfig: h1,
+          lastSeen: DateTime.now(),
+        ),
+        VpnConfig(
+          id: 'manual_hop2',
+          name: 'Manual Hop 2',
+          protocol: p2,
+          country: '-',
+          rawConfig: h2,
+          lastSeen: DateTime.now(),
+        ),
+        VpnConfig(
+          id: 'manual_hop3',
+          name: 'Manual Hop 3',
+          protocol: p3,
+          country: '-',
+          rawConfig: h3,
+          lastSeen: DateTime.now(),
+        ),
+      ];
+
+      final configText = _singBoxConfigBuilder.encodeGateway(hops);
+      final connected = await _daemon.connect('singbox', configText);
+      if (!connected) {
+        if (mounted) {
+          setState(() => _statusDetail =
+              '3-hop connect failed: ${_daemon.statusDetail}');
+        }
+        return;
+      }
+
+      final singBoxRunning = await _daemon.checkSingBoxStatus();
+      if (!singBoxRunning) {
+        if (mounted) {
+          setState(() => _statusDetail =
+              'sing-box failed to start: ${_daemon.statusDetail}');
+        }
+        return;
+      }
+
+      final egress = await IpService.fetchCurrentIP();
+      final ip = egress['ip'];
+      if (ip != null && ip.isNotEmpty && ip != 'Offline' && ip != 'Unknown') {
+        if (!mounted) return;
+        setState(() {
+          _ip = ip;
+          _country = egress['country'] ?? '-';
+          _city = egress['city'] ?? '-';
+          _statusDetail = 'Manual 3-hop connected.';
+        });
+        return;
+      }
+
+      if (mounted) {
+        setState(() => _statusDetail =
+            '3-hop started but egress IP unverified.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Manual 3-hop failed: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _toggleRotation() async {
     final paused = !_rotationPaused;
     setState(() => _rotationPaused = paused);
@@ -1113,8 +1244,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  void _showManualThreeHopSheet() {
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
