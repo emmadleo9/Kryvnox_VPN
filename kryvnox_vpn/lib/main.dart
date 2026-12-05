@@ -319,7 +319,7 @@ class _SpeedWavePainter extends CustomPainter {
 
     final path = Path();
     final waveLength = 120.0;
-    const yMid = size.height / 2;
+    final yMid = size.height / 2;
 
     path.moveTo(0, yMid);
     for (double x = 0; x <= size.width; x += 4) {
