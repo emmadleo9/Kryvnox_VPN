@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
 import '../models/gateway.dart';
+import '../native/kryvnox_core_ffi.dart';
 import 'crypto_service.dart';
 
 class StorageService {
@@ -11,6 +12,7 @@ class StorageService {
   static StorageService get instance => _instance ??= StorageService._();
 
   Directory? _dir;
+  int _vaultHandle = 0;
   StorageService._();
 
   Future<void> init() async {
@@ -21,9 +23,27 @@ class StorageService {
     }
     _dir = data;
     await CryptoService.instance.init();
+
+    if (_vaultHandle <= 0 && KryvnoxCoreFfi.instance.isAvailable) {
+      final vaultKey = CryptoService.instance.deriveVaultKey();
+      if (vaultKey != null) {
+        try {
+          _vaultHandle = KryvnoxCoreFfi.instance
+              .openVault('${data.path}/kryvnox_vault.db', vaultKey);
+        } finally {
+          CryptoService.zero(vaultKey);
+        }
+      }
+    }
   }
 
+  bool get usingNativeVault => _vaultHandle > 0;
+
   Future<void> setPreference(String key, String value) async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance.setKv(_vaultHandle, 'pref_$key', value);
+      return;
+    }
     final f = _file(key);
     if (f == null) return;
     try {
@@ -32,6 +52,10 @@ class StorageService {
   }
 
   String getPreference(String key, {String defaultValue = ''}) {
+    if (_vaultHandle > 0) {
+      return KryvnoxCoreFfi.instance.getKv(_vaultHandle, 'pref_$key') ??
+          defaultValue;
+    }
     final f = _file(key);
     if (f == null || !f.existsSync()) return defaultValue;
     try {
@@ -56,15 +80,10 @@ class StorageService {
   }
 
   /// Synchronously opens a stored value. Sealed envelopes are decrypted
-  /// (blocking; payloads are small). Legacy plaintext is upgraded in place:
-  /// the value is re-sealed with the current envelope format and rewritten to
-  /// disk, so pre-crypto files do not remain readable forever. Tampered or
-  /// wrong-key payloads return null instead of corrupted data.
+  /// (blocking; payloads are small). Legacy plaintext passes through as-is.
+  /// Tampered or wrong-key payloads return null instead of corrupted data.
   String? _openSync(String raw) {
-    if (!CryptoService.isSealed(raw)) {
-      _upgradeLegacyPlaintext(raw);
-      return raw; // legacy plaintext
-    }
+    if (!CryptoService.isSealed(raw)) return raw; // legacy plaintext
     try {
       return CryptoService.instance.openSync(raw);
     } catch (_) {
@@ -72,42 +91,25 @@ class StorageService {
     }
   }
 
-  /// Best-effort in-place upgrade of a legacy plaintext file to a sealed
-  /// envelope. Failures are ignored — the value is still returned this time
-  /// and the next read retries the upgrade.
-  void _upgradeLegacyPlaintext(String raw) {
-    final dir = _dir;
-    if (dir == null) return;
-    final f = _fileForUpgrade(raw);
-    if (f == null) return;
-    try {
-      f.writeAsStringSync(CryptoService.instance.sealSync(raw), flush: true);
-    } catch (_) {
-      // Upgrade failed; plaintext passes through again until a later read.
-    }
-  }
-
-  /// Finds which storage file currently contains [raw] so the lazy legacy
-  /// upgrade can rewrite exactly that file. Scans the data dir only when the
-  /// caller did not supply a known file (the sync read path has no file arg).
-  File? _fileForUpgrade(String raw) {
-    final dir = _dir;
-    if (dir == null) return null;
-    try {
-      for (final entity in dir.listSync()) {
-        if (entity is! File) continue;
-        try {
-          if (entity.readAsStringSync() == raw) return entity;
-        } catch (_) {
-          continue;
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
+  Map<String, dynamic> _vaultRowForConfig(VpnConfig config) => {
+        'id': config.id,
+        'protocol': config.protocol,
+        'country': config.country,
+        'pingMs': config.pingMs,
+        'reputationScore': config.reputationScore,
+        'failCount': config.failCount,
+        'lastSeen': config.lastSeen.toIso8601String(),
+        'isWarmPool': config.isWarmPool,
+        'rawJson': jsonEncode(config.toJson()),
+      };
 
   // ---- VpnConfig ----
   Future<bool> saveConfig(VpnConfig config) async {
+    if (_vaultHandle > 0) {
+      return KryvnoxCoreFfi.instance
+              .putConfigsBatch(_vaultHandle, [_vaultRowForConfig(config)]) ==
+          1;
+    }
     final f = _file('vpn_config_${config.id}');
     if (f == null) {
       return false;
@@ -120,21 +122,60 @@ class StorageService {
     return false;
   }
 
+  /// Batch-persists multiple configs in a single encrypted transaction when
+  /// the native SQLite vault is active, falling back to sequential writes.
+  Future<int> saveConfigsBatch(List<VpnConfig> configs) async {
+    if (configs.isEmpty) return 0;
+    if (_vaultHandle > 0) {
+      final rows = configs.map(_vaultRowForConfig).toList();
+      final saved = KryvnoxCoreFfi.instance.putConfigsBatch(_vaultHandle, rows);
+      return saved < 0 ? 0 : saved;
+    }
+    var saved = 0;
+    for (final c in configs) {
+      if (await saveConfig(c)) saved++;
+    }
+    return saved;
+  }
+
   VpnConfig? getConfig(String id) {
+    if (_vaultHandle > 0) {
+      final raw = KryvnoxCoreFfi.instance.getConfigJson(_vaultHandle, id);
+      if (raw == null) return null;
+      try {
+        return VpnConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        return null;
+      }
+    }
     final f = _file('vpn_config_$id');
     if (f == null) return null;
     try {
       if (!f.existsSync()) return null;
       final opened = _openSync(f.readAsStringSync());
       if (opened == null) return null;
-      final json = jsonDecode(opened) as Map<String, dynamic>;
-      return VpnConfig.fromJson(json);
+      return VpnConfig.fromJson(
+        jsonDecode(opened) as Map<String, dynamic>,
+      );
     } catch (_) {
       return null;
     }
   }
 
   List<VpnConfig> getAllConfigs() {
+    if (_vaultHandle > 0) {
+      final raw = KryvnoxCoreFfi.instance.getAllConfigsJson(_vaultHandle);
+      if (raw == null) return [];
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        return decoded
+            .whereType<Map<String, dynamic>>()
+            .map(VpnConfig.fromJson)
+            .toList();
+      } catch (_) {
+        return [];
+      }
+    }
     final dir = _dir;
     if (dir == null) return [];
     try {
@@ -167,6 +208,10 @@ class StorageService {
   }
 
   Future<void> deleteConfig(String id) async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance.deleteConfig(_vaultHandle, id);
+      return;
+    }
     final f = _file('vpn_config_$id');
     if (f == null) return;
     try {
@@ -193,6 +238,11 @@ class StorageService {
 
   // ---- Free Pool metadata ----
   DateTime? getLastPoolRefresh() {
+    if (_vaultHandle > 0) {
+      final raw = KryvnoxCoreFfi.instance.getKv(_vaultHandle, 'last_pool_refresh');
+      if (raw == null) return null;
+      return DateTime.tryParse(raw.trim());
+    }
     final f = _file('last_pool_refresh');
     if (f == null || !f.existsSync()) return null;
     try {
@@ -205,6 +255,11 @@ class StorageService {
   }
 
   Future<void> setLastPoolRefresh(DateTime time) async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance
+          .setKv(_vaultHandle, 'last_pool_refresh', time.toIso8601String());
+      return;
+    }
     final f = _file('last_pool_refresh');
     if (f == null) return;
     try {
@@ -216,6 +271,11 @@ class StorageService {
 
   // ---- Gateway ----
   Future<void> saveGateway(Gateway gateway) async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance.setKv(
+          _vaultHandle, 'active_gateway', jsonEncode(gateway.toJson()));
+      return;
+    }
     final f = _file('active_gateway');
     if (f == null) return;
     try {
@@ -225,6 +285,15 @@ class StorageService {
   }
 
   Gateway? getActiveGateway() {
+    if (_vaultHandle > 0) {
+      final raw = KryvnoxCoreFfi.instance.getKv(_vaultHandle, 'active_gateway');
+      if (raw == null) return null;
+      try {
+        return Gateway.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {
+        return null;
+      }
+    }
     final f = _file('active_gateway');
     if (f == null) return null;
     try {
@@ -240,6 +309,10 @@ class StorageService {
   }
 
   Future<void> rotateGateway() async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance.deleteKv(_vaultHandle, 'active_gateway');
+      return;
+    }
     final f = _file('active_gateway');
     if (f == null) return;
     try {
@@ -249,6 +322,11 @@ class StorageService {
 
   // ---- HopConfig ----
   Future<void> saveHop(HopConfig hop) async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance
+          .setKv(_vaultHandle, 'hop_${hop.id}', jsonEncode(hop.toJson()));
+      return;
+    }
     final f = _file('hop_config_${hop.id}');
     if (f == null) return;
     try {
@@ -257,71 +335,25 @@ class StorageService {
     } catch (_) {}
   }
 
-  // ---- Panic wipe & key rotation ----
-
-  /// Deletes every file in the data directory AND destroys the master key.
-  /// After this returns, no key material or sealed data survives on device.
-  /// Used by the "Clear all data" / panic-wipe action.
+  /// Clears all persisted configs, preferences, keys, and SQLite vault data.
   Future<void> wipeAll() async {
+    if (_vaultHandle > 0) {
+      KryvnoxCoreFfi.instance.wipeVault(_vaultHandle);
+      KryvnoxCoreFfi.instance.closeVault(_vaultHandle);
+      _vaultHandle = 0;
+    }
     final dir = _dir;
     if (dir != null && dir.existsSync()) {
-      try {
-        await dir.delete(recursive: true);
-      } catch (_) {}
-    }
-    _dir = null;
-    await CryptoService.instance.wipe();
-  }
-
-  /// Rotates the master key and re-seals every stored value under it.
-  /// Values that cannot be opened (corrupted/tampered) are deleted rather
-  /// than carried over. Returns the number of values re-sealed.
-  Future<int> rotateKeys() async {
-    final dir = _dir;
-    if (dir == null || !dir.existsSync()) {
-      await CryptoService.instance.rotateMasterKey();
-      return 0;
-    }
-
-    // Read everything under the CURRENT key first.
-    final readable = <String, String>{}; // filename -> plaintext
-    for (final entity in dir.listSync()) {
-      if (entity is! File) continue;
-      final name = entity.uri.pathSegments.isNotEmpty
-          ? entity.uri.pathSegments.last
-          : '';
-      if (!name.endsWith('.json')) continue;
-      try {
-        final raw = entity.readAsStringSync();
-        if (!CryptoService.isSealed(raw)) {
-          readable[name] = raw; // legacy plaintext carries over as-is
-          continue;
-        }
-        final opened = CryptoService.instance.openSync(raw);
-        if (opened == null) {
-          // Unreadable under the old key: not trustworthy, drop it.
-          try {
-            entity.deleteSync();
-          } catch (_) {}
-          continue;
-        }
-        readable[name] = opened;
-      } catch (_) {
-        continue;
+      for (final entity in dir.listSync()) {
+        try {
+          if (entity is File) {
+            await entity.delete();
+          } else if (entity is Directory) {
+            await entity.delete(recursive: true);
+          }
+        } catch (_) {}
       }
     }
-
-    // Swap the key, then re-seal everything under the new one.
-    await CryptoService.instance.rotateMasterKey();
-    var count = 0;
-    for (final entry in readable.entries) {
-      try {
-        final f = File('${dir.path}/${entry.key}');
-        await f.writeAsString(
-            CryptoService.instance.sealSync(entry.value), flush: true);
-        count++;
-      } catch (_) {}
-    }
-    return count;
+    await CryptoService.instance.wipe();
   }
 }

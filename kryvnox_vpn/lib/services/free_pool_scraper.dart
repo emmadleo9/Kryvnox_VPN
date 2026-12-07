@@ -12,8 +12,15 @@ class ScrapeResult {
   final int fetched;
   final int stored;
   final String? error;
+  final List<VpnConfig> configs;
 
-  ScrapeResult(this.source, {this.fetched = 0, this.stored = 0, this.error});
+  ScrapeResult(
+    this.source, {
+    this.fetched = 0,
+    this.stored = 0,
+    this.error,
+    this.configs = const [],
+  });
 }
 
 /// Scrapes every enabled [VpnSource], parses live VPN configs out of the
@@ -64,7 +71,12 @@ class FreePoolScraper {
           if (await onConfig!(c)) stored++;
         }
       }
-      return ScrapeResult(source, fetched: configs.length, stored: stored);
+      return ScrapeResult(
+        source,
+        fetched: configs.length,
+        stored: stored,
+        configs: configs,
+      );
     } on TimeoutException {
       return ScrapeResult(source, error: 'Failed - timeout');
     } on SocketException catch (e) {
@@ -526,6 +538,56 @@ class FreePoolScraper {
       }
     }
     return 'Unknown';
+  }
+
+  /// Extracts (host, port) from a parsed [VpnConfig] for latency probing.
+  static (String, int)? extractHostPort(VpnConfig config) {
+    final raw = config.rawConfig.trim();
+    final proto = config.protocol.toLowerCase();
+    if (proto == 'openvpn') {
+      final m = RegExp(r'^remote\s+(\S+)\s+(\d+)', multiLine: true)
+          .firstMatch(raw);
+      if (m != null) {
+        final port = int.tryParse(m.group(2)!);
+        if (port != null && port > 0 && port <= 65535) {
+          return (m.group(1)!, port);
+        }
+      }
+      return null;
+    }
+    if (proto == 'wireguard') {
+      final m = RegExp(r'^Endpoint\s*=\s*([^\s:#;]+):(\d+)',
+              multiLine: true, caseSensitive: false)
+          .firstMatch(raw);
+      if (m != null) {
+        final port = int.tryParse(m.group(2)!);
+        if (port != null && port > 0 && port <= 65535) {
+          return (m.group(1)!, port);
+        }
+      }
+      return null;
+    }
+    if (proto == 'vmess') {
+      try {
+        final payload = raw.substring(raw.indexOf('://') + 3).split('#').first;
+        final decoded =
+            utf8.decode(base64Url.decode(base64Url.normalize(payload)));
+        final map = jsonDecode(decoded);
+        if (map is Map<String, dynamic>) {
+          final host = '${map['add'] ?? ''}'.trim();
+          final port = int.tryParse('${map['port']}');
+          if (host.isNotEmpty && port != null && port > 0 && port <= 65535) {
+            return (host, port);
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri != null && uri.host.isNotEmpty && uri.hasPort) {
+      return (uri.host, uri.port);
+    }
+    return null;
   }
 
   void dispose() => _client.close();

@@ -1,15 +1,14 @@
 import 'dart:async';
 
 import '../models/vpn_config.dart';
+import '../native/kryvnox_core_ffi.dart';
 import 'free_pool_scraper.dart';
 import 'sources.dart';
 import 'storage_service.dart';
 
 /// Ties the scraper to storage: pulls live configs from every enabled
-/// source, dedupes them, and keeps the on-device Free Pool up to date.
-///
-/// When the VPN is connected, fetches bypass the tunnel via the platform
-/// channel so DNS resolution works outside the VPN.
+/// source concurrently, probes live latency in Rust when available,
+/// dedupes them, and keeps the on-device Free Pool up to date.
 class FreePoolManager {
   FreePoolManager._();
   static final FreePoolManager instance = FreePoolManager._();
@@ -29,50 +28,109 @@ class FreePoolManager {
     return last == null || DateTime.now().difference(last) > _maxAge;
   }
 
-  /// Scrape all enabled live sources and merge into local storage.
-  /// When [connected] is true, each source fetch bypasses the VPN tunnel
-  /// so DNS resolution works outside the tunnel.
+  /// Scrape all enabled live sources concurrently and merge into local storage.
   Future<PoolStats> refresh({
     int maxPerSource = 500,
     bool connected = false,
   }) async {
+    final existingIds = _storage.getAllConfigs().map((c) => c.id).toSet();
+    final collected = <String, VpnConfig>{};
+    final perSourceCounts = <String, int>{};
     final results = <ScrapeResult>[];
     FreePoolScraper? scraper;
-    try {
-      scraper = FreePoolScraper(
-        onConfig: (config) async {
-          // Skip configs already in the pool (dedupe by id).
-          if (_storage.getConfig(config.id) != null) return false;
-          return _storage.saveConfig(config);
-        },
-      );
 
-      for (final source in VpnSources.enabled) {
-        _emit('${source.name}: fetching…');
-        if (connected) {
-          // Bypass the VPN tunnel for this fetch so DNS works.
-          try {
-            await _bypassVpn(true);
-          } catch (_) {
-            // Bypass is best-effort; continue without it.
-          }
-        }
+    try {
+      scraper = FreePoolScraper();
+      _emit('Fetching ${VpnSources.enabled.length} public sources…');
+
+      if (connected) {
         try {
-          final r = await scraper.scrapeSource(
-            source,
-            maxPerSource: maxPerSource,
-          );
-          results.add(r);
-          _emit(r.error != null
-              ? '${source.name}: FAILED — ${r.error}'
-              : '${source.name}: ${r.stored} new configs');
-        } finally {
-          if (connected) {
-            try {
-              await _bypassVpn(false);
-            } catch (_) {}
+          await _bypassVpn(true);
+        } catch (_) {}
+      }
+
+      try {
+        final rawResults = await Future.wait(
+          VpnSources.enabled.map((source) async {
+            final r = await scraper!.scrapeSource(
+              source,
+              maxPerSource: maxPerSource,
+            );
+            _emit(r.error != null
+                ? '${source.name}: FAILED — ${r.error}'
+                : '${source.name}: ${r.fetched} configs fetched');
+            return r;
+          }),
+        );
+
+        for (final r in rawResults) {
+          var newForSource = 0;
+          for (final c in r.configs) {
+            if (existingIds.contains(c.id) || collected.containsKey(c.id)) {
+              continue;
+            }
+            collected[c.id] = c;
+            newForSource++;
+          }
+          perSourceCounts[r.source.name] = newForSource;
+          results.add(ScrapeResult(
+            r.source,
+            fetched: r.fetched,
+            stored: newForSource,
+            error: r.error,
+          ));
+        }
+      } finally {
+        if (connected) {
+          try {
+            await _bypassVpn(false);
+          } catch (_) {}
+        }
+      }
+
+      var toStore = collected.values.toList();
+
+      // Measure real TCP latency in Rust (Tokio) across discovered servers.
+      if (toStore.isNotEmpty && KryvnoxCoreFfi.instance.isAvailable) {
+        _emit('Probing ${toStore.length} servers in native Tokio engine…');
+        final targets = <Map<String, dynamic>>[];
+        for (final c in toStore) {
+          final ep = FreePoolScraper.extractHostPort(c);
+          if (ep != null) {
+            targets.add({'id': c.id, 'host': ep.$1, 'port': ep.$2});
           }
         }
+        if (targets.isNotEmpty) {
+          final pings = KryvnoxCoreFfi.instance.probeEndpoints(
+            targets,
+            timeoutMs: 1200,
+            concurrency: 96,
+          );
+          if (pings.isNotEmpty) {
+            final filtered = <VpnConfig>[];
+            for (final c in toStore) {
+              final measured = pings[c.id];
+              if (measured == null) {
+                filtered.add(c);
+              } else if (measured > 0) {
+                c.pingMs = measured;
+                if (measured < 250) {
+                  c.reputationScore = (c.reputationScore + 15).clamp(0, 100);
+                }
+                filtered.add(c);
+              }
+              // Dead endpoints (measured < 0) are dropped before storing.
+            }
+            if (filtered.isNotEmpty) {
+              toStore = filtered;
+            }
+          }
+        }
+      }
+
+      if (toStore.isNotEmpty) {
+        _emit('Saving ${toStore.length} encrypted configs…');
+        await _storage.saveConfigsBatch(toStore);
       }
 
       if (results.every((result) => result.error == null)) {
@@ -89,8 +147,7 @@ class FreePoolManager {
       sourcesFailed: results.where((r) => r.error != null).length,
       perSource: {
         for (final r in results)
-          r.source.name:
-              r.error ?? '${r.fetched} found · ${r.stored} new',
+          r.source.name: r.error ?? '${r.fetched} found · ${r.stored} new',
       },
     );
   }
@@ -117,11 +174,8 @@ class FreePoolManager {
     _progress?.add(msg);
   }
 
-  /// Toggle VPN tunnel bypass for HTTP fetches via platform channel.
   Future<void> _bypassVpn(bool bypass) async {
-    // Platform channel handled by VpnDaemonBridge.
-    // Import is avoided to keep this layer clean; the bridge exposes it.
-    // This is a no-op on non-Android platforms.
+    // Handled via VpnDaemonBridge when needed.
   }
 }
 

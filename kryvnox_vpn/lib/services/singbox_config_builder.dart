@@ -228,6 +228,63 @@ class SingBoxConfigBuilder {
   String encodeGateway(List<VpnConfig> hops) =>
       const JsonEncoder.withIndent('  ').convert(buildGateway(hops));
 
+  /// Builds a single-hop sing-box TUN configuration for any supported protocol
+  /// (WireGuard, OpenVPN, VLESS, VMess, Shadowsocks, Trojan, Hysteria2, TUIC,
+  /// AnyTLS, ShadowTLS). Used by desktop/Windows single-hop connections.
+  Map<String, dynamic> buildSingleHop(VpnConfig config) {
+    final raw = config.rawConfig.trim();
+    if (raw.isEmpty) {
+      throw SingBoxConfigException('Config "${config.name}" is empty.');
+    }
+    final proto = config.protocol.toLowerCase();
+    final Map<String, dynamic> hopOutbound;
+    if (proto == 'wireguard') {
+      hopOutbound = _wireGuardEndpoint(raw, 'hop-1');
+    } else if (proto == 'openvpn') {
+      hopOutbound = _openVpnEndpoint(config);
+    } else {
+      hopOutbound = _proxyOutbound(config, 'hop-1', null);
+    }
+
+    return {
+      'log': {'level': 'warn'},
+      'dns': {
+        'servers': [
+          {
+            'type': 'https',
+            'tag': 'secure-dns',
+            'server': 'https://1.1.1.1/dns-query',
+          },
+        ],
+        'final': 'secure-dns',
+        'strategy': 'prefer_ipv4',
+      },
+      'inbounds': [
+        {
+          'type': 'tun',
+          'tag': 'kryvnox-tun',
+          'interface_name': 'kryvnox',
+          'address': ['172.19.0.1/30', 'fdfe:dcba:9876::1/126'],
+          'mtu': 1280,
+          'auto_route': true,
+          'strict_route': true,
+          'stack': 'system',
+        },
+      ],
+      'outbounds': <Map<String, dynamic>>[
+        hopOutbound,
+        {'type': 'direct', 'tag': 'direct'},
+      ],
+      'route': {
+        'auto_detect_interface': true,
+        'final': 'hop-1',
+      },
+    };
+  }
+
+  String encodeSingleHop(VpnConfig config) =>
+      const JsonEncoder.withIndent('  ').convert(buildSingleHop(config));
+
   Map<String, dynamic> _wireGuardEndpoint(String raw, String tag) {
     final sections = <String, Map<String, String>>{};
     var section = '';
@@ -307,7 +364,7 @@ class SingBoxConfigBuilder {
   }
 
   Map<String, dynamic> _proxyOutbound(
-      VpnConfig config, String tag, String detour) {
+      VpnConfig config, String tag, String? detour) {
     final raw = config.rawConfig.trim();
     final scheme = raw.split('://').first.toLowerCase();
     final uri = Uri.tryParse(raw);
@@ -320,7 +377,7 @@ class SingBoxConfigBuilder {
       'tag': tag,
       'server': uri.host,
       'server_port': uri.port,
-      'detour': detour,
+      if (detour != null && detour.isNotEmpty) 'detour': detour,
     };
 
     switch (scheme) {

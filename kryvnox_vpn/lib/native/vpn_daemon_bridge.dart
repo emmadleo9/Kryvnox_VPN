@@ -1,17 +1,37 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import '../services/storage_service.dart';
 
-/// Bridge to Android's WireGuard service and the desktop Go daemon.
+import '../models/vpn_config.dart';
+import '../services/singbox_config_builder.dart';
+import '../services/storage_service.dart';
+import 'kryvnox_core_ffi.dart';
+
+/// Bridge to Android's VpnService and the Windows Go/sing-box daemon.
 class VpnDaemonBridge {
   static const MethodChannel _channel = MethodChannel('dev.kryvnox.vpn/vpn');
+  static const _tunAlias = 'kryvnox';
+
   Process? _process;
+  ServerSocket? _ipcServer;
+  Socket? _ipcSocket;
+  String? _expectedToken;
+  bool _ipcAuthenticated = false;
+  bool _networkBypass = false;
+
   final StreamController<String> _stdin = StreamController<String>.broadcast();
   final StreamController<Map<String, dynamic>> _stdout =
       StreamController<Map<String, dynamic>>.broadcast();
+
+  Completer<bool>? _connectCompleter;
+  Completer<void>? _disconnectCompleter;
+  Completer<void>? _rotateCompleter;
+  Completer<bool>? _singboxStatusCompleter;
+  Completer<Map<String, int>>? _trafficStatsCompleter;
 
   bool _isConnected = false;
   String _currentProtocol = '';
@@ -27,32 +47,90 @@ class VpnDaemonBridge {
   String get statusDetail => _statusDetail;
 
   Future<Map<String, int>> getTrafficStats() async {
-    if (!Platform.isAndroid) {
-      throw UnsupportedError(
-          'Tunnel traffic statistics are only available on Android');
+    if (Platform.isAndroid) {
+      final stats = await _channel.invokeMapMethod<String, int>('trafficStats');
+      if (stats == null ||
+          !stats.containsKey('rxBytes') ||
+          !stats.containsKey('txBytes')) {
+        throw StateError('Android returned incomplete tunnel statistics');
+      }
+      return stats;
     }
-    final stats = await _channel.invokeMapMethod<String, int>('trafficStats');
-    if (stats == null ||
-        !stats.containsKey('rxBytes') ||
-        !stats.containsKey('txBytes')) {
-      throw StateError('Android returned incomplete tunnel statistics');
+
+    if (Platform.isWindows) {
+      if (!_isConnected) {
+        throw StateError('VPN tunnel is not connected');
+      }
+      final directStats = KryvnoxCoreFfi.instance.getTunStats(_tunAlias);
+      if (directStats != null) {
+        return directStats;
+      }
+      if (_hasActiveTransport) {
+        final completer = Completer<Map<String, int>>();
+        _trafficStatsCompleter = completer;
+        await _send({'type': 'traffic_stats', 'payload': {}});
+        return completer.future.timeout(
+          const Duration(seconds: 5),
+          onTimeout: () {
+            _trafficStatsCompleter = null;
+            throw TimeoutException('Timed out reading Windows tunnel stats');
+          },
+        );
+      }
+      throw StateError('Windows tunnel adapter "$_tunAlias" is not active');
     }
-    return stats;
+
+    throw UnsupportedError(
+        'Tunnel traffic statistics are only available on Android and Windows');
   }
 
-  /// Start the Go daemon process.
+  bool get _hasActiveTransport =>
+      _process != null || (_ipcSocket != null && _ipcAuthenticated);
+
+  String? _resolveDaemonPath() {
+    final exeName = Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final candidates = <String>[
+      '$exeDir${Platform.pathSeparator}$exeName',
+      '${Directory.current.path}${Platform.pathSeparator}$exeName',
+      '${Directory.current.path}${Platform.pathSeparator}..${Platform.pathSeparator}daemon${Platform.pathSeparator}go${Platform.pathSeparator}$exeName',
+      '${Directory.current.path}${Platform.pathSeparator}daemon${Platform.pathSeparator}go${Platform.pathSeparator}$exeName',
+    ];
+    for (final path in candidates) {
+      if (File(path).existsSync()) return File(path).absolute.path;
+    }
+    return null;
+  }
+
+  /// Start the desktop daemon when running already-elevated or on non-Windows.
+  /// On unprivileged Windows, elevation is deferred until [connect] so opening
+  /// the app does not trigger an immediate UAC prompt.
   Future<bool> startDaemon() async {
     if (Platform.isAndroid) {
       return true;
     }
+    if (_hasActiveTransport) {
+      return true;
+    }
+    if (Platform.isWindows && !KryvnoxCoreFfi.instance.isElevated()) {
+      return true;
+    }
+    return _startStdioDaemon();
+  }
+
+  Future<bool> _startStdioDaemon() async {
+    final daemonPath = _resolveDaemonPath();
+    if (daemonPath == null) {
+      _statusDetail = 'kryvnox_daemon executable not found';
+      onError?.call(_statusDetail);
+      return false;
+    }
 
     try {
-      const daemonPath = './kryvnox_daemon';
-
       _process = await Process.start(
         daemonPath,
         [],
-        workingDirectory: Directory.current.path,
+        workingDirectory: File(daemonPath).parent.path,
         mode: ProcessStartMode.normal,
       );
 
@@ -63,22 +141,7 @@ class VpnDaemonBridge {
       _process!.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .listen((line) {
-        if (line.isEmpty) return;
-        if (line.length > _maxMessageLength) {
-          debugPrint('Daemon: dropped oversized line (${line.length} bytes)');
-          return;
-        }
-        try {
-          final msg = jsonDecode(line) as Map<String, dynamic>;
-          if (!_stdout.isClosed) {
-            _stdout.add(msg);
-          }
-          _handleDaemonMessage(msg);
-        } catch (e) {
-          // Ignore non-JSON lines
-        }
-      });
+          .listen(_handleDaemonLine);
 
       _process!.stderr
           .transform(utf8.decoder)
@@ -89,12 +152,13 @@ class VpnDaemonBridge {
         }
       });
 
-      _process!.exitCode.then((code) {
+      unawaited(_process!.exitCode.then((code) {
         debugPrint('Daemon exited with code: $code');
+        _process = null;
         _isConnected = false;
         _currentProtocol = '';
         onConnectionChanged?.call(false);
-      });
+      }));
 
       return true;
     } catch (e) {
@@ -104,13 +168,117 @@ class VpnDaemonBridge {
     }
   }
 
+  Future<bool> _ensureWindowsDaemonRunning() async {
+    if (_hasActiveTransport) return true;
+    if (KryvnoxCoreFfi.instance.isElevated()) {
+      return _startStdioDaemon();
+    }
+
+    final daemonPath = _resolveDaemonPath();
+    if (daemonPath == null) {
+      _statusDetail = 'kryvnox_daemon.exe not found next to application';
+      onError?.call(_statusDetail);
+      return false;
+    }
+
+    final tokenBytes = List<int>.generate(32, (_) => Random.secure().nextInt(256));
+    final token = tokenBytes
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    _expectedToken = token;
+    _ipcAuthenticated = false;
+
+    final authCompleter = Completer<bool>();
+    _ipcServer?.close();
+    _ipcServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = _ipcServer!.port;
+
+    _ipcServer!.listen((socket) {
+      if (_ipcSocket != null) {
+        socket.destroy();
+        return;
+      }
+      _ipcSocket = socket;
+      socket
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen(
+        (line) {
+          if (line.isEmpty) return;
+          try {
+            final msg = jsonDecode(line) as Map<String, dynamic>;
+            if (msg['type'] == 'auth' && !_ipcAuthenticated) {
+              final payload = msg['payload'] as Map<String, dynamic>?;
+              final got = payload?['token'] as String? ?? '';
+              if (got == _expectedToken) {
+                _ipcAuthenticated = true;
+                if (!authCompleter.isCompleted) authCompleter.complete(true);
+              } else {
+                socket.destroy();
+                if (!authCompleter.isCompleted) authCompleter.complete(false);
+              }
+              return;
+            }
+            if (!_ipcAuthenticated) return;
+            if (!_stdout.isClosed) _stdout.add(msg);
+            _handleDaemonMessage(msg);
+          } catch (_) {}
+        },
+        onDone: () {
+          _ipcSocket = null;
+          _ipcAuthenticated = false;
+          _isConnected = false;
+          _currentProtocol = '';
+          onConnectionChanged?.call(false);
+          if (!authCompleter.isCompleted) authCompleter.complete(false);
+        },
+        onError: (_) {
+          _ipcSocket = null;
+          _ipcAuthenticated = false;
+          if (!authCompleter.isCompleted) authCompleter.complete(false);
+        },
+      );
+    });
+
+    final launched = KryvnoxCoreFfi.instance.launchElevated(
+      daemonPath,
+      '--connect-back 127.0.0.1:$port --token $token',
+    );
+    if (!launched) {
+      await _ipcServer?.close();
+      _ipcServer = null;
+      _statusDetail = 'Administrator permission was declined or failed to launch.';
+      onError?.call(_statusDetail);
+      return false;
+    }
+
+    return authCompleter.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () {
+        _statusDetail = 'Timed out waiting for elevated Windows VPN daemon.';
+        onError?.call(_statusDetail);
+        return false;
+      },
+    );
+  }
+
+  void _handleDaemonLine(String line) {
+    if (line.isEmpty) return;
+    try {
+      final msg = jsonDecode(line) as Map<String, dynamic>;
+      if (!_stdout.isClosed) {
+        _stdout.add(msg);
+      }
+      _handleDaemonMessage(msg);
+    } catch (_) {
+      // Ignore non-JSON lines
+    }
+  }
+
   void _handleDaemonMessage(Map<String, dynamic> msg) {
     final type = msg['type'] as String?;
     final payload = msg['payload'] as Map<String, dynamic>?;
-    if (!_validateMessage(type, payload)) {
-      debugPrint('Daemon: rejected malformed message: $msg');
-      return;
-    }
 
     switch (type) {
       case 'connect_response':
@@ -119,13 +287,16 @@ class VpnDaemonBridge {
         _isConnected = success;
         _statusDetail = error;
         if (success) {
-          _currentProtocol = payload?['protocol'] as String? ?? 'wireguard';
+          _currentProtocol = payload?['protocol'] as String? ?? 'singbox';
         } else {
           _currentProtocol = '';
         }
         onConnectionChanged?.call(success);
-        if (!success) {
+        if (!success && error.isNotEmpty) {
           onError?.call(error);
+        }
+        if (_connectCompleter != null && !_connectCompleter!.isCompleted) {
+          _connectCompleter!.complete(success);
         }
         break;
 
@@ -134,6 +305,10 @@ class VpnDaemonBridge {
         _currentProtocol = '';
         _statusDetail = '';
         onConnectionChanged?.call(false);
+        if (_disconnectCompleter != null &&
+            !_disconnectCompleter!.isCompleted) {
+          _disconnectCompleter!.complete();
+        }
         break;
 
       case 'status_response':
@@ -143,59 +318,65 @@ class VpnDaemonBridge {
         onStatusUpdate?.call(_statusDetail);
         break;
 
+      case 'singbox_status_response':
+        final running = payload?['running'] as bool? ?? false;
+        if (_singboxStatusCompleter != null &&
+            !_singboxStatusCompleter!.isCompleted) {
+          _singboxStatusCompleter!.complete(running);
+        }
+        break;
+
       case 'rotate_response':
+        final ok = payload?['success'] as bool? ?? false;
+        final err = payload?['error'] as String? ?? '';
+        if (!ok) {
+          _statusDetail = err.isEmpty ? 'Gateway rotation failed' : err;
+          if (_rotateCompleter != null && !_rotateCompleter!.isCompleted) {
+            _rotateCompleter!.completeError(StateError(_statusDetail));
+          }
+        } else {
+          _statusDetail =
+              'Replacement tunnel loaded; remote peer reachability is unverified';
+          onStatusUpdate?.call(_statusDetail);
+          if (_rotateCompleter != null && !_rotateCompleter!.isCompleted) {
+            _rotateCompleter!.complete();
+          }
+        }
+        break;
+
+      case 'traffic_stats_response':
+        final ok = payload?['success'] as bool? ?? false;
+        if (_trafficStatsCompleter != null &&
+            !_trafficStatsCompleter!.isCompleted) {
+          if (ok) {
+            _trafficStatsCompleter!.complete({
+              'rxBytes': (payload?['rxBytes'] as num?)?.toInt() ?? 0,
+              'txBytes': (payload?['txBytes'] as num?)?.toInt() ?? 0,
+            });
+          } else {
+            _trafficStatsCompleter!.completeError(
+              StateError(payload?['error'] as String? ?? 'Stats unavailable'),
+            );
+          }
+        }
         break;
     }
   }
 
-  /// Maximum accepted daemon message size — a safety cap against a runaway
-  /// or compromised daemon flooding the JSON decoder.
-  static const int _maxMessageLength = 64 * 1024;
-
-  /// Strict schema for daemon messages. Only whitelisted message types with
-  /// correctly-typed, size-limited fields reach the state handlers; anything
-  /// else is dropped at the boundary instead of flowing into app state.
-  bool _validateMessage(String? type, Map<String, dynamic>? payload) {
-    if (type == null || payload == null) return false;
-    const allowedTypes = {
-      'connect_response',
-      'disconnect_response',
-      'status_response',
-      'rotate_response',
-    };
-    if (!allowedTypes.contains(type)) return false;
-    if (payload.length > 16) return false;
-
-    bool hasString(String key) {
-      final v = payload[key];
-      return v == null || (v is String && v.length <= 4096);
-    }
-
-    switch (type) {
-      case 'connect_response':
-        return payload['success'] is bool && hasString('error') &&
-            hasString('protocol');
-      case 'disconnect_response':
-        return payload.isEmpty;
-      case 'status_response':
-        return payload['connected'] is bool && hasString('protocol') &&
-            hasString('uptime');
-      case 'rotate_response':
-        return true;
-    }
-    return false;
-  }
-
   Future<void> _send(Map<String, dynamic> message) async {
+    final encoded = jsonEncode(message);
+    if (_ipcSocket != null && _ipcAuthenticated) {
+      _ipcSocket!.writeln(encoded);
+      await _ipcSocket!.flush();
+      return;
+    }
     if (_process == null || _stdin.isClosed) {
       throw StateError('Daemon not running');
     }
-    _stdin.sink.add(jsonEncode(message));
+    _stdin.sink.add(encoded);
   }
 
-  /// Connect to a tunnel engine on Android.
-  /// Returns true if the tunnel started. The caller must verify sing-box
-  /// status separately after a short delay (see [checkSingBoxStatus]).
+  /// Connect to a tunnel engine (Android VpnService or Windows sing-box daemon).
   Future<bool> connect(String protocol, String configText) async {
     if (Platform.isAndroid) {
       if (protocol != 'wireguard' && protocol != 'singbox') {
@@ -247,16 +428,62 @@ class VpnDaemonBridge {
       }
     }
 
+    // Desktop / Windows path
+    if (Platform.isWindows) {
+      final ready = await _ensureWindowsDaemonRunning();
+      if (!ready) return false;
+    } else if (!_hasActiveTransport) {
+      final ok = await startDaemon();
+      if (!ok) return false;
+    }
+
+    var effectiveProtocol = protocol.toLowerCase().trim();
+    var effectiveConfig = configText;
+    if (effectiveProtocol != 'singbox' && effectiveProtocol != 'wireguard') {
+      effectiveConfig = SingBoxConfigBuilder().encodeSingleHop(
+        VpnConfig(
+          id: 'single_$effectiveProtocol',
+          name: 'Single Hop',
+          protocol: effectiveProtocol,
+          country: 'Unknown',
+          rawConfig: configText,
+          lastSeen: DateTime.now(),
+        ),
+      );
+      effectiveProtocol = 'singbox';
+    }
+
     try {
+      final completer = Completer<bool>();
+      _connectCompleter = completer;
+
       await _send({
         'type': 'connect',
         'payload': {
-          'protocol': protocol,
-          'config': configText,
+          'protocol': effectiveProtocol,
+          'config': effectiveConfig,
+          'killSwitch': StorageService.instance
+              .getBoolPreference('kill_switch', defaultValue: true),
+          'ipv6Block': StorageService.instance
+              .getBoolPreference('ipv6_block', defaultValue: true),
+          'doh': StorageService.instance
+              .getBoolPreference('doh', defaultValue: true),
+          'bypass': _networkBypass,
         },
       });
-      await Future.delayed(const Duration(seconds: 3));
-      return _isConnected;
+
+      final ok = await completer.future.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () {
+          _statusDetail = 'Timed out waiting for Windows VPN tunnel';
+          onError?.call(_statusDetail);
+          return false;
+        },
+      );
+      if (ok) {
+        _currentProtocol = effectiveProtocol;
+      }
+      return ok;
     } catch (e) {
       _statusDetail = 'Connect error: $e';
       onError?.call(_statusDetail);
@@ -265,26 +492,56 @@ class VpnDaemonBridge {
   }
 
   /// After starting sing-box, wait and check the real engine status.
-  /// Returns true only if sing-box reports RUNNING.
-  Future<bool> checkSingBoxStatus({Duration wait = const Duration(seconds: 3)}) async {
-    if (!Platform.isAndroid || _currentProtocol != 'singbox') {
+  Future<bool> checkSingBoxStatus(
+      {Duration wait = const Duration(seconds: 3)}) async {
+    if (_currentProtocol != 'singbox') {
       return false;
     }
     await Future.delayed(wait);
+
+    if (Platform.isAndroid) {
+      try {
+        final status =
+            await _channel.invokeMethod<String>('singboxStatus') ?? '';
+        final running = status.toLowerCase() == 'running';
+        _statusDetail = running
+            ? 'sing-box tunnel RUNNING; peer reachability unverified'
+            : 'sing-box NOT running ($status)';
+        if (!running) {
+          _isConnected = false;
+          _currentProtocol = '';
+          onConnectionChanged?.call(false);
+        }
+        return running;
+      } on PlatformException catch (e) {
+        _statusDetail = 'Cannot verify sing-box status: ${e.message}';
+        _isConnected = false;
+        _currentProtocol = '';
+        onConnectionChanged?.call(false);
+        return false;
+      }
+    }
+
+    if (!_hasActiveTransport) return false;
     try {
-      final status = await _channel.invokeMethod<String>('singboxStatus') ?? '';
-      final running = status.toLowerCase() == 'running';
+      final completer = Completer<bool>();
+      _singboxStatusCompleter = completer;
+      await _send({'type': 'singbox_status', 'payload': {}});
+      final running = await completer.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => false,
+      );
       _statusDetail = running
           ? 'sing-box tunnel RUNNING; peer reachability unverified'
-          : 'sing-box NOT running ($status)';
+          : 'sing-box NOT running';
       if (!running) {
         _isConnected = false;
         _currentProtocol = '';
         onConnectionChanged?.call(false);
       }
       return running;
-    } on PlatformException catch (e) {
-      _statusDetail = 'Cannot verify sing-box status: ${e.message}';
+    } catch (e) {
+      _statusDetail = 'Cannot verify sing-box status: $e';
       _isConnected = false;
       _currentProtocol = '';
       onConnectionChanged?.call(false);
@@ -293,30 +550,42 @@ class VpnDaemonBridge {
   }
 
   Future<void> rotateGateway(String configText) async {
-    if (!Platform.isAndroid) {
-      throw UnsupportedError('Gateway rotation is only available on Android');
-    }
     if (!_isConnected || _currentProtocol != 'singbox') {
       throw StateError('Connect a sing-box gateway before rotating it');
     }
-    try {
-      final rotated =
-          await _channel.invokeMethod<bool>('rotateGateway', {'config': configText}) ??
-              false;
-      if (!rotated) {
-        throw PlatformException(
-          code: 'VPN_ROTATE_FAILED',
-          message: 'Android did not confirm the replacement gateway',
-        );
+
+    if (Platform.isAndroid) {
+      try {
+        final rotated = await _channel.invokeMethod<bool>(
+                'rotateGateway', {'config': configText}) ??
+            false;
+        if (!rotated) {
+          throw PlatformException(
+            code: 'VPN_ROTATE_FAILED',
+            message: 'Android did not confirm the replacement gateway',
+          );
+        }
+        _statusDetail =
+            'Replacement tunnel loaded; remote peer reachability is unverified';
+        onStatusUpdate?.call(_statusDetail);
+      } on PlatformException catch (e) {
+        _statusDetail = e.message ?? 'Unable to rotate the gateway';
+        onError?.call(_statusDetail);
+        rethrow;
       }
-      _statusDetail =
-          'Replacement tunnel loaded; remote peer reachability is unverified';
-      onStatusUpdate?.call(_statusDetail);
-    } on PlatformException catch (e) {
-      _statusDetail = e.message ?? 'Unable to rotate the gateway';
-      onError?.call(_statusDetail);
-      rethrow;
+      return;
     }
+
+    final completer = Completer<void>();
+    _rotateCompleter = completer;
+    await _send({
+      'type': 'rotate',
+      'payload': {'config': configText},
+    });
+    return completer.future.timeout(
+      const Duration(seconds: 20),
+      onTimeout: () => throw TimeoutException('Gateway rotation timed out'),
+    );
   }
 
   Future<void> disconnect() async {
@@ -341,8 +610,21 @@ class VpnDaemonBridge {
       return;
     }
 
+    if (!_hasActiveTransport) {
+      _isConnected = false;
+      _currentProtocol = '';
+      onConnectionChanged?.call(false);
+      return;
+    }
+
     try {
+      final completer = Completer<void>();
+      _disconnectCompleter = completer;
       await _send({'type': 'disconnect', 'payload': {}});
+      await completer.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {},
+      );
     } catch (e) {
       _statusDetail = 'Disconnect error: $e';
     }
@@ -352,27 +634,52 @@ class VpnDaemonBridge {
   }
 
   /// Bypass or restore the VPN tunnel for HTTP fetches.
-  /// When [bypass] is true, traffic goes outside the tunnel (default network).
   Future<void> setNetworkBypass(bool bypass) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod<void>('setNetworkBypass', {'bypass': bypass});
-    } on PlatformException catch (e) {
-      _statusDetail = 'Network bypass failed: ${e.message}';
+    _networkBypass = bypass;
+    if (Platform.isAndroid) {
+      try {
+        await _channel
+            .invokeMethod<void>('setNetworkBypass', {'bypass': bypass});
+      } on PlatformException catch (e) {
+        _statusDetail = 'Network bypass failed: ${e.message}';
+      }
+      return;
+    }
+    if (_hasActiveTransport) {
+      try {
+        await _send({
+          'type': 'set_network_bypass',
+          'payload': {'bypass': bypass},
+        });
+      } catch (_) {}
     }
   }
 
-  /// Enable or disable Android VpnService lockdown (kill switch).
+  /// Enable or disable kill switch (Android VpnService lockdown or Windows WFP).
   Future<void> setKillSwitch(bool enabled) async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
-    } on PlatformException catch (e) {
-      _statusDetail = 'Kill switch failed: ${e.message}';
+    await StorageService.instance.setPreference('kill_switch', enabled.toString());
+    if (Platform.isAndroid) {
+      try {
+        await _channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
+      } on PlatformException catch (e) {
+        _statusDetail = 'Kill switch failed: ${e.message}';
+      }
+      return;
+    }
+    if (_hasActiveTransport) {
+      try {
+        await _send({
+          'type': 'set_kill_switch',
+          'payload': {
+            'enabled': enabled,
+            'ipv6Block': StorageService.instance
+                .getBoolPreference('ipv6_block', defaultValue: true),
+          },
+        });
+      } catch (_) {}
     }
   }
 
-  /// Clear app memory cache via System.gc().
   Future<void> clearMemoryCache() async {
     if (!Platform.isAndroid) return;
     try {
@@ -384,6 +691,7 @@ class VpnDaemonBridge {
 
   /// Clear all app data (configs, gateways, preferences, pool data).
   Future<void> clearAppData() async {
+    await StorageService.instance.wipeAll();
     if (!Platform.isAndroid) return;
     try {
       await _channel.invokeMethod<void>('clearAppData');
@@ -393,16 +701,14 @@ class VpnDaemonBridge {
   }
 
   Future<void> pollStatus() async {
-    if (Platform.isAndroid) return;
+    if (Platform.isAndroid || !_hasActiveTransport) return;
     try {
       await _send({'type': 'status', 'payload': {}});
-    } catch (e) {
-      // Ignore
-    }
+    } catch (_) {}
   }
 
   Future<void> rotate() async {
-    if (Platform.isAndroid) return;
+    if (Platform.isAndroid || !_hasActiveTransport) return;
     try {
       await _send({'type': 'rotate', 'payload': {}});
       _isConnected = false;
@@ -417,6 +723,20 @@ class VpnDaemonBridge {
     try {
       await disconnect();
     } catch (_) {}
+    if (_hasActiveTransport) {
+      try {
+        await _send({'type': 'shutdown', 'payload': {}});
+        await Future.delayed(const Duration(milliseconds: 250));
+      } catch (_) {}
+    }
+    try {
+      _ipcSocket?.destroy();
+    } catch (_) {}
+    _ipcSocket = null;
+    try {
+      await _ipcServer?.close();
+    } catch (_) {}
+    _ipcServer = null;
     try {
       _process?.kill(ProcessSignal.sigterm);
     } catch (_) {}

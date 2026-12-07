@@ -444,6 +444,18 @@ class CryptoService {
     _masterKey = Uint8List.fromList(base64Decode(fresh));
     _initialized = true;
   }
+
+  /// Derives a 32-byte domain-separated key for the native SQLite vault.
+  Uint8List? deriveVaultKey() {
+    final master = _masterKey;
+    if (master == null) return null;
+    return _hkdfSha256(
+      master,
+      Uint8List(0),
+      asciiBytes('kryvnox-sqlite-vault-v1'),
+      _keyBytes,
+    );
+  }
 }
 
 /// Bridges Dart's [Random.secure] to pointycastle's [SecureRandom] so EC key
