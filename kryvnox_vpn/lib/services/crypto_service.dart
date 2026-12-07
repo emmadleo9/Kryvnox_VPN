@@ -379,7 +379,7 @@ class CryptoService {
   Uint8List _ecdhP384(ECPrivateKey priv, ECPublicKey pub) {
     final agreement = ECDHBasicAgreement()
       ..init(priv);
-    final shared = agreement.calculateAgreement(pub) as BigInt;
+    final shared = agreement.calculateAgreement(pub);
     final bytes = shared.toRadixString(16).padLeft(48 * 2, '0');
     return _hexDecode(bytes);
   }

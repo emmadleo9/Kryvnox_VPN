@@ -221,6 +221,13 @@
       ]
     },
     {
+      "name": "hashlib",
+      "version": "2.4.4",
+      "dependencies": [
+        "convertlib"
+      ]
+    },
+    {
       "name": "convert",
       "version": "3.1.2",
       "dependencies": [
@@ -433,6 +440,11 @@
       ]
     },
     {
+      "name": "convertlib",
+      "version": "3.8.0",
+      "dependencies": []
+    },
+    {
       "name": "win32",
       "version": "6.4.0",
       "dependencies": [
@@ -586,18 +598,6 @@
         "meta",
         "pub_semver"
       ]
-    },
-    {
-      "name": "hashlib",
-      "version": "2.4.4",
-      "dependencies": [
-        "convertlib"
-      ]
-    },
-    {
-      "name": "convertlib",
-      "version": "3.8.0",
-      "dependencies": []
     }
   ],
   "configVersion": 1
