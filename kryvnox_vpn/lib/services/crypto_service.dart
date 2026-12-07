@@ -51,9 +51,9 @@ class CryptoService {
   static const String _masterKeyNameV1 = 'kryvnox_master_key_v1';
 
   /// HKDF info labels (domain separation).
-  static const String _hkdfInfoSeedPq = 'kryvnox-pq-seed-v2';
-  static const String _hkdfInfoSeedP384 = 'kryvnox-p384-seed-v2';
-  static const String _hkdfInfoHmac = 'kryvnox-hmac-v2';
+  static const String _hkdfInfoSeedPq = 'kryvnox-pq-cek-v2';
+  static const String _hkdfInfoSeedP384 = 'kryvnox-p384-cek-v2';
+  static const String _hkdfInfoStaticP384 = 'kryvnox-p384-static-v2';
 
   static const String _kemModePq = 'pq';
   static const String _kemModeP384 = 'p384';
@@ -146,7 +146,7 @@ class CryptoService {
       kemId = _kemModeP384;
       final eph = _generateP384KeyPair();
       final peer = _loadP384Public(master);
-      final shared = _ecdhP384(eph, peer);
+      final shared = _ecdhP384(eph.privateKey as ECPrivateKey, peer);
       cek = _hkdfSha256(shared, salt, asciiBytes(_hkdfInfoSeedP384), 32);
       kemBlob = base64Encode(_encodeP384Public(eph.publicKey as ECPublicKey));
     } else {
@@ -298,7 +298,7 @@ class CryptoService {
       final h = HMac(SHA256Digest(), 64)..init(KeyParameter(prk));
       h.update(t, 0, t.length);
       h.update(info, 0, info.length);
-      h.updateUint8(counter);
+      h.update(Uint8List.fromList([counter]), 0, 1);
       t = Uint8List(32);
       h.doFinal(t, 0);
       out.add(t);
@@ -338,7 +338,7 @@ class CryptoService {
   AsymmetricKeyPair<PublicKey, PrivateKey> _generateP384KeyPair() {
     final generator = ECKeyGenerator()
       ..init(ParametersWithRandom(
-        ECKeyGeneratorParameters(_p384), _random));
+        ECKeyGeneratorParameters(_p384), _DartSecureRandomImpl(_random)));
     return generator.generateKeyPair();
   }
 
@@ -346,12 +346,10 @@ class CryptoService {
   /// needs separate storage — it is bound to the secure-storage master key.
   ECPrivateKey? _loadP384Private(Uint8List master) {
     try {
-      final d = BigInt.parse(
-        _hexDecode(_hkdfSha256(master, Uint8List(0),
-            asciiBytes(_hkdfInfoSeedP384), 48)
-            .map((b) => b.toRadixString(16).padLeft(2, '0')).join()),
-        radix: 16,
-      );
+      final bytes = _hkdfSha256(master, Uint8List(0),
+          asciiBytes(_hkdfInfoStaticP384), 48);
+      final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      final d = BigInt.parse(hex, radix: 16);
       if (d >= _p384.n || d == BigInt.zero) return null;
       return ECPrivateKey(d, _p384);
     } catch (_) {
@@ -381,7 +379,7 @@ class CryptoService {
   Uint8List _ecdhP384(ECPrivateKey priv, ECPublicKey pub) {
     final agreement = ECDHBasicAgreement()
       ..init(priv);
-    final shared = agreement.calculateAgreement(pub.Q) as BigInt;
+    final shared = agreement.calculateAgreement(pub) as BigInt;
     final bytes = shared.toRadixString(16).padLeft(48 * 2, '0');
     return _hexDecode(bytes);
   }
@@ -397,5 +395,52 @@ class CryptoService {
   void dispose() {
     _masterKey = null;
     _initialized = false;
+  }
+}
+
+/// Bridges Dart's [Random.secure] to pointycastle's [SecureRandom] so EC key
+/// generation uses the platform CSPRNG.
+class _DartSecureRandomImpl implements SecureRandom {
+  _DartSecureRandomImpl(this._rng);
+  final Random _rng;
+
+  @override
+  String get algorithmName => 'DartSecureRandom';
+
+  @override
+  void seed(covariant CipherParameters? params) {}
+
+  @override
+  BigInt nextBigInteger(int numBits) {
+    final bytes = nextBytes((numBits + 7) ~/ 8);
+    var value = BigInt.zero;
+    for (final b in bytes) {
+      value = (value << 8) | BigInt.from(b);
+    }
+    return value;
+  }
+
+  @override
+  int nextUint8() => _rng.nextInt(256);
+
+  @override
+  int nextUint16() {
+    final b = nextBytes(2);
+    return (b[0] << 8) | b[1];
+  }
+
+  @override
+  int nextUint32() {
+    final b = nextBytes(4);
+    return (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+  }
+
+  @override
+  Uint8List nextBytes(int count) {
+    final out = Uint8List(count);
+    for (var i = 0; i < count; i++) {
+      out[i] = _rng.nextInt(256);
+    }
+    return out;
   }
 }
