@@ -4,55 +4,96 @@ import 'package:kryvnox_vpn/services/crypto_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  CryptoService fresh() {
-    final crypto = CryptoService.forTest()..seedForTest();
-    CryptoService.instanceForTest = crypto;
+  CryptoService freshCrypto() {
+    final crypto = CryptoService.instanceForTest = CryptoService.forTest();
+    crypto.seedForTest();
     return crypto;
   }
 
-  test('sealSync round-trips and openSync recovers plaintext', () {
-    final crypto = fresh();
+  test('sealSync round-trips and openSync recovers plaintext (hybrid PQ)', () {
+    final crypto = freshCrypto();
+    expect(CryptoService.hybridPqEnabled, isTrue);
     const plaintext = 'vpn_config_test: uuid=abc, password=hunter2 🔐';
     final sealed = crypto.sealSync(plaintext);
 
     expect(CryptoService.isSealed(sealed), isTrue);
+    expect(sealed.startsWith('KRYVNOX2:pq:'), isTrue);
     expect(sealed.contains('hunter2'), isFalse, reason: 'no plaintext leak');
     expect(crypto.openSync(sealed), equals(plaintext));
   });
 
-  test('tampered envelope fails integrity and returns null', () {
-    final crypto = fresh();
+  test('P-384 mode round-trips and the envelope identifies itself', () {
+    CryptoService.setKemMode('p384');
+    final crypto = freshCrypto();
+    const plaintext = 'p384_payload: secret=🌞';
+    final sealed = crypto.sealSync(plaintext);
+    expect(sealed.startsWith('KRYVNOX2:p384:'), isTrue);
+    expect(crypto.openSync(sealed), equals(plaintext));
+
+    // A payload sealed under P-384 still opens while the mode is P-384 ...
+    CryptoService.setKemMode('pq');
+    // ... and also after switching mode, because the KEM id is read from
+    // the envelope itself rather than the current setting.
+    expect(crypto.openSync(sealed), equals(plaintext));
+  });
+
+  test('tampered envelope fails integrity and returns null (PQ)', () {
+    final crypto = freshCrypto();
     final sealed = crypto.sealSync('secret payload');
 
-    // Flip one character of the ciphertext.
+    // Flip one character of the ciphertext segment.
     final parts = sealed.split(':');
-    final flipped = parts[2] == 'A' ? 'B' : 'A';
-    final tampered = '${parts[0]}:${parts[1]}:$flipped${parts[2].substring(1)}';
+    final flipped = parts[5] == 'A' ? 'B' : 'A';
+    final tampered =
+        '${parts.take(5).join(':')}:$flipped${parts[5].substring(1)}';
 
     expect(crypto.openSync(tampered), isNull);
   });
 
-  test("wrong key cannot decrypt another key's envelope", () {
-    final first = fresh();
+  test('tampered envelope fails integrity and returns null (P-384)', () {
+    CryptoService.setKemMode('p384');
+    final crypto = freshCrypto();
+    final sealed = crypto.sealSync('secret payload');
+
+    final parts = sealed.split(':');
+    final flipped = parts[5] == 'A' ? 'B' : 'A';
+    final tampered =
+        '${parts.take(5).join(':')}:$flipped${parts[5].substring(1)}';
+
+    expect(crypto.openSync(tampered), isNull);
+    CryptoService.setKemMode('pq');
+  });
+
+  test('wrong key cannot decrypt another key\'s envelope', () {
+    final first = freshCrypto();
     final sealed = first.sealSync('my vpn credentials');
 
-    final second = fresh();
+    final second = freshCrypto();
     expect(second.openSync(sealed), isNull);
   });
 
   test('malformed envelopes return null instead of throwing', () {
-    final crypto = fresh();
+    final crypto = freshCrypto();
     expect(crypto.openSync(''), isNull);
-    expect(crypto.openSync('KRYVNOX1'), isNull);
-    expect(crypto.openSync('KRYVNOX1:abc'), isNull);
-    expect(crypto.openSync('KRYVNOX1:!!:!!'), isNull);
-    expect(crypto.openSync('OTHER1:abc:def'), isNull);
+    expect(crypto.openSync('KRYVNOX2'), isNull);
+    expect(crypto.openSync('KRYVNOX2:pq'), isNull);
+    expect(crypto.openSync('KRYVNOX2:pq:!!:!!:!!:!!'), isNull);
+    expect(crypto.openSync('OTHER1:pq:aa:bb:cc:dd'), isNull);
+    expect(crypto.openSync('KRYVNOX2:unknownkem:aa:bb:cc:dd'), isNull);
   });
 
-  test('each seal produces a distinct ciphertext (random IV)', () {
-    final crypto = fresh();
+  test('each seal produces a distinct ciphertext (random IV/KEM)', () {
+    final crypto = freshCrypto();
     final a = crypto.sealSync('same message');
     final b = crypto.sealSync('same message');
     expect(a, isNot(equals(b)));
+  });
+
+  test('P-384 shared secret matches recipient-side derivation', () {
+    CryptoService.setKemMode('p384');
+    final crypto = freshCrypto();
+    final sealed = crypto.sealSync('cross-check');
+    expect(crypto.openSync(sealed), equals('cross-check'));
+    CryptoService.setKemMode('pq');
   });
 }
