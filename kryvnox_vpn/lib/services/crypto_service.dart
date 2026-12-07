@@ -154,10 +154,14 @@ class CryptoService {
       final kem = pq.MLKEM.kem768();
       final recipient = kem.keygen();
       final encap = kem.encaps(recipient.encapsulationKey);
-      final ss = _hexDecode(encap.sharedSecret.bytes.toString());
-      cek = _hkdfSha256(ss, salt, asciiBytes(_hkdfInfoSeedPq), 32);
-      // The ML-KEM secret key is AES-GCM sealed under the master key.
-      kemBlob = base64Encode(_aesGcmSeal(master, recipient.decapsulationKey));
+      final ss = encap.sharedSecret.bytes;
+      cek = _hkdfSha256(Uint8List.fromList(ss), salt, asciiBytes(_hkdfInfoSeedPq), 32);
+      // Store the encapsulation ciphertext (and the ephemeral decapsulation
+      // key sealed with the master key) so [openSync] can decapsulate it.
+      kemBlob = base64Encode(_aesGcmSeal(master, Uint8List.fromList([
+        ...encap.cipherText,
+        ...recipient.decapsulationKey,
+      ])));
     }
 
     // ── Payload encryption ──────────────────────────────────
@@ -202,15 +206,15 @@ class CryptoService {
       final Uint8List cek;
       if (kemId == _kemModePq) {
         final kem = pq.MLKEM.kem768();
-        final secret = _aesGcmOpen(master, kemBlob);
-        if (secret == null) return null;
-        final ss = kem.decaps(secret, encrypted.sublist(0, encrypted.length));
-        cek = _hkdfSha256(
-          _hexDecode(ss.bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join()),
-          salt,
-          asciiBytes(_hkdfInfoSeedPq),
-          32,
-        );
+        final blob = _aesGcmOpen(master, kemBlob);
+        if (blob == null) return null;
+        final ctLen = kem.cipherTextSize; // 1088 bytes for ML-KEM-768
+        if (blob.length != ctLen + kem.decapsulationKeySize) return null;
+        final cipherText = Uint8List.sublistView(blob, 0, ctLen);
+        final decapKey = Uint8List.sublistView(blob, ctLen);
+        final ss = kem.decaps(decapKey, cipherText);
+        cek = _hkdfSha256(Uint8List.fromList(ss.bytes), salt,
+            asciiBytes(_hkdfInfoSeedPq), 32);
       } else if (kemId == _kemModeP384) {
         final ephPublic = _decodeP384Public(kemBlob);
         final stat = _loadP384Private(master);
@@ -258,11 +262,14 @@ class CryptoService {
 
   /// HKDF-SHA256 (RFC 5869).
   Uint8List _hkdfSha256(Uint8List ikm, Uint8List salt, Uint8List info, int len) {
-    final mac = HMac(SHA256Digest(), 64)..init(KeyParameter(salt));
+    // HKDF-Extract
+    final mac = HMac(SHA256Digest(), 64)
+      ..init(KeyParameter(salt.isEmpty ? Uint8List(32) : salt));
     mac.update(ikm, 0, ikm.length);
     final prk = Uint8List(32);
     mac.doFinal(prk, 0);
 
+    // HKDF-Expand
     final out = BytesBuilder();
     var t = Uint8List(0);
     var counter = 1;
