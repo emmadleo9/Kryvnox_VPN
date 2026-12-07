@@ -7,6 +7,7 @@
       "name": "kryvnox_vpn",
       "version": "1.0.1+4",
       "dependencies": [
+        "cipherlib",
         "cryptography",
         "cupertino_icons",
         "ffi",
@@ -44,6 +45,13 @@
         "stream_channel",
         "test_api",
         "vector_math"
+      ]
+    },
+    {
+      "name": "cipherlib",
+      "version": "0.7.2",
+      "dependencies": [
+        "hashlib"
       ]
     },
     {
@@ -210,6 +218,13 @@
         "stream_channel",
         "string_scanner",
         "term_glyph"
+      ]
+    },
+    {
+      "name": "convert",
+      "version": "3.1.2",
+      "dependencies": [
+        "typed_data"
       ]
     },
     {
@@ -573,11 +588,16 @@
       ]
     },
     {
-      "name": "convert",
-      "version": "3.1.2",
+      "name": "hashlib",
+      "version": "2.4.4",
       "dependencies": [
-        "typed_data"
+        "convertlib"
       ]
+    },
+    {
+      "name": "convertlib",
+      "version": "3.8.0",
+      "dependencies": []
     }
   ],
   "configVersion": 1
