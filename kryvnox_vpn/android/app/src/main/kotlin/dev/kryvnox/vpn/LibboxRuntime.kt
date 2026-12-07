@@ -8,10 +8,25 @@ import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.SetupOptions
 import io.nekohasekai.libbox.SystemProxyStatus
+import java.security.SecureRandom
 
 class LibboxRuntime(private val service: VpnService) {
     private var commandServer: CommandServer? = null
     private var setupDone = false
+
+    companion object {
+        /**
+         * Random secret presented to the libbox command server. An empty
+         * secret would let any local process connect to the control port;
+         * a random per-runtime value ensures only this process (which
+         * generated it) can authenticate.
+         */
+        private fun generateSecret(): String {
+            val bytes = ByteArray(32)
+            SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+    }
 
     @Synchronized
     fun start(config: String) {
@@ -27,7 +42,7 @@ class LibboxRuntime(private val service: VpnService) {
                 setTempPath(service.cacheDir.absolutePath)
                 setFixAndroidStack(true)
                 setCommandServerListenPort(0)
-                setCommandServerSecret("")
+                setCommandServerSecret(generateSecret())
                 setLogMaxLines(300)
                 setDebug(false)
                 setCrashReportSource("kryvnox")

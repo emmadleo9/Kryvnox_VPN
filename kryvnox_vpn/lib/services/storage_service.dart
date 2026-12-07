@@ -4,6 +4,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
 import '../models/gateway.dart';
+import 'crypto_service.dart';
 
 class StorageService {
   static StorageService? _instance;
@@ -19,13 +20,14 @@ class StorageService {
       await data.create(recursive: true);
     }
     _dir = data;
+    await CryptoService.instance.init();
   }
 
   Future<void> setPreference(String key, String value) async {
     final f = _file(key);
     if (f == null) return;
     try {
-      await f.writeAsString(value);
+      await f.writeAsString(await CryptoService.instance.seal(value));
     } catch (_) {}
   }
 
@@ -33,7 +35,9 @@ class StorageService {
     final f = _file(key);
     if (f == null || !f.existsSync()) return defaultValue;
     try {
-      return f.readAsStringSync();
+      final raw = f.readAsStringSync();
+      final value = _openSync(raw);
+      return value ?? defaultValue;
     } catch (_) {
       return defaultValue;
     }
@@ -51,6 +55,18 @@ class StorageService {
     return File('${dir.path}/$key.json');
   }
 
+  /// Synchronously opens a stored value. Sealed envelopes are decrypted
+  /// (blocking; payloads are small). Legacy plaintext passes through as-is.
+  /// Tampered or wrong-key payloads return null instead of corrupted data.
+  String? _openSync(String raw) {
+    if (!CryptoService.isSealed(raw)) return raw; // legacy plaintext
+    try {
+      return CryptoService.instance.openSync(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ---- VpnConfig ----
   Future<bool> saveConfig(VpnConfig config) async {
     final f = _file('vpn_config_${config.id}');
@@ -58,7 +74,8 @@ class StorageService {
       return false;
     }
     try {
-      await f.writeAsString(jsonEncode(config.toJson()));
+      await f.writeAsString(
+          CryptoService.instance.sealSync(jsonEncode(config.toJson())));
       return true;
     } catch (_) {}
     return false;
@@ -69,8 +86,10 @@ class StorageService {
     if (f == null) return null;
     try {
       if (!f.existsSync()) return null;
+      final opened = _openSync(f.readAsStringSync());
+      if (opened == null) return null;
       return VpnConfig.fromJson(
-        jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+        jsonDecode(opened) as Map<String, dynamic>,
       );
     } catch (_) {
       return null;
@@ -92,11 +111,15 @@ class StorageService {
           continue;
         }
         try {
-          final json =
-              jsonDecode(entity.readAsStringSync()) as Map<String, dynamic>;
+          final opened = _openSync(entity.readAsStringSync());
+          if (opened == null) {
+            // Sealed payload not yet decrypted, or tampered — skip.
+            continue;
+          }
+          final json = jsonDecode(opened) as Map<String, dynamic>;
           configs.add(VpnConfig.fromJson(json));
         } catch (_) {
-          // Skip unreadable or corrupted config files
+          // Skip unreadable, corrupted or tampered config files
         }
       }
       return configs;
@@ -135,7 +158,9 @@ class StorageService {
     final f = _file('last_pool_refresh');
     if (f == null || !f.existsSync()) return null;
     try {
-      return DateTime.parse(f.readAsStringSync().trim());
+      final opened = _openSync(f.readAsStringSync());
+      if (opened == null) return null;
+      return DateTime.parse(opened.trim());
     } catch (_) {
       return null;
     }
@@ -145,7 +170,9 @@ class StorageService {
     final f = _file('last_pool_refresh');
     if (f == null) return;
     try {
-      await f.writeAsString(time.toIso8601String());
+      await f.writeAsString(CryptoService.instance.sealSync(
+        time.toIso8601String(),
+      ));
     } catch (_) {}
   }
 
@@ -154,7 +181,8 @@ class StorageService {
     final f = _file('active_gateway');
     if (f == null) return;
     try {
-      await f.writeAsString(jsonEncode(gateway.toJson()));
+      await f.writeAsString(
+          CryptoService.instance.sealSync(jsonEncode(gateway.toJson())));
     } catch (_) {}
   }
 
@@ -163,8 +191,10 @@ class StorageService {
     if (f == null) return null;
     try {
       if (!f.existsSync()) return null;
+      final opened = _openSync(f.readAsStringSync());
+      if (opened == null) return null;
       return Gateway.fromJson(
-        jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+        jsonDecode(opened) as Map<String, dynamic>,
       );
     } catch (_) {
       return null;
@@ -184,7 +214,8 @@ class StorageService {
     final f = _file('hop_config_${hop.id}');
     if (f == null) return;
     try {
-      await f.writeAsString(jsonEncode(hop.toJson()));
+      await f.writeAsString(
+          CryptoService.instance.sealSync(jsonEncode(hop.toJson())));
     } catch (_) {}
   }
 }

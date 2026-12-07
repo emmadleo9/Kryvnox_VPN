@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Data-extraction rules for Android 12+ (API 31+). Backs up nothing from
+     the app's private storage: all Kryvnox files hold VPN credentials. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+    </device-transfer>
+</data-extraction-rules>

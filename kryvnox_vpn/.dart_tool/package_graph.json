@@ -13,7 +13,8 @@
         "flutter",
         "flutter_secure_storage",
         "http",
-        "path_provider"
+        "path_provider",
+        "pointycastle"
       ],
       "devDependencies": [
         "flutter_lints",
@@ -43,6 +44,14 @@
         "stream_channel",
         "test_api",
         "vector_math"
+      ]
+    },
+    {
+      "name": "pointycastle",
+      "version": "4.0.0",
+      "dependencies": [
+        "collection",
+        "convert"
       ]
     },
     {
@@ -561,6 +570,13 @@
         "collection",
         "meta",
         "pub_semver"
+      ]
+    },
+    {
+      "name": "convert",
+      "version": "3.1.2",
+      "dependencies": [
+        "typed_data"
       ]
     }
   ],

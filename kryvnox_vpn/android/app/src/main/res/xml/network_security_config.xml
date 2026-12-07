@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Block all cleartext traffic by default. -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <!-- Only system CAs: user-installed CAs (common MITM tooling)
+                 are not trusted for app traffic. -->
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

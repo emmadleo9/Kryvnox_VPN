@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Intent;
+import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ResultReceiver;
@@ -74,6 +75,16 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.d(TAG, "KryvnoxVpnService onStartCommand");
         if (intent == null) {
+            return START_NOT_STICKY;
+        }
+
+        // The service is exported (required so the system VpnService
+        // framework can bind it), so reject commands from outside our
+        // own package. A third-party app could otherwise push a hostile
+        // tunnel config into this service.
+        if (!isCallerOurs(intent)) {
+            Log.w(TAG, "Rejected VPN command from foreign caller: "
+                    + intent.getAction());
             return START_NOT_STICKY;
         }
 
@@ -354,6 +365,20 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         runtime.start(configText);
         singBoxRuntime = runtime;
         singBoxUp = true;
+    }
+
+    /**
+     * True when the intent came from our own app (MainActivity, a restart,
+     * or the system). A foreign app calling startService runs as a
+     * different UID, so we compare sender UID against our own.
+     */
+    private boolean isCallerOurs(Intent intent) {
+        int callerUid = intent.getIntExtra("android.intent.extra.UID", -1);
+        if (callerUid == getApplicationInfo().uid) {
+            return true;
+        }
+        // Binder.getCallingUid() reflects the startService() sender.
+        return Binder.getCallingUid() == getApplicationInfo().uid;
     }
 
     private ResultReceiver getResultReceiver(Intent intent) {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Prevents config files (which contain VPN credentials, UUIDs and keys)
+  from being included in cloud/device backups or transferred between
+  devices via Android's backup/restore pipeline.
+-->
+<full-backup-content>
+    <exclude domain="file" path="kryvnox_data"/>
+    <exclude domain="file" path="kryvnox_data/"/>
+    <exclude domain="sharedpref" path="FlutterSecureStorage"/>
+    <exclude domain="sharedpref" path="__flutter_secure_storage.xml"/>
+    <exclude domain="external" path="."/>
+</full-backup-content>

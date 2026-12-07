@@ -144,6 +144,9 @@ class FreePoolScraper {
       // DISCARD dead servers: ping == 0 or ping > 5000
       if (ping == null || ping == 0 || ping > 5000) continue;
 
+      // Untrusted feed: cap the base64 profile size before decoding.
+      if (base64Ovpn.isEmpty || base64Ovpn.length > 64 * 1024) continue;
+
       final rawConfig = _decodeBase64Str(base64Ovpn);
       if (rawConfig == null) continue;
 
@@ -186,6 +189,35 @@ class FreePoolScraper {
 
   /// Injects username="vpn", password="vpn" auth-user-pass into a VPNGate
   /// OpenVPN config and ensures the CA cert is embedded. Skips if no CA cert.
+  ///
+  /// Dangerous directives that could execute code, redirect traffic to
+  /// attacker-controlled paths, or alter routing are stripped before the
+  /// config is ever passed to the OpenVPN engine.
+  static const _bannedOvpnDirectives = [
+    'script-security',
+    'up',
+    'down',
+    'ipchange',
+    'route-up',
+    'learn-address',
+    'client-connect',
+    'client-disconnect',
+    'tls-verify',
+    'auth-user-pass-verify',
+    'plugin',
+    'askpass',
+    'auth-retry',
+    'management',
+    'management-client',
+    'management-external-key',
+    'management-hold',
+    'management-up-down',
+    'engine',
+    'http-proxy',
+    'socks-proxy',
+    'config',
+  ];
+
   String? _injectVpngateAuth(String ovpn) {
     final lines = <String>[];
     var hasCa = false;
@@ -195,7 +227,12 @@ class FreePoolScraper {
       if (trimmed.toLowerCase().startsWith('<ca>')) {
         hasCa = true;
       }
-      if (trimmed.toLowerCase().startsWith('auth-user-pass')) {
+      final lower = trimmed.toLowerCase();
+      if (_bannedOvpnDirectives.any(lower.startsWith)) {
+        // Drop attacker-controlled script/proxy/management directives.
+        continue;
+      }
+      if (lower.startsWith('auth-user-pass')) {
         hasAuthUserPass = true;
       }
       lines.add(line);
@@ -233,7 +270,12 @@ class FreePoolScraper {
   }
 
   /// Parse one URI into a VpnConfig using a dedicated parser per scheme.
+  ///
+  /// Enforces a hard size limit: server feeds are untrusted input, and an
+  /// oversized payload could exhaust memory or smuggle extra config text.
   VpnConfig? _parseLink(String uri, VpnSource source) {
+    // Reject oversized / hostile URIs before any parsing work.
+    if (uri.length > 4096) return null;
     final scheme = uri.split('://').first.toLowerCase();
     String? protocol;
     String country = 'Unknown';
@@ -373,6 +415,10 @@ class FreePoolScraper {
     final hash = uri.indexOf('#');
     if (hash > 0) {
       final encodedName = uri.substring(hash + 1);
+      if (encodedName.length > 256) {
+        // Hostile/unreasonably long fragment — drop the config.
+        return null;
+      }
       try {
         name = Uri.decodeComponent(encodedName);
       } on ArgumentError {
