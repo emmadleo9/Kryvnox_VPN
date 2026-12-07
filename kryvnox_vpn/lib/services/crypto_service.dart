@@ -244,6 +244,120 @@ class CryptoService {
   /// Whether [stored] is a sealed envelope rather than legacy plaintext.
   static bool isSealed(String stored) => stored.startsWith('$_magic:');
 
+  // ── Hybrid PQ / P-384 helpers ───────────────────────────────
+
+  Uint8List asciiBytes(String s) => Uint8List.fromList(s.codeUnits);
+
+  Uint8List _hexDecode(String hex) {
+    final out = Uint8List(hex.length ~/ 2);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return out;
+  }
+
+  /// HKDF-SHA256 (RFC 5869).
+  Uint8List _hkdfSha256(Uint8List ikm, Uint8List salt, Uint8List info, int len) {
+    final mac = HMac(SHA256Digest(), 64)..init(KeyParameter(salt));
+    mac.update(ikm, 0, ikm.length);
+    final prk = Uint8List(32);
+    mac.doFinal(prk, 0);
+
+    final out = BytesBuilder();
+    var t = Uint8List(0);
+    var counter = 1;
+    while (out.length < len) {
+      final h = HMac(SHA256Digest(), 64)..init(KeyParameter(prk));
+      h.update(t, 0, t.length);
+      h.update(info, 0, info.length);
+      h.updateUint8(counter);
+      t = Uint8List(32);
+      h.doFinal(t, 0);
+      out.add(t);
+      counter++;
+    }
+    return Uint8List.fromList(out.takeBytes().sublist(0, len));
+  }
+
+  Uint8List _aesGcmSeal(Uint8List key, Uint8List plaintext) {
+    final iv = _randomBytes(_ivLength);
+    final c = GCMBlockCipher(AESEngine())
+      ..init(true, AEADParameters(KeyParameter(key), 16 * 8, iv, Uint8List(0)));
+    final ct = c.process(plaintext);
+    final out = Uint8List(iv.length + ct.length);
+    out.setAll(0, iv);
+    out.setAll(iv.length, ct);
+    return out;
+  }
+
+  Uint8List? _aesGcmOpen(Uint8List key, Uint8List sealed) {
+    if (sealed.length <= _ivLength + 16) return null;
+    try {
+      final c = GCMBlockCipher(AESEngine())
+        ..init(false, AEADParameters(
+          KeyParameter(key), 16 * 8,
+          Uint8List.sublistView(sealed, 0, _ivLength), Uint8List(0)));
+      return c.process(Uint8List.sublistView(sealed, _ivLength));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ── P-384 (secp384r1) helpers ───────────────────────────────
+
+  ECDomainParameters get _p384 => ECDomainParameters('secp384r1');
+
+  AsymmetricKeyPair<PublicKey, PrivateKey> _generateP384KeyPair() {
+    final generator = ECKeyGenerator()
+      ..init(ParametersWithRandom(
+        ECKeyGeneratorParameters(_p384), _random));
+    return generator.generateKeyPair();
+  }
+
+  /// Derives the static P-384 private key from the master key so it never
+  /// needs separate storage — it is bound to the secure-storage master key.
+  ECPrivateKey? _loadP384Private(Uint8List master) {
+    try {
+      final d = BigInt.parse(
+        _hexDecode(_hkdfSha256(master, Uint8List(0),
+            asciiBytes(_hkdfInfoSeedP384), 48)
+            .map((b) => b.toRadixString(16).padLeft(2, '0')).join()),
+        radix: 16,
+      );
+      if (d >= _p384.n || d == BigInt.zero) return null;
+      return ECPrivateKey(d, _p384);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Same derivation as [_loadP384Private], exposed as a public key object.
+  ECPublicKey _loadP384Public(Uint8List master) {
+    final priv = _loadP384Private(master);
+    if (priv == null) {
+      throw StateError('invalid static P-384 key derivation');
+    }
+    return ECPublicKey(_p384.G * priv.d, _p384);
+  }
+
+  ECPublicKey _decodeP384Public(Uint8List encoded) {
+    final q = _p384.curve.decodePoint(encoded);
+    return ECPublicKey(q, _p384);
+  }
+
+  Uint8List _encodeP384Public(ECPublicKey key) {
+    final q = key.Q!;
+    return q.getEncoded(false);
+  }
+
+  Uint8List _ecdhP384(ECPrivateKey priv, ECPublicKey pub) {
+    final agreement = ECDHBasicAgreement()
+      ..init(priv);
+    final shared = agreement.calculateAgreement(pub.Q) as BigInt;
+    final bytes = shared.toRadixString(16).padLeft(48 * 2, '0');
+    return _hexDecode(bytes);
+  }
+
   Uint8List _randomBytes(int n) {
     final out = Uint8List(n);
     for (var i = 0; i < n; i++) {
