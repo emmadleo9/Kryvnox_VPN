@@ -191,6 +191,8 @@ class CryptoService {
   String? openSync(String envelope) {
     final master = _masterKey;
     if (master == null) throw StateError('CryptoService not initialised');
+    // Legacy v1 payloads (plain AES-256-GCM under the master key) still open.
+    if (envelope.startsWith('$_magicV1:')) return _openV1(envelope, master);
     if (!envelope.startsWith('$_magic:')) return null;
     final parts = envelope.split(':');
     if (parts.length != 6) return null;
@@ -243,11 +245,29 @@ class CryptoService {
     }
   }
 
-  /// Async alias for consistency with future async-only implementations.
-  Future<String?> open(String envelope) async => openSync(envelope);
+  /// Opens a legacy `KRYVNOX1:<iv>:<ct>` envelope. These were sealed with
+  /// AES-256-GCM directly under the master key; the master key is shared
+  /// with v2 via the migration in [init], so old data remains readable.
+  String? _openV1(String envelope, Uint8List master) {
+    final parts = envelope.split(':');
+    if (parts.length != 3) return null;
+    try {
+      final iv = base64Decode(parts[1]);
+      if (iv.length != _ivLength) return null;
+      final encrypted = base64Decode(parts[2]);
+      if (encrypted.length <= 16) return null;
+      final cipher = GCMBlockCipher(AESEngine())
+        ..init(false, AEADParameters(KeyParameter(master), 16 * 8, iv, Uint8List(0)));
+      return utf8.decode(cipher.process(encrypted), allowMalformed: false);
+    } catch (_) {
+      return null;
+    }
+  }
 
-  /// Whether [stored] is a sealed envelope rather than legacy plaintext.
-  static bool isSealed(String stored) => stored.startsWith('$_magic:');
+  /// Whether [stored] is a sealed envelope (current or legacy format)
+  /// rather than legacy plaintext.
+  static bool isSealed(String stored) =>
+      stored.startsWith('$_magic:') || stored.startsWith('$_magicV1:');
 
   // ── Hybrid PQ / P-384 helpers ───────────────────────────────
 
