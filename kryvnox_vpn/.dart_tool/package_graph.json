@@ -24,7 +24,7 @@
     },
     {
       "name": "flutter_lints",
-      "version": "4.0.0",
+      "version": "6.0.0",
       "dependencies": [
         "lints"
       ]
@@ -87,6 +87,11 @@
       ]
     },
     {
+      "name": "cupertino_icons",
+      "version": "2.0.0",
+      "dependencies": []
+    },
+    {
       "name": "flutter",
       "version": "0.0.0",
       "dependencies": [
@@ -98,11 +103,6 @@
         "sky_engine",
         "vector_math"
       ]
-    },
-    {
-      "name": "lints",
-      "version": "4.0.0",
-      "dependencies": []
     },
     {
       "name": "test_api",
@@ -255,8 +255,8 @@
       ]
     },
     {
-      "name": "cupertino_icons",
-      "version": "1.0.9",
+      "name": "lints",
+      "version": "6.1.0",
       "dependencies": []
     },
     {
