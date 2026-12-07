@@ -1,0 +1,1 @@
+D:\Kryvnox\ VPN\native\kryvnox_core\target\release\kryvnox_core.dll: D:\Kryvnox\ VPN\native\kryvnox_core\src\lib.rs D:\Kryvnox\ VPN\native\kryvnox_core\src\prober.rs D:\Kryvnox\ VPN\native\kryvnox_core\src\storage.rs D:\Kryvnox\ VPN\native\kryvnox_core\src\win_net.rs

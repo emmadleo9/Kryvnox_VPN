@@ -1,15 +1,25 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"os"
 	"os/signal"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
+
+	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/option"
+	singjson "github.com/sagernet/sing/common/json"
 )
 
 type DaemonMessage struct {
@@ -18,48 +28,121 @@ type DaemonMessage struct {
 }
 
 type ConnectRequest struct {
-	Protocol string `json:"protocol"`
-	Config   string `json:"config"`
+	Protocol   string `json:"protocol"`
+	Config     string `json:"config"`
+	KillSwitch *bool  `json:"killSwitch,omitempty"`
+	IPv6Block  *bool  `json:"ipv6Block,omitempty"`
+	DoH        *bool  `json:"doh,omitempty"`
+	Bypass     bool   `json:"bypass,omitempty"`
+}
+
+type RotateRequest struct {
+	Config string `json:"config"`
+}
+
+type KillSwitchRequest struct {
+	Enabled   bool `json:"enabled"`
+	IPv6Block bool `json:"ipv6Block"`
+}
+
+type BypassRequest struct {
+	Bypass bool `json:"bypass"`
 }
 
 type ConnectResponse struct {
-	Success    bool   `json:"success"`
-	Error      string `json:"error,omitempty"`
-	GatewayIP  string `json:"gateway_ip,omitempty"`
+	Success  bool   `json:"success"`
+	Protocol string `json:"protocol,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 type StatusResponse struct {
 	Connected bool   `json:"connected"`
+	Running   bool   `json:"running"`
 	Protocol  string `json:"protocol,omitempty"`
-	Country   string `json:"country,omitempty"`
+	Status    string `json:"status,omitempty"`
 	Uptime    string `json:"uptime,omitempty"`
 }
 
-var (
-	connected   = false
-	currentProto = ""
-	startTime   time.Time
-	cancelConn  context.CancelFunc
-)
+type TrafficStatsResponse struct {
+	Success bool   `json:"success"`
+	RxBytes uint64 `json:"rxBytes"`
+	TxBytes uint64 `json:"txBytes"`
+	Error   string `json:"error,omitempty"`
+}
+
+type engineState struct {
+	mu           sync.Mutex
+	instance     *box.Box
+	connected    bool
+	currentProto string
+	lastRawCfg   string
+	startTime    time.Time
+	killSwitch   bool
+	ipv6Block    bool
+	doh          bool
+	bypassApp    bool
+	serverIPs    []string
+}
+
+var state = &engineState{
+	killSwitch: true,
+	ipv6Block:  true,
+	doh:        true,
+}
+
+var writeMu sync.Mutex
 
 func main() {
 	log.SetFlags(0)
 	log.SetOutput(os.Stderr)
 
+	connectBack := flag.String("connect-back", "", "loopback host:port for authenticated elevated IPC")
+	token := flag.String("token", "", "session authentication token for --connect-back")
+	flag.Parse()
+
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigChan
-		disconnectVPN()
+		stopTunnel()
 		os.Exit(0)
 	}()
 
-	decoder := json.NewDecoder(os.Stdin)
-	encoder := json.NewEncoder(os.Stdout)
+	var reader io.Reader = os.Stdin
+	var writer io.Writer = os.Stdout
 
-	for {
+	if *connectBack != "" {
+		conn, err := net.DialTimeout("tcp", *connectBack, 10*time.Second)
+		if err != nil {
+			log.Fatalf("connect-back failed: %v", err)
+		}
+		defer conn.Close()
+		reader = conn
+		writer = conn
+
+		// Authenticate immediately using the per-session random secret token.
+		authBytes, _ := json.Marshal(map[string]any{
+			"type": "auth",
+			"payload": map[string]any{
+				"token":    *token,
+				"elevated": isElevated(),
+			},
+		})
+		_, _ = fmt.Fprintln(writer, string(authBytes))
+	}
+
+	encoder := json.NewEncoder(writer)
+	scanner := bufio.NewScanner(reader)
+	// Support large sing-box / OpenVPN configs (up to 4 MB per JSON line).
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
 		var msg DaemonMessage
-		if err := decoder.Decode(&msg); err != nil {
+		if err := json.Unmarshal([]byte(line), &msg); err != nil {
 			log.Printf("decode error: %v", err)
 			continue
 		}
@@ -74,179 +157,299 @@ func main() {
 			handleConnect(encoder, req)
 
 		case "disconnect":
-			disconnectVPN()
+			stopTunnel()
 			sendResponse(encoder, "disconnect", ConnectResponse{Success: true})
 
-		case "status":
-			resp := StatusResponse{
-				Connected: connected,
-				Protocol:  currentProto,
-				Country:   "",
-				Uptime:    "",
-			}
-			if connected && !startTime.IsZero() {
-				resp.Uptime = time.Since(startTime).Round(time.Second).String()
-			}
-			sendResponse(encoder, "status", resp)
-
 		case "rotate":
-			disconnectVPN()
-			time.Sleep(500 * time.Millisecond)
-			sendResponse(encoder, "rotate", ConnectResponse{Success: true})
+			var req RotateRequest
+			_ = json.Unmarshal(msg.Payload, &req)
+			handleRotate(encoder, req)
+
+		case "status", "singbox_status":
+			resp := currentStatus()
+			respType := "status"
+			if msg.Type == "singbox_status" {
+				respType = "singbox_status"
+			}
+			sendResponse(encoder, respType, resp)
+
+		case "traffic_stats":
+			rx, tx, err := getTunStats(defaultTunAlias)
+			if err != nil {
+				sendResponse(encoder, "traffic_stats", TrafficStatsResponse{
+					Success: false,
+					Error:   err.Error(),
+				})
+			} else {
+				sendResponse(encoder, "traffic_stats", TrafficStatsResponse{
+					Success: true,
+					RxBytes: rx,
+					TxBytes: tx,
+				})
+			}
+
+		case "set_kill_switch":
+			var req KillSwitchRequest
+			if err := json.Unmarshal(msg.Payload, &req); err == nil {
+				applyKillSwitchLive(req.Enabled, req.IPv6Block)
+			}
+			sendResponse(encoder, "set_kill_switch", ConnectResponse{Success: true})
+
+		case "set_network_bypass":
+			var req BypassRequest
+			if err := json.Unmarshal(msg.Payload, &req); err == nil {
+				handleBypassChange(req.Bypass)
+			}
+			sendResponse(encoder, "set_network_bypass", ConnectResponse{Success: true})
 
 		case "shutdown":
-			disconnectVPN()
+			stopTunnel()
+			sendResponse(encoder, "shutdown", ConnectResponse{Success: true})
 			os.Exit(0)
 
 		default:
 			log.Printf("unknown message type: %s", msg.Type)
 		}
 	}
+
+	// Clean up tunnel and WFP filters if IPC stream closes unexpectedly.
+	stopTunnel()
+}
+
+func startSingBoxInstance(protocol, rawConfig string, opts tunBuildOptions) error {
+	configBytes, serverIPs, err := buildSingBoxJSON(protocol, rawConfig, opts)
+	if err != nil {
+		return err
+	}
+
+	ctx := include.Context(context.Background())
+	parsedOpts, err := singjson.UnmarshalExtendedContext[option.Options](ctx, configBytes)
+	if err != nil {
+		return fmt.Errorf("parse sing-box options: %w", err)
+	}
+
+	instance, err := box.New(box.Options{
+		Context: ctx,
+		Options: parsedOpts,
+	})
+	if err != nil {
+		return fmt.Errorf("create sing-box engine: %w", err)
+	}
+
+	if err := instance.Start(); err != nil {
+		_ = instance.Close()
+		return fmt.Errorf("start sing-box engine: %w", err)
+	}
+
+	state.mu.Lock()
+	state.instance = instance
+	state.connected = true
+	state.currentProto = protocol
+	state.lastRawCfg = rawConfig
+	state.startTime = time.Now()
+	state.serverIPs = serverIPs
+	ks := state.killSwitch
+	v6 := state.ipv6Block
+	state.mu.Unlock()
+
+	if ks {
+		if err := enableKillSwitch(defaultTunAlias, strings.Join(serverIPs, ","), v6); err != nil {
+			log.Printf("kill switch warning: %v", err)
+		}
+	}
+	return nil
+}
+
+func stopTunnel() {
+	state.mu.Lock()
+	inst := state.instance
+	state.instance = nil
+	state.connected = false
+	state.currentProto = ""
+	state.startTime = time.Time{}
+	state.serverIPs = nil
+	state.mu.Unlock()
+
+	if err := disableKillSwitch(); err != nil {
+		log.Printf("kill switch disable warning: %v", err)
+	}
+	if inst != nil {
+		_ = inst.Close()
+	}
 }
 
 func handleConnect(encoder *json.Encoder, req ConnectRequest) {
-	if connected {
-		disconnectVPN()
-		time.Sleep(300 * time.Millisecond)
+	stopTunnel()
+
+	ks := true
+	if req.KillSwitch != nil {
+		ks = *req.KillSwitch
+	}
+	v6 := true
+	if req.IPv6Block != nil {
+		v6 = *req.IPv6Block
+	}
+	doh := true
+	if req.DoH != nil {
+		doh = *req.DoH
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancelConn = cancel
+	state.mu.Lock()
+	state.killSwitch = ks
+	state.ipv6Block = v6
+	state.doh = doh
+	state.bypassApp = req.Bypass
+	state.mu.Unlock()
 
-	go func() {
-		success := attemptConnection(ctx, req.Protocol, req.Config)
-		connected = success
-		if success {
-			currentProto = req.Protocol
-			startTime = time.Now()
-		} else {
-			currentProto = ""
-			startTime = time.Time{}
+	if !isElevated() {
+		sendResponse(encoder, "connect", ConnectResponse{
+			Success: false,
+			Error:   "Administrator privileges are required to create the Windows TUN adapter.",
+		})
+		return
+	}
+
+	opts := tunBuildOptions{
+		BlockIPv6: v6,
+		DoH:       doh,
+		BypassApp: req.Bypass,
+	}
+	if err := startSingBoxInstance(req.Protocol, req.Config, opts); err != nil {
+		stopTunnel()
+		sendResponse(encoder, "connect", ConnectResponse{
+			Success: false,
+			Error:   err.Error(),
+		})
+		return
+	}
+
+	sendResponse(encoder, "connect", ConnectResponse{
+		Success:  true,
+		Protocol: req.Protocol,
+	})
+}
+
+func handleRotate(encoder *json.Encoder, req RotateRequest) {
+	if strings.TrimSpace(req.Config) == "" {
+		stopTunnel()
+		sendResponse(encoder, "rotate", ConnectResponse{Success: true})
+		return
+	}
+
+	state.mu.Lock()
+	oldInst := state.instance
+	opts := tunBuildOptions{
+		BlockIPv6: state.ipv6Block,
+		DoH:       state.doh,
+		BypassApp: state.bypassApp,
+	}
+	ks := state.killSwitch
+	v6 := state.ipv6Block
+	state.instance = nil
+	state.mu.Unlock()
+
+	// Disable kill switch briefly only if needed to resolve new endpoint hostnames,
+	// or resolve hostnames before swapping. Keep old instance closed before opening Wintun.
+	if oldInst != nil {
+		_ = oldInst.Close()
+		time.Sleep(150 * time.Millisecond)
+	}
+	if ks {
+		_ = disableKillSwitch()
+	}
+
+	if err := startSingBoxInstance("singbox", req.Config, opts); err != nil {
+		if ks {
+			_ = enableKillSwitch(defaultTunAlias, "", v6)
 		}
+		sendResponse(encoder, "rotate", ConnectResponse{
+			Success: false,
+			Error:   err.Error(),
+		})
+		return
+	}
 
-		resp := ConnectResponse{Success: success}
-		if !success {
-			resp.Error = "connection failed"
+	sendResponse(encoder, "rotate", ConnectResponse{
+		Success:  true,
+		Protocol: "singbox",
+	})
+}
+
+func applyKillSwitchLive(enabled, blockIPv6 bool) {
+	state.mu.Lock()
+	state.killSwitch = enabled
+	state.ipv6Block = blockIPv6
+	connected := state.connected
+	ips := append([]string(nil), state.serverIPs...)
+	state.mu.Unlock()
+
+	if !connected {
+		return
+	}
+	if enabled {
+		if err := enableKillSwitch(defaultTunAlias, strings.Join(ips, ","), blockIPv6); err != nil {
+			log.Printf("enable kill switch live error: %v", err)
 		}
-		sendResponse(encoder, "connect", resp)
-	}()
+	} else {
+		_ = disableKillSwitch()
+	}
 }
 
-func attemptConnection(ctx context.Context, protocol, config string) bool {
-	if config == "" {
-		return false
+func handleBypassChange(bypass bool) {
+	state.mu.Lock()
+	changed := state.bypassApp != bypass
+	state.bypassApp = bypass
+	connected := state.connected
+	proto := state.currentProto
+	rawCfg := state.lastRawCfg
+	opts := tunBuildOptions{
+		BlockIPv6: state.ipv6Block,
+		DoH:       state.doh,
+		BypassApp: bypass,
 	}
+	inst := state.instance
+	state.mu.Unlock()
 
-	if protocol == "wireguard" {
-		return validateWireGuard(config)
+	if !changed || !connected || rawCfg == "" {
+		return
 	}
-
-	log.Printf("protocol %s not yet implemented in daemon", protocol)
-	return false
+	if inst != nil {
+		_ = inst.Close()
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err := startSingBoxInstance(proto, rawCfg, opts); err != nil {
+		log.Printf("bypass reload failed: %v", err)
+	}
 }
 
-func validateWireGuard(config string) bool {
-	hasInterface := containsSection(config, "Interface")
-	hasPeer := containsSection(config, "Peer")
-
-	if !hasInterface || !hasPeer {
-		log.Printf("WireGuard config missing [Interface] or [Peer] section")
-		return false
+func currentStatus() StatusResponse {
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	running := state.connected && state.instance != nil
+	statusStr := "STOPPED"
+	if running {
+		statusStr = "RUNNING"
 	}
-
-	endpoint := extractValue(config, "Endpoint")
-	if endpoint == "" {
-		log.Printf("WireGuard config missing Endpoint")
-		return false
+	uptime := ""
+	if running && !state.startTime.IsZero() {
+		uptime = time.Since(state.startTime).Round(time.Second).String()
 	}
-
-	host, portStr, err := net.SplitHostPort(endpoint)
-	if err != nil {
-		log.Printf("invalid endpoint %s: %v", endpoint, err)
-		return false
+	return StatusResponse{
+		Connected: running,
+		Running:   running,
+		Protocol:  state.currentProto,
+		Status:    statusStr,
+		Uptime:    uptime,
 	}
-
-	port := 0
-	fmt.Sscanf(portStr, "%d", &port)
-	if port <= 0 || port > 65535 {
-		log.Printf("invalid port %s", portStr)
-		return false
-	}
-
-	_ = host
-	log.Printf("WireGuard config validated: endpoint=%s", endpoint)
-	return true
 }
 
-func containsSection(config, section string) bool {
-	for _, line := range splitLines(config) {
-		trimmed := trimSpace(line)
-		if trimmed == "["+section+"]" {
-			return true
-		}
-	}
-	return false
-}
-
-func extractValue(config, key string) string {
-	for _, line := range splitLines(config) {
-		trimmed := trimSpace(line)
-		if startsWith(trimmed, key+"=") {
-			return trimSpace(trimmed[len(key+"="):])
-		}
-	}
-	return ""
-}
-
-func splitLines(s string) []string {
-	var result []string
-	current := ""
-	for _, r := range s {
-		if r == '\n' {
-			result = append(result, current)
-			current = ""
-		} else if r != '\r' {
-			current += string(r)
-		}
-	}
-	if current != "" {
-		result = append(result, current)
-	}
-	return result
-}
-
-func trimSpace(s string) string {
-	start := 0
-	end := len(s)
-	for start < end && (s[start] == ' ' || s[start] == '\t') {
-		start++
-	}
-	for end > start && (s[end-1] == ' ' || s[end-1] == '\t') {
-		end--
-	}
-	return s[start:end]
-}
-
-func startsWith(s, prefix string) bool {
-	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
-}
-
-func disconnectVPN() {
-	if cancelConn != nil {
-		cancelConn()
-		cancelConn = nil
-	}
-	connected = false
-	currentProto = ""
-	startTime = time.Time{}
-	log.Printf("VPN disconnected")
-}
-
-func sendResponse(encoder *json.Encoder, msgType string, payload interface{}) {
+func sendResponse(encoder *json.Encoder, msgType string, payload any) {
 	payloadBytes, _ := json.Marshal(payload)
 	resp := DaemonMessage{
 		Type:    msgType + "_response",
 		Payload: payloadBytes,
 	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
 	_ = encoder.Encode(resp)
 }
