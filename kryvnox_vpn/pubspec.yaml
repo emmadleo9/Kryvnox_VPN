@@ -16,6 +16,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   cryptography: ^2.9.0
   pointycastle: ^4.0.0
+  cipherlib: ^0.7.2
 
 dev_dependencies:
   flutter_test:
