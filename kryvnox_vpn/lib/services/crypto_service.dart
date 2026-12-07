@@ -39,6 +39,7 @@ class CryptoService {
   static set instanceForTest(CryptoService? value) => _instance = value;
 
   static const String _magic = 'KRYVNOX2';
+  static const String _magicV1 = 'KRYVNOX1';
   static const int _ivLength = 12;
   static const int _keyBytes = 32;
   static const String _masterKeyName = 'kryvnox_master_key_v2';
