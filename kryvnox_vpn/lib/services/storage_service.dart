@@ -335,6 +335,81 @@ class StorageService {
     } catch (_) {}
   }
 
+  /// Re-seals all stored configs and preferences under a fresh master key.
+  Future<int> rotateKeys() async {
+    var count = 0;
+    if (_vaultHandle > 0) {
+      final configs = getAllConfigs();
+      const kvKeys = [
+        'pref_connection_mode',
+        'pref_preset',
+        'pref_kill_switch',
+        'pref_doh',
+        'pref_ipv6_block',
+        'pref_rotation_paused',
+        'pref_manual_protocol',
+        'last_pool_refresh',
+        'active_gateway',
+      ];
+      final kvSnapshot = <String, String>{};
+      for (final k in kvKeys) {
+        final v = KryvnoxCoreFfi.instance.getKv(_vaultHandle, k);
+        if (v != null) kvSnapshot[k] = v;
+      }
+
+      KryvnoxCoreFfi.instance.wipeVault(_vaultHandle);
+      KryvnoxCoreFfi.instance.closeVault(_vaultHandle);
+      _vaultHandle = 0;
+
+      await CryptoService.instance.rotateMasterKey();
+      final newKey = CryptoService.instance.deriveVaultKey();
+      final dir = _dir;
+      if (newKey != null && dir != null) {
+        try {
+          _vaultHandle = KryvnoxCoreFfi.instance
+              .openVault('${dir.path}/kryvnox_vault.db', newKey);
+        } finally {
+          CryptoService.zero(newKey);
+        }
+      }
+      if (_vaultHandle > 0) {
+        count += await saveConfigsBatch(configs);
+        for (final entry in kvSnapshot.entries) {
+          if (KryvnoxCoreFfi.instance
+              .setKv(_vaultHandle, entry.key, entry.value)) {
+            count++;
+          }
+        }
+      }
+      return count;
+    }
+
+    final dir = _dir;
+    if (dir == null || !dir.existsSync()) {
+      await CryptoService.instance.rotateMasterKey();
+      return 0;
+    }
+    final plaintexts = <File, String>{};
+    for (final entity in dir.listSync()) {
+      if (entity is! File || !entity.path.endsWith('.json')) continue;
+      try {
+        final opened = _openSync(entity.readAsStringSync());
+        if (opened != null) {
+          plaintexts[entity] = opened;
+        }
+      } catch (_) {}
+    }
+    await CryptoService.instance.rotateMasterKey();
+    for (final entry in plaintexts.entries) {
+      try {
+        await entry.key
+            .writeAsString(CryptoService.instance.sealSync(entry.value));
+        count++;
+      } catch (_) {}
+    }
+    return count;
+  }
+
   /// Clears all persisted configs, preferences, keys, and SQLite vault data.
   Future<void> wipeAll() async {
     if (_vaultHandle > 0) {
