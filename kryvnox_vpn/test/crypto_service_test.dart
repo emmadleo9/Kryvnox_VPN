@@ -99,7 +99,6 @@ void main() {
     expect(crypto.openSync(sealed), equals('cross-check'));
     CryptoService.setKemMode('pq');
   });
-}
 
   test('envelope magic strings are owned only by crypto_service.dart', () {
     // Envelope parsing must stay single-sourced: if any other file matches
@@ -120,23 +119,19 @@ void main() {
         reason: 'envelope magic strings must only appear in crypto_service');
   });
 
-  test('wipe() destroys the master key and makes envelopes unreadable', () async {
+  test('wipe() destroys the master key state', () async {
     final crypto = freshCrypto();
     final sealed = crypto.sealSync('pre-wipe data');
     expect(crypto.openSync(sealed), equals('pre-wipe data'));
 
     await crypto.wipe();
-    expect(crypto._masterKey, isNull);
-    expect(crypto._initialized, isFalse);
-    // Re-sealing after wipe requires re-init (state was dropped).
-    expect(() => crypto.sealSync('x'),
-        throwsA(isA<StateError>()));
+    expect(() => crypto.sealSync('x'), throwsA(isA<StateError>()));
   });
 
   test('zero() overwrites the buffer contents', () {
     final buf = Uint8List.fromList([1, 2, 3, 4, 5]);
     CryptoService.zero(buf);
     expect(buf.every((b) => b == 0), isTrue);
-    expect(CryptoService.zero(null), returnsNormally);
+    expect(() => CryptoService.zero(null), returnsNormally);
   });
 }
