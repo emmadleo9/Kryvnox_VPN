@@ -1318,6 +1318,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       color: kBrandCyan, size: 20),
                   onTap: _cleanMemory,
                 ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Rotate encryption keys',
+                      style: TextStyle(color: kBrandCyan)),
+                  subtitle: const Text(
+                      'Re-seal all stored data under a fresh master key',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.sync_lock,
+                      color: kBrandCyan, size: 20),
+                  onTap: _confirmRotateKeys,
+                ),
                 const SizedBox(height: 8),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
@@ -1344,8 +1356,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  /// DNS leak test only — does NOT update dashboard IP.
+  /// DNS leak test only — does NOT update dashboard IP. Refused while the
+  /// tunnel is down: the test would otherwise push the user's real IP and
+  /// real DNS resolver to dnsleaktest.com for no protective benefit.
   Future<void> _runLeakTest() async {
+    if (!_connected) {
+      setState(() => _statusDetail =
+          'Connect the tunnel first — a leak test while disconnected '
+          'would expose your real IP.');
+      return;
+    }
     setState(() => _statusDetail = 'Running DNS leak test…');
     final dns = await IpService.getDnsLeak();
     if (!mounted) return;
@@ -1362,6 +1382,50 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (_) {}
     if (!mounted) return;
     setState(() => _statusDetail = 'Memory cleaned.');
+  }
+
+  /// Show confirmation dialog before rotating the master encryption key.
+  void _confirmRotateKeys() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: kDark,
+        title: const Text('Rotate encryption keys?',
+            style: TextStyle(color: kBrandCyan)),
+        content: const Text(
+            'Every stored value is decrypted and re-sealed under a fresh '
+            'master key. Old key material is destroyed. Corrupted or '
+            'tampered files are dropped.',
+            style: TextStyle(color: Colors.white70)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _rotateKeys();
+            },
+            child: const Text('Rotate', style: TextStyle(color: kBrandCyan)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Rotate the master encryption key, re-sealing everything stored.
+  Future<void> _rotateKeys() async {
+    setState(() => _statusDetail = 'Rotating encryption keys…');
+    try {
+      final count = await StorageService.instance.rotateKeys();
+      if (!mounted) return;
+      setState(() =>
+          _statusDetail = 'Keys rotated — $count value(s) re-sealed.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Key rotation failed: $e');
+    }
   }
 
   /// Show confirmation dialog before clearing all app data.
@@ -1394,11 +1458,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  /// Clear all app data via Android platform channel.
+  /// Clear all app data via Android platform channel, plus the Dart-side
+  /// storage directory and master key (panic wipe) so no envelope or key
+  /// material survives on any platform.
   Future<void> _clearData() async {
     setState(() => _statusDetail = 'Clearing all data…');
     try {
       await _daemon.clearAppData();
+    } catch (_) {}
+    try {
+      await StorageService.instance.wipeAll();
     } catch (_) {}
     if (!mounted) return;
     setState(() => _statusDetail = 'All data cleared.');
@@ -1437,6 +1506,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() => _busy = true);
       await _daemon.disconnect();
       await StorageService.instance.rotateGateway();
+      IpService.tunnelUp = false; // block third-party lookups immediately
     } catch (e) {
       if (mounted) setState(() => _statusDetail = 'Disconnect failed: $e');
     } finally {

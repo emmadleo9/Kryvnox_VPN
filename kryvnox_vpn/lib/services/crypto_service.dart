@@ -174,6 +174,8 @@ class CryptoService {
         Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
       ));
     final encrypted = cipher.process(Uint8List.fromList(utf8.encode(plaintext)));
+    // Best-effort scrub of the per-payload CEK now that the cipher is done.
+    zero(cek);
     return '$_magic:$kemId'
         ':${base64Encode(salt)}'
         ':${base64Encode(iv)}'
@@ -237,7 +239,9 @@ class CryptoService {
           Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
         ));
       final clear = cipher.process(encrypted);
-      return utf8.decode(clear, allowMalformed: false);
+      final plaintext = utf8.decode(clear, allowMalformed: false);
+      zero(cek);
+      return plaintext;
     } on InvalidCipherTextException {
       return null; // tampered / wrong key
     } catch (_) {
@@ -392,9 +396,53 @@ class CryptoService {
     return out;
   }
 
+  /// Best-effort overwrite of secret key material held in memory. Dart's GC
+  /// can move/keep copies, so this is not a guarantee, but it shrinks the
+  /// window in which raw keys linger in the heap after [dispose]/[wipe].
+  static void zero(Uint8List? secret) {
+    if (secret == null) return;
+    for (var i = 0; i < secret.length; i++) {
+      secret[i] = 0;
+    }
+  }
+
+  /// Releases key material without touching persisted state. A subsequent
+  /// [init] reloads the same master key from secure storage.
   void dispose() {
+    zero(_masterKey);
     _masterKey = null;
     _initialized = false;
+  }
+
+  /// PANIC WIPE: destroys the master key in secure storage and zeroes the
+  /// in-memory copy. Every sealed envelope (KRYVNOX1 and KRYVNOX2) becomes
+  /// permanently unreadable — ciphertext on disk survives but is inert.
+  /// Callers should delete the sealed files themselves right after.
+  Future<void> wipe() async {
+    try {
+      await _storage.delete(key: _masterKeyName);
+      await _storage.delete(key: _masterKeyNameV1);
+    } catch (_) {
+      // Storage may be unavailable; still drop the in-memory key below so a
+      // subsequent process cannot use what this instance holds.
+    }
+    zero(_masterKey);
+    _masterKey = null;
+    _initialized = false;
+  }
+
+  /// KEY ROTATION: generates a fresh master key, but first re-seals nothing —
+  /// old envelopes were protected under the previous key and will no longer
+  /// open. The caller MUST re-seal (or intentionally discard) existing data
+  /// between calling this and continuing to use the service. This is the
+  /// correct primitive for a "rotate keys" action: old key → gone, data
+  /// re-encrypted by the storage layer.
+  Future<void> rotateMasterKey() async {
+    final fresh = base64Encode(_randomBytes(_keyBytes));
+    await _storage.write(key: _masterKeyName, value: fresh);
+    zero(_masterKey);
+    _masterKey = Uint8List.fromList(base64Decode(fresh));
+    _initialized = true;
   }
 }
 

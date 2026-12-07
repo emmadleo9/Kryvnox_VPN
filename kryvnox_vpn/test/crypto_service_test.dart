@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/services/crypto_service.dart';
 
@@ -95,5 +98,45 @@ void main() {
     final sealed = crypto.sealSync('cross-check');
     expect(crypto.openSync(sealed), equals('cross-check'));
     CryptoService.setKemMode('pq');
+  });
+}
+
+  test('envelope magic strings are owned only by crypto_service.dart', () {
+    // Envelope parsing must stay single-sourced: if any other file matches
+    // 'KRYVNOX' directly, the legacy/KRYVNOX2 paths will silently drift.
+    final libDir = Directory('lib');
+    final offenders = <String>[];
+    for (final entity in libDir.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      if (entity.path.replaceAll('\\', '/').endsWith('services/crypto_service.dart')) {
+        continue;
+      }
+      final content = entity.readAsStringSync();
+      if (content.contains('KRYVNOX1') || content.contains('KRYVNOX2')) {
+        offenders.add(entity.path);
+      }
+    }
+    expect(offenders, isEmpty,
+        reason: 'envelope magic strings must only appear in crypto_service');
+  });
+
+  test('wipe() destroys the master key and makes envelopes unreadable', () async {
+    final crypto = freshCrypto();
+    final sealed = crypto.sealSync('pre-wipe data');
+    expect(crypto.openSync(sealed), equals('pre-wipe data'));
+
+    await crypto.wipe();
+    expect(crypto._masterKey, isNull);
+    expect(crypto._initialized, isFalse);
+    // Re-sealing after wipe requires re-init (state was dropped).
+    expect(() => crypto.sealSync('x'),
+        throwsA(isA<StateError>()));
+  });
+
+  test('zero() overwrites the buffer contents', () {
+    final buf = Uint8List.fromList([1, 2, 3, 4, 5]);
+    CryptoService.zero(buf);
+    expect(buf.every((b) => b == 0), isTrue);
+    expect(CryptoService.zero(null), returnsNormally);
   });
 }

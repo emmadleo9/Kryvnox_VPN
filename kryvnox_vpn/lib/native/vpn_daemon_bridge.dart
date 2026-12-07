@@ -65,6 +65,10 @@ class VpnDaemonBridge {
           .transform(const LineSplitter())
           .listen((line) {
         if (line.isEmpty) return;
+        if (line.length > _maxMessageLength) {
+          debugPrint('Daemon: dropped oversized line (${line.length} bytes)');
+          return;
+        }
         try {
           final msg = jsonDecode(line) as Map<String, dynamic>;
           if (!_stdout.isClosed) {
@@ -103,6 +107,10 @@ class VpnDaemonBridge {
   void _handleDaemonMessage(Map<String, dynamic> msg) {
     final type = msg['type'] as String?;
     final payload = msg['payload'] as Map<String, dynamic>?;
+    if (!_validateMessage(type, payload)) {
+      debugPrint('Daemon: rejected malformed message: $msg');
+      return;
+    }
 
     switch (type) {
       case 'connect_response':
@@ -138,6 +146,44 @@ class VpnDaemonBridge {
       case 'rotate_response':
         break;
     }
+  }
+
+  /// Maximum accepted daemon message size — a safety cap against a runaway
+  /// or compromised daemon flooding the JSON decoder.
+  static const int _maxMessageLength = 64 * 1024;
+
+  /// Strict schema for daemon messages. Only whitelisted message types with
+  /// correctly-typed, size-limited fields reach the state handlers; anything
+  /// else is dropped at the boundary instead of flowing into app state.
+  bool _validateMessage(String? type, Map<String, dynamic>? payload) {
+    if (type == null || payload == null) return false;
+    const allowedTypes = {
+      'connect_response',
+      'disconnect_response',
+      'status_response',
+      'rotate_response',
+    };
+    if (!allowedTypes.contains(type)) return false;
+    if (payload.length > 16) return false;
+
+    bool hasString(String key) {
+      final v = payload[key];
+      return v == null || (v is String && v.length <= 4096);
+    }
+
+    switch (type) {
+      case 'connect_response':
+        return payload['success'] is bool && hasString('error') &&
+            hasString('protocol');
+      case 'disconnect_response':
+        return payload.isEmpty;
+      case 'status_response':
+        return payload['connected'] is bool && hasString('protocol') &&
+            hasString('uptime');
+      case 'rotate_response':
+        return true;
+    }
+    return false;
   }
 
   Future<void> _send(Map<String, dynamic> message) async {

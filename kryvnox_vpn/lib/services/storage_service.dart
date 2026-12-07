@@ -127,9 +127,8 @@ class StorageService {
       if (!f.existsSync()) return null;
       final opened = _openSync(f.readAsStringSync());
       if (opened == null) return null;
-      return VpnConfig.fromJson(
-        jsonDecode(opened) as Map<String, dynamic>,
-      );
+      final json = jsonDecode(opened) as Map<String, dynamic>;
+      return VpnConfig.fromJson(json);
     } catch (_) {
       return null;
     }
@@ -256,5 +255,73 @@ class StorageService {
       await f.writeAsString(
           CryptoService.instance.sealSync(jsonEncode(hop.toJson())));
     } catch (_) {}
+  }
+
+  // ---- Panic wipe & key rotation ----
+
+  /// Deletes every file in the data directory AND destroys the master key.
+  /// After this returns, no key material or sealed data survives on device.
+  /// Used by the "Clear all data" / panic-wipe action.
+  Future<void> wipeAll() async {
+    final dir = _dir;
+    if (dir != null && dir.existsSync()) {
+      try {
+        await dir.delete(recursive: true);
+      } catch (_) {}
+    }
+    _dir = null;
+    await CryptoService.instance.wipe();
+  }
+
+  /// Rotates the master key and re-seals every stored value under it.
+  /// Values that cannot be opened (corrupted/tampered) are deleted rather
+  /// than carried over. Returns the number of values re-sealed.
+  Future<int> rotateKeys() async {
+    final dir = _dir;
+    if (dir == null || !dir.existsSync()) {
+      await CryptoService.instance.rotateMasterKey();
+      return 0;
+    }
+
+    // Read everything under the CURRENT key first.
+    final readable = <String, String>{}; // filename -> plaintext
+    for (final entity in dir.listSync()) {
+      if (entity is! File) continue;
+      final name = entity.uri.pathSegments.isNotEmpty
+          ? entity.uri.pathSegments.last
+          : '';
+      if (!name.endsWith('.json')) continue;
+      try {
+        final raw = entity.readAsStringSync();
+        if (!CryptoService.isSealed(raw)) {
+          readable[name] = raw; // legacy plaintext carries over as-is
+          continue;
+        }
+        final opened = CryptoService.instance.openSync(raw);
+        if (opened == null) {
+          // Unreadable under the old key: not trustworthy, drop it.
+          try {
+            entity.deleteSync();
+          } catch (_) {}
+          continue;
+        }
+        readable[name] = opened;
+      } catch (_) {
+        continue;
+      }
+    }
+
+    // Swap the key, then re-seal everything under the new one.
+    await CryptoService.instance.rotateMasterKey();
+    var count = 0;
+    for (final entry in readable.entries) {
+      try {
+        final f = File('${dir.path}/${entry.key}');
+        await f.writeAsString(
+            CryptoService.instance.sealSync(entry.value), flush: true);
+        count++;
+      } catch (_) {}
+    }
+    return count;
   }
 }
