@@ -15,7 +15,7 @@ mod imp {
     use windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::{
         FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterAdd0, FwpmSubLayerAdd0,
         FwpmSubLayerDeleteByKey0, FWP_ACTION_BLOCK, FWP_ACTION_PERMIT, FWP_BYTE_ARRAY16,
-        FWP_CONDITION_VALUE0, FWP_DATA_TYPE, FWP_MATCH_EQUAL, FWP_MATCH_LESS_OR_EQUAL,
+        FWP_DATA_TYPE, FWP_MATCH_EQUAL,
         FWP_UINT16, FWP_UINT64, FWP_UINT8, FWP_V4_ADDR_AND_MASK, FWP_V6_ADDR_AND_MASK,
         FWPM_CONDITION_IP_LOCAL_INTERFACE, FWPM_CONDITION_IP_PROTOCOL,
         FWPM_CONDITION_IP_REMOTE_ADDRESS, FWPM_CONDITION_IP_REMOTE_PORT,
@@ -361,7 +361,7 @@ mod imp {
         conds[0].conditionValue.Anonymous.uint8 = proto;
 
         conds[1].fieldKey = FWPM_CONDITION_IP_REMOTE_PORT;
-        conds[1].matchType = FWP_MATCH_LESS_OR_EQUAL;
+        conds[1].matchType = FWP_MATCH_EQUAL;
         conds[1].conditionValue.r#type = FWP_UINT16;
         conds[1].conditionValue.Anonymous.uint16 = p;
 
