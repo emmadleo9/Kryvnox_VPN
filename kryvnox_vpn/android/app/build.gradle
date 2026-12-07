@@ -15,6 +15,21 @@ if (localPropertiesFile.exists()) {
 def flutterVersionCode = localProperties.getProperty('flutter.versionCode') ?: '4'
 def flutterVersionName = localProperties.getProperty('flutter.versionName') ?: '1.0.1'
 
+// Release signing credentials are read from android/key.properties (not in
+// version control). Create that file locally:
+//   storeFile=<path to keystore>
+//   storePassword=...
+//   keyAlias=...
+//   keyPassword=...
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+def hasReleaseSigning = keystorePropertiesFile.exists()
+if (hasReleaseSigning) {
+    keystorePropertiesFile.withReader('UTF-8') { reader ->
+        keystoreProperties.load(reader)
+    }
+}
+
 android {
     namespace "dev.kryvnox.vpn"
     compileSdk 36
@@ -42,16 +57,21 @@ android {
 
     signingConfigs {
         release {
-            storeFile file("release-keystore.jks")
-            storePassword "kryvnox_release_2026"
-            keyAlias "kryvnox_release"
-            keyPassword "kryvnox_release_2026"
+            if (hasReleaseSigning) {
+                def storeFilePath = keystoreProperties['storeFile']
+                storeFile storeFilePath ? file(storeFilePath) : null
+                storePassword keystoreProperties['storePassword']
+                keyAlias keystoreProperties['keyAlias']
+                keyPassword keystoreProperties['keyPassword']
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
         debug {
             ndk {
