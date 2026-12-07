@@ -56,15 +56,54 @@ class StorageService {
   }
 
   /// Synchronously opens a stored value. Sealed envelopes are decrypted
-  /// (blocking; payloads are small). Legacy plaintext passes through as-is.
-  /// Tampered or wrong-key payloads return null instead of corrupted data.
+  /// (blocking; payloads are small). Legacy plaintext is upgraded in place:
+  /// the value is re-sealed with the current envelope format and rewritten to
+  /// disk, so pre-crypto files do not remain readable forever. Tampered or
+  /// wrong-key payloads return null instead of corrupted data.
   String? _openSync(String raw) {
-    if (!CryptoService.isSealed(raw)) return raw; // legacy plaintext
+    if (!CryptoService.isSealed(raw)) {
+      _upgradeLegacyPlaintext(raw);
+      return raw; // legacy plaintext
+    }
     try {
       return CryptoService.instance.openSync(raw);
     } catch (_) {
       return null;
     }
+  }
+
+  /// Best-effort in-place upgrade of a legacy plaintext file to a sealed
+  /// envelope. Failures are ignored — the value is still returned this time
+  /// and the next read retries the upgrade.
+  void _upgradeLegacyPlaintext(String raw) {
+    final dir = _dir;
+    if (dir == null) return;
+    final f = _fileForUpgrade(raw);
+    if (f == null) return;
+    try {
+      f.writeAsStringSync(CryptoService.instance.sealSync(raw), flush: true);
+    } catch (_) {
+      // Upgrade failed; plaintext passes through again until a later read.
+    }
+  }
+
+  /// Finds which storage file currently contains [raw] so the lazy legacy
+  /// upgrade can rewrite exactly that file. Scans the data dir only when the
+  /// caller did not supply a known file (the sync read path has no file arg).
+  File? _fileForUpgrade(String raw) {
+    final dir = _dir;
+    if (dir == null) return null;
+    try {
+      for (final entity in dir.listSync()) {
+        if (entity is! File) continue;
+        try {
+          if (entity.readAsStringSync() == raw) return entity;
+        } catch (_) {
+          continue;
+        }
+      }
+    } catch (_) {}
+    return null;
   }
 
   // ---- VpnConfig ----

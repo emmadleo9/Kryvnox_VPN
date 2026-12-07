@@ -98,6 +98,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Future<void> _init() async {
     _daemon.onConnectionChanged = (connected) {
       if (!mounted) return;
+      IpService.tunnelUp = connected;
       setState(() {
         _connected = connected;
         _stateText = connected ? 'Connected' : 'Disconnected';

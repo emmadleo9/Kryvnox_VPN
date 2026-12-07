@@ -10,6 +10,19 @@ import 'package:http/http.dart' as http;
 class IpService {
   static const _ipifyUrl = 'https://api.ipify.org?format=json';
   static const _ipapiUrl = 'https://ipapi.co/json/';
+  static const _dnsLeakUrl = 'https://dnsleaktest.com/json';
+
+  /// Whether a tunnel is currently up. Set from the connection state; when
+  /// false, privacy-sensitive lookups are refused so the real IP never
+  /// reaches third-party endpoints.
+  static bool tunnelUp = false;
+
+  /// Refuses third-party lookups while disconnected unless the caller
+  /// explicitly opted in.
+  static bool _privacyGuard({required bool allowWhenDisconnected}) {
+    if (tunnelUp || allowWhenDisconnected) return true;
+    return false;
+  }
 
   /// Single source of truth for current public IP + country.
   ///
@@ -20,6 +33,10 @@ class IpService {
   static Future<Map<String, String>> fetchCurrentIP({
     bool allowWhenDisconnected = false,
   }) async {
+    if (!_privacyGuard(allowWhenDisconnected: allowWhenDisconnected)) {
+      return {'ip': 'Offline', 'country': '-', 'city': '-'};
+    }
+
     String ip = 'Offline';
     String country = '-';
     String city = '-';
@@ -57,11 +74,21 @@ class IpService {
     return {'ip': ip, 'country': country, 'city': city};
   }
 
-  /// DNS leak test only — does NOT update dashboard IP.
-  static Future<Map<String, String>> getDnsLeak() async {
+  /// DNS leak test only — does NOT update dashboard IP. Refused while the
+  /// tunnel is down unless the user explicitly opted in, because the whole
+  /// point of the test is to observe which DNS resolver the *tunnel* uses.
+  static Future<Map<String, String>> getDnsLeak({
+    bool allowWhenDisconnected = false,
+  }) async {
+    if (!_privacyGuard(allowWhenDisconnected: allowWhenDisconnected)) {
+      return {
+        'dns_ip': 'Blocked',
+        'dns_country': 'Tunnel down — lookup refused',
+      };
+    }
     try {
       final res = await http
-          .get(Uri.parse('https://dnsleaktest.com/json'))
+          .get(Uri.parse(_dnsLeakUrl))
           .timeout(const Duration(seconds: 10));
       final data = jsonDecode(res.body);
       return {
