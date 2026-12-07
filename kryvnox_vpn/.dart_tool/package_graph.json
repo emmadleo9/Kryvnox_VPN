@@ -105,11 +105,6 @@
       "dependencies": []
     },
     {
-      "name": "vector_math",
-      "version": "2.4.3",
-      "dependencies": []
-    },
-    {
       "name": "test_api",
       "version": "0.7.14",
       "dependencies": [
@@ -262,6 +257,11 @@
     {
       "name": "cupertino_icons",
       "version": "1.0.9",
+      "dependencies": []
+    },
+    {
+      "name": "vector_math",
+      "version": "2.4.4",
       "dependencies": []
     },
     {

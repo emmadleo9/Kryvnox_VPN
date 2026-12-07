@@ -1,10 +1,5 @@
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'SilentlyContinue'
 Set-Location "d:\Kryvnox VPN\daemon\go"
-go install golang.org/x/vuln/cmd/govulncheck@latest
-$govulncheck = Join-Path (go env GOPATH) 'bin\govulncheck.exe'
-if (Test-Path $govulncheck) {
-    & $govulncheck ./...
-    Write-Output "VULNCHECK-EXIT: $LASTEXITCODE"
-} else {
-    Write-Output "govulncheck install failed"
-}
+$out = & "C:\Users\User\go\bin\govulncheck.exe" -mode binary ".\kryvnox-daemon.exe" 2>&1
+$out | Select-Object -Last 20
+Write-Output "VULNCHECK-EXIT: $LASTEXITCODE"
