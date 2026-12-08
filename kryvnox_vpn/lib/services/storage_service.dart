@@ -124,21 +124,44 @@ class StorageService {
     return false;
   }
 
-  /// Batch-persists multiple configs in a single encrypted transaction when
-  /// the native SQLite vault is active, falling back to sequential writes.
-  Future<int> saveConfigsBatch(List<VpnConfig> configs) async {
-    if (configs.isEmpty) return 0;
-    if (_vaultHandle > 0) {
-      final rows = configs.map(_vaultRowForConfig).toList();
-      final saved = KryvnoxCoreFfi.instance.putConfigsBatch(_vaultHandle, rows);
-      return saved < 0 ? 0 : saved;
-    }
-    var saved = 0;
-    for (final c in configs) {
-      if (await saveConfig(c)) saved++;
-    }
-    return saved;
+/// Top-level isolate worker for batch-saving configs off the UI thread.
+Future<int> _saveConfigsBatchIsolate(List<VpnConfig> configs) async {
+  if (configs.isEmpty) return 0;
+  final storage = StorageService.instance;
+  var saved = 0;
+
+  // Native vault: single batched FFI call (fast, no per-file I/O).
+  if (storage._vaultHandle > 0) {
+    final rows = configs.map(_vaultRowForConfigStatic).toList();
+    final result =
+        KryvnoxCoreFfi.instance.putConfigsBatch(
+          storage._vaultHandle,
+          rows,
+        );
+    return result < 0 ? 0 : result;
   }
+
+  // File fallback: sequential per-file writes, still off the UI thread.
+  for (final c in configs) {
+    try {
+      if (await storage.saveConfig(c)) saved++;
+    } catch (_) {}
+  }
+  return saved;
+}
+
+/// Static helper to build a vault row without an instance.
+Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
+      'id': config.id,
+      'protocol': config.protocol,
+      'country': config.country,
+      'pingMs': config.pingMs,
+      'reputationScore': config.reputationScore,
+      'failCount': config.failCount,
+      'lastSeen': config.lastSeen.toIso8601String(),
+      'isWarmPool': config.isWarmPool,
+      'rawJson': jsonEncode(config.toJson()),
+    };
 
   VpnConfig? getConfig(String id) {
     if (_vaultHandle > 0) {
