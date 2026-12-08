@@ -9,8 +9,18 @@ import 'package:http/http.dart' as http;
 /// user taps) to permit a raw-IP lookup — it is never done silently.
 class IpService {
   static const _ipifyUrl = 'https://api.ipify.org?format=json';
-  static const _ipapiUrl = 'https://ipapi.co/json/';
+  /// Free IP geolocation without API key (ip-api.com allows unlimited
+  /// non-commercial use with rate limiting ~45 requests/minute).
+  static const _ipapiUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
   static const _dnsLeakUrl = 'https://dnsleaktest.com/json';
+
+  /// Fallback IP endpoints used when the primary is rate-limited or down.
+  static const _fallbackIpUrls = [
+    'https://api.ipify.org?format=json',
+    'https://icanhazip.com/',
+    'https://ident.me/',
+    'https://api.ipify.org',
+  ];
 
   /// Whether a tunnel is currently up. Set from the connection state; when
   /// false, privacy-sensitive lookups are refused so the real IP never
@@ -26,10 +36,11 @@ class IpService {
 
   /// Single source of truth for current public IP + country.
   ///
-  /// Calls ipify.org for the IP, then ipapi.co for country/city. When the
-  /// user has not explicitly opted in ([allowWhenDisconnected] is false),
-  /// the call is refused while disconnected so the real IP never leaks to
-  /// these endpoints in the background.
+  /// Uses ipify.org for IP and ip-api.com for country/city. Both are free
+  /// with no API key required. When the user has not explicitly opted in
+  /// ([allowWhenDisconnected] is false), the call is refused while
+  /// disconnected so the real IP never leaks to these endpoints in the
+  /// background.
   static Future<Map<String, String>> fetchCurrentIP({
     bool allowWhenDisconnected = false,
   }) async {
@@ -38,33 +49,48 @@ class IpService {
     }
 
     String ip = 'Offline';
-    String country = '-';
-    String city = '-';
 
-    try {
-      final ipRes = await http
-          .get(Uri.parse(_ipifyUrl))
-          .timeout(const Duration(seconds: 8));
-      final ipData = jsonDecode(ipRes.body);
-      ip = ipData['ip']?.toString() ?? 'Offline';
-    } catch (_) {
-      ip = 'Offline';
+    // Try primary IP endpoint, then fallbacks.
+    for (final url in _fallbackIpUrls) {
+      try {
+        final res = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 8));
+        if (res.statusCode == 200) {
+          final body = res.body.trim();
+          if (url.contains('ipify')) {
+            final data = jsonDecode(body);
+            ip = data['ip']?.toString() ?? 'Offline';
+          } else {
+            ip = body;
+          }
+          if (ip.isNotEmpty && ip != 'Offline') break;
+        }
+      } catch (_) {
+        // Try next fallback.
+      }
     }
 
     if (ip == 'Offline' && !allowWhenDisconnected) {
-      // Lookup failed while not opted-in — report offline rather than
-      // falling back to additional third-party calls.
-      return {'ip': ip, 'country': country, 'city': city};
+      return {'ip': ip, 'country': '-', 'city': '-'};
     }
 
+    String country = '-';
+    String city = '-';
+
     if (ip != 'Offline') {
+      // Try ip-api.com for geolocation; fall back to just the IP.
       try {
         final apiRes = await http
-            .get(Uri.parse(_ipapiUrl))
+            .get(Uri.parse('$_ipapiUrl&query=$ip'))
             .timeout(const Duration(seconds: 8));
-        final apiData = jsonDecode(apiRes.body);
-        country = apiData['country_name']?.toString() ?? '-';
-        city = apiData['city']?.toString() ?? '-';
+        if (apiRes.statusCode == 200) {
+          final apiData = jsonDecode(apiRes.body);
+          if (apiData['status'] == 'success') {
+            country = apiData['country']?.toString() ?? '-';
+            city = apiData['city']?.toString() ?? '-';
+          }
+        }
       } catch (_) {
         country = '-';
         city = '-';

@@ -93,6 +93,24 @@ class VpnSources {
     enabled: false,
   );
 
+  /// Additional fallback feeds for when primary sources are down.
+  static const freeVpnOrg = VpnSource(
+    id: 'free_vpn_org',
+    name: 'FreeVPN.org',
+    url: 'https://www.freevpn.org/downloads/OpenVPN-Config.zip',
+    format: 'plain_links',
+    enabled: false,
+  );
+
+  /// VPNBook free OpenVPN profiles.
+  static const vpnbook = VpnSource(
+    id: 'vpnbook',
+    name: 'VPNBook',
+    url: 'https://www.vpnbook.com/free-openvpn-account/VPNBook.com-OpenVPN-Euro1.txt',
+    format: 'plain_links',
+    enabled: false,
+  );
+
   static const List<VpnSource> all = [
     vpngate,
     v2rayCollector,
@@ -102,6 +120,8 @@ class VpnSources {
     soliSpiritTrojan,
     soliSpiritShadowsocks,
     vpngateMirror1,
+    freeVpnOrg,
+    vpnbook,
   ];
 
   static List<VpnSource> get enabled => all.where((source) => source.enabled).toList();
