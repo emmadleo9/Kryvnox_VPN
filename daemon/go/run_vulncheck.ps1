@@ -29,66 +29,98 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-$Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Binary    = Join-Path $Root 'kryvnox-daemon.exe'
-$ResultFile = Join-Path $Root 'vulncheck_result.txt'
-$Govulncheck = Join-Path (Join-Path (go env GOPATH) 'bin') 'govulncheck.exe'
+$Root        = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Binary      = Join-Path $Root 'kryvnox-daemon.exe'
+$ResultFile  = Join-Path $Root 'vulncheck_result.txt'
+$GoPath      = (go env GOPATH)
+$Govulncheck = Join-Path (Join-Path $GoPath 'bin') 'govulncheck.exe'
 
-function Test-Tool {
+function Install-Scanner {
     param([string]$Exe)
-    if (-not (Test-Path $Exe)) {
-        Write-Host "Installing govulncheck..." -ForegroundColor Cyan
-        go install golang.org/x/vuln/cmd/govulncheck@latest
-        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Exe)) {
-            Write-Host "FATAL: could not install govulncheck" -ForegroundColor Red
-            exit 2
-        }
+    if (Test-Path $Exe) { return }
+    Write-Host "Installing govulncheck..." -ForegroundColor Cyan
+    go install golang.org/x/vuln/cmd/govulncheck@latest
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Exe)) {
+        Write-Host "FATAL: could not install govulncheck" -ForegroundColor Red
+        exit 2
     }
+}
+
+function Get-ReachableCount {
+    param([object[]]$ScanOutput)
+    # "Your code is affected by N vulnerabilities." -> N as int, 0 if absent.
+    $line = $ScanOutput | Select-String -Pattern 'Your code is affected by (\d+) vulnerabilit'
+    if ($null -eq $line -or $line.Matches.Count -eq 0) { return 0 }
+    return [int]$line.Matches[0].Groups[1].Value
 }
 
 Set-Location $Root
 
 Write-Host '=== 1/4 go mod tidy ===' -ForegroundColor Cyan
 go mod tidy
-if ($LASTEXITCODE -ne 0) { Write-Host 'FATAL: go mod tidy failed' -ForegroundColor Red; exit 2 }
-
-Write-Host '=== 2/4 go build ./... ===' -ForegroundColor Cyan
-go build ./...
-if ($LASTEXITCODE -ne 0) { Write-Host 'FATAL: build failed' -ForegroundColor Red; exit 2 }
-if (-not (Test-Path $Binary)) {
-    # Package builds but emits no exe; produce one for the binary scan.
-    go build -o $Binary .
-    if ($LASTEXITCODE -ne 0) { Write-Host 'FATAL: binary build failed' -ForegroundColor Red; exit 2 }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'FATAL: go mod tidy failed' -ForegroundColor Red
+    exit 2
 }
 
-Test-Tool $Govulncheck
+Write-Host '=== 2/4 go build ./... ===' -ForegroundColor Cyan
+go build './...'
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'FATAL: build failed' -ForegroundColor Red
+    exit 2
+}
+if (-not (Test-Path $Binary)) {
+    # Package builds but emits no exe; produce one for the binary scan.
+    go build -o $Binary '.'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'FATAL: binary build failed' -ForegroundColor Red
+        exit 2
+    }
+}
+
+Install-Scanner -Exe $Govulncheck
 
 Write-Host '=== 3/4 govulncheck (source mode) ===' -ForegroundColor Cyan
-$src = & $Govulncheck './...' 2>&1
+$srcOutput = & $Govulncheck './...' 2>&1
 $srcExit = $LASTEXITCODE
 
 Write-Host '=== 4/4 govulncheck (binary mode) ===' -ForegroundColor Cyan
-$bin = & $Govulncheck -mode binary $Binary 2>&1
+$binOutput = & $Govulncheck -mode binary $Binary 2>&1
 $binExit = $LASTEXITCODE
 
-($src + $bin) | Out-File -FilePath $ResultFile -Encoding utf8
+$allOutput = @($srcOutput) + @($binOutput)
+$allOutput | Out-File -FilePath $ResultFile -Encoding utf8
 
-$binSummary = ($bin | Select-String 'Your code is affected by (\d+) vulnerabilit').Matches.Groups[1].Value
-$srcSummary = ($src | Select-String 'Your code is affected by (\d+) vulnerabilit').Matches.Groups[1].Value
+$srcCount = Get-ReachableCount -ScanOutput @($srcOutput)
+$binCount = Get-ReachableCount -ScanOutput @($binOutput)
+
+$srcColor = 'Green'
+if ($srcCount -gt 0) { $srcColor = 'Red' }
+$binColor = 'Green'
+if ($binCount -gt 0) { $binColor = 'Red' }
 
 Write-Host ''
-Write-Host "source mode : $srcSummary reachable vulnerability symbol(s)" -ForegroundColor $(if ($srcSummary -gt 0) { 'Red' } else { 'Green' })
-Write-Host "binary mode : $binSummary reachable vulnerability symbol(s)" -ForegroundColor $(if ($binSummary -gt 0) { 'Red' } else { 'Green' })
+Write-Host "source mode : $srcCount reachable vulnerability symbol(s) (exit $srcExit)" -ForegroundColor $srcColor
+Write-Host "binary mode : $binCount reachable vulnerability symbol(s) (exit $binExit)" -ForegroundColor $binColor
 
 # Module-level advisories that the daemon does not call are informational.
-$nonReachable = ($bin | Select-String 'vulnerabilities in modules you require').Matches.Count -gt 0
+$nonReachable = $false
+foreach ($l in $binOutput) {
+    if ($l -is [string] -and $l.Contains('vulnerabilities in modules you require')) {
+        $nonReachable = $true
+        break
+    }
+}
 if ($nonReachable) {
     Write-Host 'note        : module-level advisories exist in code paths the daemon does not call (informational)' -ForegroundColor Yellow
 }
 
 Write-Host "full output : $ResultFile" -ForegroundColor Cyan
 
-if ($binSummary -gt 0 -or $srcSummary -gt 0 -or $FailOnModuleAdvisories -and $nonReachable) {
+if ($binCount -gt 0 -or $srcCount -gt 0) {
+    exit 1
+}
+if ($FailOnModuleAdvisories -and $nonReachable) {
     exit 1
 }
 exit 0
