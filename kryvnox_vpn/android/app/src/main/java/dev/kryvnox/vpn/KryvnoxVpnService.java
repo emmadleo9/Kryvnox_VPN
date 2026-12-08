@@ -75,7 +75,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public int onStartCommand(Intent intent, int flags, int startId) {
         Log.d(TAG, "KryvnoxVpnService onStartCommand");
         if (intent == null) {
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
 
         // The service is exported (required so the system VpnService
@@ -85,7 +85,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         if (!isCallerOurs(intent)) {
             Log.w(TAG, "Rejected VPN command from foreign caller: "
                     + intent.getAction());
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
 
         if (ACTION_STOP.equals(intent.getAction())) {
@@ -102,7 +102,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                     stopSelf(startId);
                 }
             });
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
 
         if (ACTION_ROTATE.equals(intent.getAction())) {
@@ -124,7 +124,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                     sendResult(receiver, RESULT_ERROR, error.getMessage());
                 }
             });
-            return START_NOT_STICKY;
+            return START_STICKY;
         }
 
         if (ACTION_START.equals(intent.getAction())) {
@@ -134,12 +134,12 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             if (configText == null || configText.trim().isEmpty()) {
                 sendResult(receiver, RESULT_ERROR, "Tunnel config is required");
                 stopSelf();
-                return START_NOT_STICKY;
+                return START_STICKY;
             }
             if (!ENGINE_WIREGUARD.equals(engine) && !ENGINE_SINGBOX.equals(engine)) {
                 sendResult(receiver, RESULT_ERROR, "Unsupported Android tunnel engine");
                 stopSelf();
-                return START_NOT_STICKY;
+                return START_STICKY;
             }
             startForeground(NOTIFICATION_ID, buildNotification(
                     ENGINE_SINGBOX.equals(engine)
@@ -178,8 +178,8 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                 }
             });
         }
-        return START_NOT_STICKY;
-    }
+            return START_STICKY;
+        }
 
     @Override
     public IBinder onBind(Intent intent) {
