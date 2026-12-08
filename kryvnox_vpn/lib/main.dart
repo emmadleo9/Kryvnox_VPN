@@ -5,13 +5,20 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'native/vpn_daemon_bridge.dart';
+import 'models/app_profile.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
+import 'services/app_settings.dart';
 import 'services/free_pool_manager.dart';
 import 'services/gateway_planner.dart';
 import 'services/singbox_config_builder.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
+import 'services/traffic_stats_store.dart';
+import 'theme.dart';
+import 'widgets/qr_import_sheet.dart';
+import 'widgets/profile_manager_sheet.dart';
+import 'widgets/split_tunnel_sheet.dart';
 import 'widgets/traffic_stats_sheet.dart';
 
 const kBrandCyan = Color(0xFF00E5FF);
@@ -20,28 +27,44 @@ const kDark = Color(0xFF0A0E14);
 
 enum _ConnectionMode { automatic, manual, threeHop }
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await StorageService.instance.init();
+  await TrafficStatsStore.instance.init();
+  await AppSettings.instance.load();
   runApp(const KryvnoxApp());
 }
 
-class KryvnoxApp extends StatelessWidget {
+class KryvnoxApp extends StatefulWidget {
   const KryvnoxApp({super.key});
 
   @override
+  State<KryvnoxApp> createState() => _KryvnoxAppState();
+}
+
+class _KryvnoxAppState extends State<KryvnoxApp> {
+  @override
+  void initState() {
+    super.initState();
+    AppSettings.instance.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final settings = AppSettings.instance;
+    final locale = settings.languageCode == 'system'
+        ? null
+        : Locale(settings.languageCode);
     return MaterialApp(
       title: 'KRYVNOX VPN',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: kDark,
-        colorScheme: const ColorScheme.dark(
-          primary: kBrandCyan,
-          secondary: kBrandPink,
-          surface: kDark,
-        ),
-      ),
+      locale: locale,
+      theme: AppTheme.light(settings.accentIndex),
+      darkTheme: AppTheme.dark(settings.accentIndex),
+      themeMode:
+          settings.darkMode ? ThemeMode.dark : ThemeMode.light,
       home: const ConnectScreen(),
     );
   }

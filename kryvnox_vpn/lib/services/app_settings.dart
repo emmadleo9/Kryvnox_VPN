@@ -47,7 +47,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setAccent(int index) async {
-    _accentIndex = index.clamp(0, AppTheme.accentCount - 1);
+    _accentIndex = index.clamp(0, kAccentCount - 1);
     notifyListeners();
     await _storage.setPreference('accent_index', '$_accentIndex');
   }
