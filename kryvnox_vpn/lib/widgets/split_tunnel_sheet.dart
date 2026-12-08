@@ -61,9 +61,10 @@ class _SplitTunnelSheetState extends State<_SplitTunnelSheet> {
   }
 
   Future<void> _apply() async {
+    final sorted = _selected.toList()..sort();
     final rules = SplitTunnelRules(
-      bypass: _onlyMode ? const [] : _selected.toList()..sort(),
-      only: _onlyMode ? _selected.toList()..sort() : const [],
+      bypass: _onlyMode ? const [] : sorted,
+      only: _onlyMode ? sorted : const [],
     );
     await AppSettings.instance.setSplitTunnel(rules);
     await _daemon.setSplitTunnel(bypass: rules.bypass, only: rules.only);

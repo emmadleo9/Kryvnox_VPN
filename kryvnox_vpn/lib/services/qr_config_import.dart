@@ -21,10 +21,12 @@ class QrConfigImport {
       try {
         final obj = jsonDecode(text) as Map<String, dynamic>;
         final raw = obj['raw']?.toString() ?? '';
-        final protocol = obj['protocol']?.toString() ??
-            detectProtocol(raw);
         if (raw.isNotEmpty) {
-          return _build(protocol, raw, nameHint);
+          final protocol =
+              obj['protocol']?.toString() ?? detectProtocol(raw) ?? '';
+          if (protocol.isNotEmpty) {
+            return _build(protocol, raw, nameHint);
+          }
         }
       } catch (_) {}
     }

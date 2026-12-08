@@ -57,8 +57,8 @@ class TrafficStatsStore {
       }
       final day = (data[dayKey] as Map<String, dynamic>?) ?? {};
       data[dayKey] = {
-        'rx': ((day['rx'] as num?) ?? 0) + rx,
-        'tx': ((day['tx'] as num?) ?? 0) + tx,
+        'rx': (int.tryParse('${day['rx']}') ?? 0) + rx,
+        'tx': (int.tryParse('${day['tx']}') ?? 0) + tx,
       };
       await file.writeAsString(jsonEncode(data), flush: true);
     } catch (_) {}
@@ -82,8 +82,8 @@ class TrafficStatsStore {
       var tx = 0;
       for (final day in data.values) {
         if (day is Map<String, dynamic>) {
-          rx += (day['rx'] as num?) ?? 0;
-          tx += (day['tx'] as num?) ?? 0;
+          rx += int.tryParse('${day['rx']}') ?? 0;
+          tx += int.tryParse('${day['tx']}') ?? 0;
         }
       }
       return (rx, tx);
@@ -105,8 +105,8 @@ class TrafficStatsStore {
       final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       final day = data[dayKey] as Map<String, dynamic>?;
       return (
-        (day?['rx'] as num?) ?? 0,
-        (day?['tx'] as num?) ?? 0,
+        int.tryParse('${day?['rx']}') ?? 0,
+        int.tryParse('${day?['tx']}') ?? 0,
       );
     } catch (_) {
       return (0, 0);
