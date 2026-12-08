@@ -42,7 +42,7 @@
         <service
             android:name="dev.kryvnox.vpn.KryvnoxVpnService"
             android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="vpn|specialUse"
+            android:foregroundServiceType="specialUse"
             android:stopWithTask="false"
             android:exported="true">
             <intent-filter>
