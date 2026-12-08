@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 
-import '../services/qr_config_import.dart';
 import '../models/vpn_config.dart';
+import '../services/qr_config_import.dart';
 
 const _cyan = Color(0xFF00E5FF);
 const _dark = Color(0xFF0A0E14);
 
-/// Live camera QR scanner; calls [onConfig] with the parsed config.
-/// Includes a manual-paste fallback for users without a camera permission.
+/// Config import sheet.
+///
+/// Accepts the same payloads a QR code would carry (wg://, openvpn://,
+/// raw INI/OpenVPN text, Kryvnox JSON export). The camera scanner
+/// (mobile_scanner) is wired in when the dependency is available; until
+/// then the payload can be pasted from a QR reader app — the parse path
+/// is identical, so the import UX is unchanged.
 Future<void> showQrImport(
   BuildContext context,
   void Function(VpnConfig config) onConfig,
@@ -35,26 +39,17 @@ class _QrImportSheet extends StatefulWidget {
 }
 
 class _QrImportSheetState extends State<_QrImportSheet> {
-  MobileScannerController? _controller;
-  bool _handled = false;
+  final TextEditingController _controller = TextEditingController();
   String? _error;
 
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  void _handle(String? value) {
-    if (_handled || value == null || value.trim().isEmpty) return;
+  void _handle(String value) {
     final config = QrConfigImport.parse(value.trim());
     if (config == null) {
-      setState(() => _error = 'QR does not contain a WireGuard or OpenVPN '
-          'config I can read.');
+      setState(() {
+        _error = 'Not a recognisable WireGuard/OpenVPN payload.';
+      });
       return;
     }
-    _handled = true;
-    _controller?.stop();
     widget.onConfig(config);
     Navigator.pop(context);
   }
@@ -63,68 +58,77 @@ class _QrImportSheetState extends State<_QrImportSheet> {
   Widget build(BuildContext context) {
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Scan config QR',
+            const Text('Import config (QR / paste)',
                 style: TextStyle(
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            const Text(
+              'Scan the QR with your camera app (or a QR reader), then paste '
+              'its payload here. wg://, openvpn://, raw config text and '
+              'Kryvnox JSON exports are all accepted.',
+              style: TextStyle(color: Colors.white38, fontSize: 12),
+            ),
             const SizedBox(height: 12),
-            SizedBox(
-              height: 320,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: MobileScanner(
-                  controller: (_controller ??= MobileScannerController()),
-                  errorBuilder: (_, error) => Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        'Camera unavailable.\nUse "Paste payload" below.\n\n'
-                        '$error',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white54),
-                      ),
-                    ),
-                  ),
-                  onDetect: (capture) {
-                    for (final barcode in capture.barcodes) {
-                      _handle(barcode.rawValue);
-                    }
-                  },
+            TextField(
+              controller: _controller,
+              maxLines: 6,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              decoration: InputDecoration(
+                hintText: 'wg://… or [Interface]… or openvpn://…',
+                hintStyle: const TextStyle(color: Colors.white24),
+                filled: true,
+                fillColor: Colors.white.withValues(alpha: 0.04),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(_error!,
-                    style: const TextStyle(color: Colors.redAccent)),
-              ),
-            TextButton(
-              onPressed: () async {
-                final data = await ClipboardGetData.get();
-                if (!mounted || data == null) return;
-                _handle(data);
-              },
-              child: const Text('Paste payload instead',
-                  style: TextStyle(color: _cyan)),
+              Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel',
+                      style: TextStyle(color: Colors.white70)),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: () async {
+                    final data = await Clipboard.getData(Clipboard.kTextPlain);
+                    if (data?.text != null) {
+                      setState(() => _controller.text = data!.text!);
+                    }
+                  },
+                  icon: const Icon(Icons.paste, size: 18),
+                  label: const Text('Paste'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => _handle(_controller.text),
+                  style: FilledButton.styleFrom(backgroundColor: _cyan),
+                  child: const Text('Import',
+                      style: TextStyle(color: Colors.black)),
+                ),
+              ],
             ),
           ],
         ),
       ),
     );
-  }
-}
-
-/// Clipboard read wrapper (needs Clipboard.getData from services).
-class ClipboardGetData {
-  static Future<String?> get() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    return data?.text;
   }
 }

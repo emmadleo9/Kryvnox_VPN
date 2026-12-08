@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../models/app_profile.dart';
-import '../models/vpn_config.dart';
 import '../services/storage_service.dart';
 
 const _cyan = Color(0xFF00E5FF);

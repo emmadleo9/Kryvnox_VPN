@@ -40,8 +40,8 @@ class AppProfile {
 
   /// Derives a profile id from a name so the same name maps to the same
   /// file across restarts (one profile per name).
-  static String idForName(String name) => 'profile_' +
-      name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+  static String idForName(String name) =>
+      'profile_${name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}';
 }
 
 /// Per-app split tunneling rules.
