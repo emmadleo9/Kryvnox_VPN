@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -48,6 +49,9 @@ typedef _ProbeEndpointsNative = Pointer<Utf8> Function(
     Pointer<Utf8> targetsJson, Uint64 timeoutMs, IntPtr concurrency);
 typedef _ProbeEndpointsDart = Pointer<Utf8> Function(
     Pointer<Utf8> targetsJson, int timeoutMs, int concurrency);
+
+typedef _ProbeSpeedNative = Pointer<Utf8> Function(Pointer<Utf8> targetsJson);
+typedef _ProbeSpeedDart = Pointer<Utf8> Function(Pointer<Utf8> targetsJson);
 
 typedef _WinIsElevatedNative = Int32 Function();
 typedef _WinIsElevatedDart = int Function();
@@ -319,6 +323,47 @@ class KryvnoxCoreFfi {
           if (item is Map<String, dynamic> && item['id'] is String)
             item['id'] as String: (item['pingMs'] as num?)?.toInt() ?? -1,
       };
+    } finally {
+      calloc.free(targetsPtr);
+    }
+  }
+
+  /// Async alias so UI code can await the probe without blocking the frame.
+  Future<Map<String, int>> probeEndpointsAsync(
+    List<Map<String, dynamic>> targets, {
+    int timeoutMs = 1500,
+    int concurrency = 64,
+  }) async {
+    return probeEndpoints(targets,
+        timeoutMs: timeoutMs, concurrency: concurrency);
+  }
+
+  /// Concurrent TLS throughput probe (Rust/rustls). Returns id -> Mbps,
+  /// -1 when unreachable / TLS handshake failed. Whole-download budget is
+  /// per-target [timeoutMs]; results are clamped to a 64MB read cap.
+  Future<Map<String, double>> probeSpeed(
+    List<Map<String, dynamic>> targets, {
+    int timeoutMs = 8000,
+  }) async {
+    final fn = _probeSpeed;
+    if (fn == null || targets.isEmpty) return const {};
+    for (final t in targets) {
+      t['timeout_ms'] = timeoutMs;
+    }
+    final targetsPtr = jsonEncode(targets).toNativeUtf8();
+    try {
+      final raw = await Future<Map<String, double>>(() {
+        final s = _takeString(fn(targetsPtr));
+        if (s == null || s.isEmpty) return const {};
+        final list = jsonDecode(s) as List<dynamic>;
+        return {
+          for (final item in list)
+            if (item is Map<String, dynamic> && item['id'] is String)
+              item['id'] as String:
+                  (item['speedMbps'] as num?)?.toDouble() ?? -1.0,
+        };
+      });
+      return raw;
     } finally {
       calloc.free(targetsPtr);
     }

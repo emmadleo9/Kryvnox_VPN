@@ -286,6 +286,27 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _rotationTimer =
         Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());
     _syncBootBundle();
+    _startConnectivityMonitor();
+  }
+
+  /// Monitors network connectivity to detect captive portals and no-internet
+  /// conditions. When the tunnel is up but the egress IP check fails, the
+  /// watchdog will attempt an automatic reconnect.
+  void _startConnectivityMonitor() {
+    _connectivitySub?.cancel();
+    _connectivitySub = _connectivity.onConnectivityChanged.listen((result) {
+      if (!mounted) return;
+      final hasInternet = result != ConnectivityResult.none;
+      if (!hasInternet && _connected) {
+        setState(() => _captivePortalDetected = true);
+        _statusDetail = 'No internet detected — tunnel may be behind a captive portal';
+      } else if (hasInternet && _captivePortalDetected) {
+        setState(() => _captivePortalDetected = false);
+        if (_connected) {
+          _statusDetail = 'Internet restored';
+        }
+      }
+    });
   }
 
   /// Keeps the Java-readable auto-connect mirror in sync with the saved
@@ -377,6 +398,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
     } catch (_) {
       stillConnected = false;
+    }
+
+    // Detect captive portal / no-internet: tunnel is up but egress IP check fails.
+    if (_connected && !stillConnected && _captivePortalDetected) {
+      // Don't reconnect yet — wait for internet to return.
+      _statusDetail = 'Waiting for internet — captive portal detected';
+      if (!mounted) return;
+      setState(() => _statusDetail = _statusDetail);
+      return;
     }
 
     if (stillConnected) return;
