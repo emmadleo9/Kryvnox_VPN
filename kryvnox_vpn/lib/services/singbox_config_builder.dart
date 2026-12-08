@@ -25,7 +25,16 @@ class SingBoxConfigBuilder {
   };
   static const _exitProtocols = {'trojan', 'shadowtls'};
 
-  Map<String, dynamic> buildGateway(List<VpnConfig> hops) {
+  /// Builds the gateway config. [splitTunnelBypass] / [splitTunnelOnly]
+  /// carry the per-app routing rules: when [splitTunnelOnly] is non-empty
+  /// only those Android packages route through the tun; otherwise packages
+  /// in [splitTunnelBypass] are excluded from it. Empty lists (the default)
+  /// leave the tun unrestricted.
+  Map<String, dynamic> buildGateway(
+    List<VpnConfig> hops, {
+    List<String> splitTunnelBypass = const [],
+    List<String> splitTunnelOnly = const [],
+  }) {
     if (hops.length != 3) {
       throw SingBoxConfigException(
           'A gateway must contain exactly three hops.');
@@ -88,6 +97,11 @@ class SingBoxConfigBuilder {
           'auto_route': true,
           'strict_route': true,
           'stack': 'system',
+          // Per-app routing (Android keys; ignored elsewhere).
+          if (splitTunnelOnly.isNotEmpty)
+            'include_package': splitTunnelOnly,
+          if (splitTunnelOnly.isEmpty && splitTunnelBypass.isNotEmpty)
+            'exclude_package': splitTunnelBypass,
         },
       ],
       'outbounds': outbounds,
@@ -269,6 +283,11 @@ class SingBoxConfigBuilder {
           'auto_route': true,
           'strict_route': true,
           'stack': 'system',
+          // Per-app routing (Android keys; ignored elsewhere).
+          if (splitTunnelOnly.isNotEmpty)
+            'include_package': splitTunnelOnly,
+          if (splitTunnelOnly.isEmpty && splitTunnelBypass.isNotEmpty)
+            'exclude_package': splitTunnelBypass,
         },
       ],
       'outbounds': <Map<String, dynamic>>[

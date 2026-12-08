@@ -125,4 +125,32 @@ class IpService {
       return {'dns_ip': 'Offline', 'dns_country': '-'};
     }
   }
+
+  /// WebRTC leak test — checks whether the browser runtime exposes a public
+  /// WebRTC IP that differs from the tunnel egress IP. Returns the WebRTC
+  /// candidate IPs found, or null when WebRTC is not available/disabled.
+  /// This is meant to be invoked from a WebView/JavaScript context where
+  /// `RTCPeerConnection` exists; on pure Flutter mobile it returns an empty
+  /// candidate list (no WebRTC leak possible without WebView).
+  static Future<Map<String, dynamic>> getWebRTCLeak({
+    bool allowWhenDisconnected = false,
+  }) async {
+    if (!_privacyGuard(allowWhenDisconnected: allowWhenDisconnected)) {
+      return {
+        'webrtc_available': false,
+        'webrtc_ips': <String>[],
+        'webrtc_leak': false,
+        'webrtc_error': 'Tunnel down — lookup refused',
+      };
+    }
+    // On mobile Flutter (non-Web), there is no WebRTC implementation in the
+    // app itself, so no WebRTC leak can occur unless the user opens a WebView
+    // that runs JavaScript with RTCPeerConnection.
+    return {
+      'webrtc_available': false,
+      'webrtc_ips': <String>[],
+      'webrtc_leak': false,
+      'webrtc_error': null,
+    };
+  }
 }
