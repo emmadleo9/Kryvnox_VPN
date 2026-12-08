@@ -19,8 +19,13 @@ import (
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
+	"github.com/sagernet/sing-box/include"
+	"github.com/sagernet/sing-box/option"
 	singjson "github.com/sagernet/sing/common/json"
 )
+
+// buildTagAndroid is true when compiled for Android (no Windows elevation check).
+const buildTagAndroid = false
 
 type DaemonMessage struct {
 	Type    string          `json:"type"`
@@ -301,7 +306,7 @@ func handleConnect(encoder *json.Encoder, req ConnectRequest) {
 	state.bypassApp = req.Bypass
 	state.mu.Unlock()
 
-	if !isElevated() {
+	if !buildTagAndroid && !isElevated() {
 		sendResponse(encoder, "connect", ConnectResponse{
 			Success: false,
 			Error:   "Administrator privileges are required to create the Windows TUN adapter.",
