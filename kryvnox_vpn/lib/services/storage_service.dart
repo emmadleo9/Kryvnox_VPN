@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
 import '../models/gateway.dart';
+import '../models/app_profile.dart';
 import '../native/kryvnox_core_ffi.dart';
 import 'crypto_service.dart';
 
@@ -73,6 +74,88 @@ class StorageService {
     final value = getPreference(key);
     if (value.isEmpty) return defaultValue;
     return value == 'true';
+  }
+
+  Future<void> setBoolPreference(String key, bool value) async {
+    await setPreference(key, value ? 'true' : 'false');
+  }
+
+  Map<String, dynamic>? getJsonPreference(String key) {
+    final value = getPreference(key);
+    if (value.isEmpty) return null;
+    try {
+      return jsonDecode(value) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setJsonPreference(
+      String key, Map<String, dynamic> value) async {
+    await setPreference(key, jsonEncode(value));
+  }
+
+  // ---- App profiles (named saved configs) ----
+
+  Future<bool> saveProfile(AppProfile profile) async {
+    final f = _file('app_profile_${profile.id}');
+    if (f == null) return false;
+    try {
+      await f.writeAsString(
+          CryptoService.instance.sealSync(jsonEncode(profile.toJson())));
+      return true;
+    } catch (_) {}
+    return false;
+  }
+
+  AppProfile? getProfile(String id) {
+    final f = _file('app_profile_$id');
+    if (f == null || !f.existsSync()) return null;
+    try {
+      final opened = _openSync(f.readAsStringSync());
+      if (opened == null) return null;
+      return AppProfile.fromJson(jsonDecode(opened) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<AppProfile> getAllProfiles() {
+    final dir = _dir;
+    if (dir == null) return [];
+    try {
+      if (!dir.existsSync()) return [];
+      final profiles = <AppProfile>[];
+      for (final entity in dir.listSync()) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty
+            ? entity.uri.pathSegments.last
+            : '';
+        if (!name.startsWith('app_profile_') || !name.endsWith('.json')) {
+          continue;
+        }
+        try {
+          final opened = _openSync(entity.readAsStringSync());
+          if (opened == null) continue;
+          profiles
+              .add(AppProfile.fromJson(jsonDecode(opened) as Map<String, dynamic>));
+        } catch (_) {
+          continue;
+        }
+      }
+      profiles.sort((a, b) => a.name.compareTo(b.name));
+      return profiles;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> deleteProfile(String id) async {
+    final f = _file('app_profile_$id');
+    if (f == null) return;
+    try {
+      if (f.existsSync()) await f.delete();
+    } catch (_) {}
   }
 
   File? _file(String key) {

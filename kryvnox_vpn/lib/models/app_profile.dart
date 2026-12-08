@@ -73,3 +73,9 @@ class SplitTunnelRules {
             .toList(),
       );
 }
+
+/// Number of named accent palettes (see lib/theme.dart). Kept here so the
+/// settings service can clamp the persisted index without importing Flutter.
+class AppTheme {
+  static const accentCount = 5;
+}

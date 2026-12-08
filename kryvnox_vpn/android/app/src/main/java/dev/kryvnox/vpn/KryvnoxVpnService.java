@@ -61,6 +61,11 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private static KryvnoxVpnService instance;
     private static Network defaultNetwork;
+    // Last-seen tunnel parameters so split-tunnel edits can rebuild.
+    private volatile String lastWireGuardConfig;
+    private volatile boolean lastKillSwitch = true;
+    private volatile boolean lastIpv6Block = true;
+    private volatile boolean lastDoh = true;
 
     @Override
     public void onCreate() {
@@ -233,6 +238,74 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
     }
 
+    private static final java.util.List<String> sBypassPackages =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.List<String> sOnlyPackages =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * Applies per-app routing rules. Called both before tunnel start (rules
+     * take effect for the new VpnService builder) and at runtime when the
+     * user edits the list.
+     *
+     * Semantics: when `only` is non-empty it wins — only listed apps route
+     * through the tunnel; everything else bypasses. Otherwise `bypass`
+     * lists apps that must NOT use the tunnel.
+     */
+    public static void setSplitTunnel(java.util.List<String> bypass,
+                                      java.util.List<String> only) {
+        sBypassPackages.clear();
+        sOnlyPackages.clear();
+        if (bypass != null) sBypassPackages.addAll(bypass);
+        if (only != null) sOnlyPackages.addAll(only);
+        // If a tunnel is live, rebuild it with the new allow-list.
+        KryvnoxVpnService service = instance;
+        if (service != null && service.state == Tunnel.State.UP) {
+            try {
+                service.rebuildVpnInterface();
+            } catch (Exception error) {
+                Log.w(TAG, "Split tunnel rebuild failed: " + error.getMessage());
+            }
+        }
+    }
+
+    /** Adds the per-app routing rules to a VpnService.Builder. */
+    private void applySplitTunnelToBuilder(VpnService.Builder builder) {
+        if (!sOnlyPackages.isEmpty()) {
+            for (String pkg : sOnlyPackages) {
+                try {
+                    builder.addAllowedApplication(pkg);
+                } catch (Exception error) {
+                    Log.w(TAG, "allow failed for " + pkg + ": " + error.getMessage());
+                }
+            }
+        } else {
+            for (String pkg : sBypassPackages) {
+                try {
+                    builder.addDisallowedApplication(pkg);
+                } catch (Exception error) {
+                    Log.w(TAG, "disallow failed for " + pkg + ": " + error.getMessage());
+                }
+            }
+        }
+    }
+
+    private void rebuildVpnInterface() throws Exception {
+        // WireGuard path: tearing down and re-establishing the backend
+        // tunnel re-derives the VpnService.Builder with current rules.
+        if (!singBoxUp && backend != null) {
+            backend.setState(this, Tunnel.State.DOWN, null);
+            state = Tunnel.State.DOWN;
+            // Rebuild with the last-seen config; startTunnel re-applies rules.
+            if (lastWireGuardConfig != null) {
+                startTunnel(lastWireGuardConfig, lastKillSwitch,
+                        lastIpv6Block, lastDoh);
+            }
+        }
+        // sing-box handles per-app routing natively via include_package /
+        // exclude_package in its tun inbound; Dart re-encodes and rotates.
+    }
+
     public static void clearMemoryCache() {
         System.gc();
     }
@@ -333,10 +406,16 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         if (singBoxUp) {
             throw new IllegalStateException("Stop the sing-box tunnel before starting WireGuard");
         }
+        lastWireGuardConfig = configText;
+        lastKillSwitch = killSwitch;
+        lastIpv6Block = ipv6Block;
+        lastDoh = doh;
         Config config = Config.parse(
                 new BufferedReader(new StringReader(configText)));
         Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
-                + ", ipv6Block=" + ipv6Block + ", doh=" + doh);
+                + ", ipv6Block=" + ipv6Block + ", doh=" + doh
+                + ", bypass=" + sBypassPackages.size()
+                + ", only=" + sOnlyPackages.size());
         backend.setState(this, Tunnel.State.UP, config);
         if (state != Tunnel.State.UP) {
             throw new IllegalStateException("WireGuard did not enter the connected state");

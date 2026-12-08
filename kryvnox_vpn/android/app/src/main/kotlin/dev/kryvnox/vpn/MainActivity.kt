@@ -22,9 +22,39 @@ class MainActivity : FlutterActivity() {
 
     private var pendingResult: MethodChannel.Result? = null
     private var pendingConfig: String? = null
+    private var pendingShortcutAction: String? = null
+
+    /** Action requested by a home-screen shortcut, consumed by Dart. */
+    fun takeShortcutAction(): String? {
+        val action = pendingShortcutAction
+        pendingShortcutAction = null
+        return action
+    }
+
+    /** Launchable user apps for the split-tunnel picker. */
+    private fun listLaunchableApps(): List<Map<String, String>> {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveInfos = pm.queryIntentActivities(intent, 0)
+        return resolveInfos
+            .sortedBy { it.loadLabel(pm).toString().lowercase() }
+            .map { info ->
+                mapOf(
+                    "package" to info.activityInfo.packageName,
+                    "label" to info.loadLabel(pm).toString(),
+                )
+            }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Home-screen shortcut entry point: forward the requested action so
+        // Dart can run its normal connect/disconnect flow.
+        pendingShortcutAction = when (intent?.action) {
+            "dev.kryvnox.vpn.SHORTCUT_CONNECT" -> "connect"
+            "dev.kryvnox.vpn.SHORTCUT_DISCONNECT" -> "disconnect"
+            else -> null
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -145,6 +175,64 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "saveBootBundle" -> {
+                        // Persists the auto-connect bundle in a Java-readable
+                        // envelope so BootReceiver can restore the tunnel.
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        val bundle = call.argument<String>("bundle")
+                        statsExecutor.execute {
+                            try {
+                                BootAutoConnect.save(
+                                    this@MainActivity, enabled, bundle
+                                )
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "BOOT_BUNDLE_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    "setSplitTunnel" -> {
+                        val bypass = call.argument<List<String>>("bypass")
+                            ?: emptyList()
+                        val only = call.argument<List<String>>("only")
+                            ?: emptyList()
+                        statsExecutor.execute {
+                            try {
+                                KryvnoxVpnService.setSplitTunnel(bypass, only)
+                                runOnUiThread { result.success(null) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "SPLIT_TUNNEL_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    "getInstalledApps" -> {
+                        statsExecutor.execute {
+                            try {
+                                val apps = listLaunchableApps()
+                                runOnUiThread { result.success(apps) }
+                            } catch (error: Exception) {
+                                runOnUiThread {
+                                    result.error(
+                                        "APP_LIST_FAILED",
+                                        error.message,
+                                        null
+                                    )
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -257,6 +345,15 @@ class MainActivity : FlutterActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A shortcut tap while the app is already open arrives here.
+        when (intent.action) {
+            "dev.kryvnox.vpn.SHORTCUT_CONNECT" -> pendingShortcutAction = "connect"
+            "dev.kryvnox.vpn.SHORTCUT_DISCONNECT" -> pendingShortcutAction = "disconnect"
         }
     }
 
