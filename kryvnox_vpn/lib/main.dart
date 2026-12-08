@@ -301,6 +301,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
           unawaited(StorageService.instance
               .setPreference('sticky_ip_expiry', ''));
         }
+
+        // Trusted Apps — per-app bypass list, separate from split tunnel.
+        final trustedJson = StorageService.instance
+            .getPreference('trusted_apps');
+        if (trustedJson.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(trustedJson) as List<dynamic>;
+            _trustedApps = decoded.cast<String>();
+          } catch (_) {
+            _trustedApps = [];
+          }
+        }
       });
 
       // Push split-tunnel rules so a tunnel started on boot or before the
@@ -397,10 +409,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// Consumes a pending home-screen shortcut action (connect/disconnect).
   void _consumeShortcutAction() {
-    // The Kotlin side exposes takeShortcutAction via the channel; poll once
-    // shortly after the first frame so the engine is attached. Cancellable
-    // so tests / fast dispose do not leave a pending timer behind.
-    _shortcutPollTimer = Timer(const Duration(milliseconds: 600), () async {
       if (!mounted) return;
       try {
         final action = await _channelForShortcuts
