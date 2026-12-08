@@ -91,6 +91,8 @@ repositories {
     flatDir {
         dirs 'libs'
     }
+    google()
+    mavenCentral()
 }
 
 dependencies {
