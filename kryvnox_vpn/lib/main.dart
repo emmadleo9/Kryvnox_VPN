@@ -836,7 +836,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }).toList();
     final previousConfig = _singBoxConfigBuilder.encodeGateway(
       previousHops,
-      splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+      splitTunnelBypass: _effectiveBypass,
       splitTunnelOnly: AppSettings.instance.splitTunnel.only,
     );
     final replacement = _createGatewayConfig(
