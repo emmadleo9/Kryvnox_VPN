@@ -189,12 +189,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
           _startIpTimer();
           _startDurationTimer();
           _startWatchdog();
+          _startGraphTimer();
           // Fetch IP automatically 3 seconds after connect
           Future.delayed(const Duration(seconds: 3), () {
             if (mounted && _connected) _fetchCurrentIp();
           });
         } else {
           _ipTimer?.cancel();
+          _graphTimer?.cancel();
           _stopDurationTimer();
           _stopWatchdog();
           setState(() {

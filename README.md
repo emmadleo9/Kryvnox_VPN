@@ -59,7 +59,7 @@ Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels u
 - **QR config import** — scan or import WireGuard/OpenVPN configs via QR code.
 - **Profile manager** — save, rename, delete, and switch between saved connection profiles.
 - **Session timer** — live connected-duration counter.
-- **IP / country / city display** — fetched via `ipapi.co`, auto-refreshes every 10 seconds while connected.
+- **IP / country / city display** — fetched via `ip-api.com` (with fallback endpoints), auto-refreshes every 10 seconds while connected.
 - **Auto-connect on boot** — optional restore of the last manual tunnel after reboot.
 - **Multi-language UI** — English, Spanish, Russian, German (system default).
 - **Accent themes** — Cyan, Violet, Emerald, Amber, Ice (light + dark mode).
@@ -75,7 +75,7 @@ Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels u
 | Flutter ↔ daemon bridge | stdin/stdout JSON (`VpnDaemonBridge`, `MethodChannel`) |
 | Android tunnel | Android `VpnService` + Java `KryvnoxVpnService` (`BIND_VPN_SERVICE`) |
 | WireGuard on Windows TUN | `wireguard/windows`, `wintun` |
-| Local storage | Dart `flutter_secure_storage` + JSON files under app documents |
+| Local storage | Dart `flutter_secure_storage` + encrypted JSON files under app documents |
 | HTTP client | `http` package (IP lookups, pool scraping) |
 | Crypto | `cryptography`, `pointycastle`, `cipherlib` |
 | FFI | `ffi` (native daemon calls) |
@@ -83,7 +83,7 @@ Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels u
 
 ### Core 9 protocols
 
-- **Hop 1 — Entry:** WireGuard, AmneziaWG, OpenVPN
+- **Hop 1 — Entry:** WireGuard, OpenVPN
 - **Hop 2 — Middle:** Shadowsocks 2022, VLESS+Reality+XHTTP, VMess+WS+TLS, Hysteria2/TUIC (QUIC)
 - **Hop 3 — Exit:** Trojan+TLS, ShadowTLS
 
