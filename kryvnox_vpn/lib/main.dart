@@ -89,6 +89,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
   String _manualProtocol = 'wireguard';
 
+  // Connection watchdog — keeps VPN alive across system service kills
+  Timer? _watchdogTimer;
+  String? _lastConnectProtocol;
+  String? _lastConnectConfig;
+
   @override
   void initState() {
     super.initState();
@@ -106,12 +111,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (connected) {
           _ipFetchFailures = 0;
           _startIpTimer();
+          _startWatchdog();
           // Fetch IP automatically 3 seconds after connect
           Future.delayed(const Duration(seconds: 3), () {
             if (mounted && _connected) _fetchCurrentIp();
           });
         } else {
           _ipTimer?.cancel();
+          _stopWatchdog();
           setState(() {
             _ip = 'Offline';
             _country = '--';
@@ -203,6 +210,87 @@ class _ConnectScreenState extends State<ConnectScreen> {
   void _startIpTimer() {
     _ipTimer?.cancel();
     _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
+  }
+
+  /// Connection watchdog — periodically verifies the tunnel is still up and
+  /// reconnects automatically if the Android VpnService was killed by the
+  /// system (memory pressure, battery optimization, etc.).
+  void _startWatchdog() {
+    _stopWatchdog();
+    _watchdogTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted || !_connected || _busy) return;
+      _watchdogCheck();
+    });
+  }
+
+  void _stopWatchdog() {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
+  }
+
+  Future<void> _watchdogCheck() async {
+    // Verify the tunnel is still alive by checking sing-box status or traffic stats
+    bool stillConnected = false;
+    try {
+      if (_daemon.currentProtocol == 'singbox') {
+        stillConnected = await _daemon.checkSingBoxStatus(wait: const Duration(seconds: 2));
+      } else {
+        // For WireGuard, check if the daemon still reports connected
+        stillConnected = _daemon.isConnected;
+      }
+    } catch (_) {
+      stillConnected = false;
+    }
+
+    if (stillConnected) return;
+
+    // Tunnel is down — attempt to reconnect with the last known config
+    _statusDetail = 'Tunnel dropped — reconnecting…';
+    if (!mounted) return;
+    setState(() => _statusDetail = 'Tunnel dropped — reconnecting…');
+
+    if (_lastConnectProtocol == null || _lastConnectConfig == null) {
+      setState(() => _statusDetail = 'Connection lost — tap Connect to restore');
+      _connected = false;
+      _stateText = 'Disconnected';
+      _ip = 'Offline';
+      _country = '--';
+      _city = '--';
+      return;
+    }
+
+    try {
+      final ok = await _daemon.connect(_lastConnectProtocol!, _lastConnectConfig!);
+      if (ok && mounted) {
+        await Future.delayed(const Duration(seconds: 3));
+        await _fetchCurrentIp();
+        if (!mounted) return;
+        setState(() {
+          _statusDetail = 'Reconnected after tunnel drop';
+          _ip = 'Connected';
+        });
+      } else {
+        if (!mounted) return;
+        setState(() {
+          _connected = false;
+          _stateText = 'Disconnected';
+          _statusDetail = 'Reconnection failed — tap Connect to restore';
+          _ip = 'Offline';
+          _country = '--';
+          _city = '--';
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _connected = false;
+        _stateText = 'Disconnected';
+        _statusDetail = 'Reconnection error: $e';
+        _ip = 'Offline';
+        _country = '--';
+        _city = '--';
+      });
+    }
   }
 
   Future<void> _fetchCurrentIp() async {
@@ -632,6 +720,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           setState(() =>
               _statusDetail = 'Testing route $attempt of $maxAttempts…');
         }
+        _lastConnectProtocol = 'singbox';
+        _lastConnectConfig = candidate.value;
         final connected = await _daemon.connect('singbox', candidate.value);
         if (!connected) {
           excludedConfigIds.addAll(
@@ -797,6 +887,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           setState(() =>
               _statusDetail = 'Testing 3-hop route $attempt of $maxAttempts…');
         }
+        _lastConnectProtocol = 'singbox';
+        _lastConnectConfig = candidate.value;
         final connected = await _daemon.connect('singbox', candidate.value);
         if (!connected) {
           excludedConfigIds.addAll(
@@ -984,6 +1076,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     setState(() => _statusDetail = 'Starting sing-box tunnel…');
     try {
+      _lastConnectProtocol = 'singbox';
+      _lastConnectConfig = configText;
       final connected = await _daemon.connect('singbox', configText);
       if (!connected) {
         if (!mounted) return;
@@ -1185,6 +1279,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _showPasteSheet();
         return;
       }
+
+      // Save last connection config for watchdog auto-reconnect
+      _lastConnectProtocol = _manualProtocol;
+      _lastConnectConfig = configText;
 
       setState(() {
         _busy = true;
@@ -2233,6 +2331,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _poolSub?.cancel();
     _rotationTimer?.cancel();
     _ipTimer?.cancel();
+    _watchdogTimer?.cancel();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();
