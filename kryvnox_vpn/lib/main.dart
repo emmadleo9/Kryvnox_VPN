@@ -238,6 +238,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
           }
         }
       });
+
+      // Push split-tunnel rules so a tunnel started on boot or before the
+      // sheet is opened still honours the saved per-app list.
+      final rules = AppSettings.instance.splitTunnel;
+      if (!rules.isEmpty) {
+        unawaited(_daemon
+            .setSplitTunnel(bypass: rules.bypass, only: rules.only)
+            .catchError((_) {}));
+      }
     }
 
     try {
