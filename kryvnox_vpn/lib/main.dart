@@ -395,6 +395,45 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _watchdogTimer = null;
   }
 
+  void _startGraphTimer() {
+    _graphTimer?.cancel();
+    _rxSamples.clear();
+    _txSamples.clear();
+    _lastRx = 0;
+    _lastTx = 0;
+    _graphTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_connected) return;
+      _sampleTraffic();
+    });
+    _sampleTraffic(); // immediate first sample
+  }
+
+  void _stopGraphTimer() {
+    _graphTimer?.cancel();
+    _graphTimer = null;
+  }
+
+  Future<void> _sampleTraffic() async {
+    try {
+      final stats = await _daemon.getTrafficStats().timeout(const Duration(seconds: 3));
+      final rx = stats['rxBytes'] ?? 0;
+      final tx = stats['txBytes'] ?? 0;
+      if (!mounted) return;
+      setState(() {
+        final dRx = _lastRx == 0 ? 0 : rx - _lastRx;
+        final dTx = _lastTx == 0 ? 0 : tx - _lastTx;
+        _lastRx = rx;
+        _lastTx = tx;
+        if (_rxSamples.length >= 60) {
+          _rxSamples.removeAt(0);
+          _txSamples.removeAt(0);
+        }
+        _rxSamples.add(dRx.clamp(0, 10_000_000));
+        _txSamples.add(dTx.clamp(0, 10_000_000));
+      });
+    } catch (_) {}
+  }
+
   Future<void> _watchdogCheck() async {
     // Verify the tunnel is still alive by checking sing-box status or traffic stats
     bool stillConnected = false;
