@@ -27,6 +27,9 @@ class AppSettings extends ChangeNotifier {
   bool _autoConnectOnBoot = false;
   bool get autoConnectOnBoot => _autoConnectOnBoot;
 
+  int _rotationIntervalMinutes = 7;
+  int get rotationIntervalMinutes => _rotationIntervalMinutes;
+
   SplitTunnelRules _splitTunnel = SplitTunnelRules();
   SplitTunnelRules get splitTunnel => _splitTunnel;
 
@@ -37,6 +40,8 @@ class AppSettings extends ChangeNotifier {
       _languageCode =
           _storage.getPreference('language', defaultValue: 'system');
       _autoConnectOnBoot = _storage.getBoolPreference('auto_connect_on_boot');
+      _rotationIntervalMinutes =
+          int.tryParse(_storage.getPreference('rotation_interval_minutes')) ?? 7;
       _splitTunnel = SplitTunnelRules.fromJson(
         _storage.getJsonPreference('split_tunnel') ?? {},
       );
@@ -67,6 +72,12 @@ class AppSettings extends ChangeNotifier {
     _autoConnectOnBoot = value;
     notifyListeners();
     await _storage.setBoolPreference('auto_connect_on_boot', value);
+  }
+
+  Future<void> setRotationIntervalMinutes(int minutes) async {
+    _rotationIntervalMinutes = minutes.clamp(1, 120);
+    notifyListeners();
+    await _storage.setPreference('rotation_interval_minutes', '$_rotationIntervalMinutes');
   }
 
   Future<void> setSplitTunnel(SplitTunnelRules rules) async {

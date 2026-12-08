@@ -155,6 +155,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
   String _manualProtocol = 'wireguard';
   bool _captivePortalDetected = false;
+  bool _forceHttps = false;
   final Connectivity _connectivity = Connectivity();
 
   // Sticky IP — pins the egress IP for 30 minutes so banking/WhatsApp
@@ -269,6 +270,30 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _wgController.text = savedConfig.rawConfig;
           }
         }
+
+        // Sticky IP state.
+        _stickyIp = StorageService.instance
+            .getBoolPreference('sticky_ip', defaultValue: false);
+        final stickyExpiry = StorageService.instance
+            .getPreference('sticky_ip_expiry');
+        if (stickyExpiry.isNotEmpty) {
+          _stickyIpExpiry = DateTime.tryParse(stickyExpiry);
+        }
+        _stickyIpLastIp = StorageService.instance
+            .getPreference('sticky_ip_last_ip');
+        if (_stickyIpLastIp != null && _stickyIpLastIp.isEmpty) {
+          _stickyIpLastIp = null;
+        }
+        if (_stickyIpExpiry != null &&
+            _stickyIpExpiry!.isBefore(DateTime.now())) {
+          // Sticky IP expired — clear it.
+          _stickyIpLastIp = null;
+          _stickyIpExpiry = null;
+          unawaited(StorageService.instance
+              .setPreference('sticky_ip_last_ip', ''));
+          unawaited(StorageService.instance
+              .setPreference('sticky_ip_expiry', ''));
+        }
       });
 
       // Push split-tunnel rules so a tunnel started on boot or before the
@@ -300,9 +325,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
     await _fetchCurrentIp();
     _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
     _rotationTimer =
-        Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());
+        Timer.periodic(Duration(minutes: AppSettings.instance.rotationIntervalMinutes), (_) => _hotRotate());
     _syncBootBundle();
     _startConnectivityMonitor();
+    AppSettings.instance.addListener(() {
+      if (mounted) {
+        setState(() {});
+        _restartRotationTimer();
+      }
+    });
   }
 
   /// Monitors network connectivity to detect captive portals and no-internet
@@ -544,6 +575,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _country = data['country'] ?? '-';
         _city = data['city'] ?? '-';
       });
+      // Sticky IP: remember the egress IP and its 30-minute expiry so the
+      // same IP/gateway is reused on rotation/reconnect while active.
+      if (_stickyIp) {
+        final expiry = DateTime.now().add(_stickyIpTtl);
+        _stickyIpLastIp = ip;
+        _stickyIpExpiry = expiry;
+        unawaited(StorageService.instance
+            .setPreference('sticky_ip_last_ip', ip));
+        unawaited(StorageService.instance
+            .setPreference('sticky_ip_expiry', expiry.toIso8601String()));
+      }
     } catch (_) {
       _ipFetchFailures++;
       if (!mounted) return;
@@ -643,6 +685,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   Future<void> _hotRotate() async {
     if (!_connected || _rotationPaused) return;
+    if (_stickyIp && _stickyIpExpiry != null && _stickyIpExpiry!.isAfter(DateTime.now()) && _stickyIpLastIp != null) {
+      setState(() {
+        _statusDetail =
+            'Rotation paused — Sticky IP active until $_stickyIpExpiry.';
+      });
+      return;
+    }
     if (_daemon.currentProtocol != 'singbox') {
       setState(() {
         _statusDetail =
@@ -1644,6 +1693,30 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     setState(() => _ipv6Block = value);
                     await StorageService.instance
                         .setPreference('ipv6_block', value.toString());
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Sticky IP (30 min)',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Keep the same egress IP for 30 minutes so banking '
+                      'and WhatsApp sessions survive rotation.',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _stickyIp,
+                  onChanged: (value) async {
+                    setSheetState(() => _stickyIp = value);
+                    setState(() => _stickyIp = value);
+                    await StorageService.instance
+                        .setPreference('sticky_ip', value.toString());
+                    if (!value) {
+                      _stickyIpLastIp = null;
+                      _stickyIpExpiry = null;
+                      unawaited(StorageService.instance
+                          .setPreference('sticky_ip_last_ip', ''));
+                      unawaited(StorageService.instance
+                          .setPreference('sticky_ip_expiry', ''));
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
