@@ -81,6 +81,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   // Connection duration timer (tick every second while connected).
   Timer? _durationTimer;
+  // Deferred shortcut-poll timer (fires once after attach).
+  Timer? _shortcutPollTimer;
   Duration _connectedDuration = Duration.zero;
 
   String get _durationText {
@@ -317,8 +319,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// Consumes a pending home-screen shortcut action (connect/disconnect).
   void _consumeShortcutAction() {
     // The Kotlin side exposes takeShortcutAction via the channel; poll once
-    // shortly after the first frame so the engine is attached.
-    Future.delayed(const Duration(milliseconds: 600), () async {
+    // shortly after the first frame so the engine is attached. Cancellable
+    // so tests / fast dispose do not leave a pending timer behind.
+    _shortcutPollTimer = Timer(const Duration(milliseconds: 600), () async {
       if (!mounted) return;
       try {
         final action = await _channelForShortcuts
@@ -2670,6 +2673,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _ipTimer?.cancel();
     _watchdogTimer?.cancel();
     _durationTimer?.cancel();
+    _shortcutPollTimer?.cancel();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();
