@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../models/vpn_config.dart';
 import '../services/singbox_config_builder.dart';
 import '../services/storage_service.dart';
+import '../services/traffic_stats_store.dart';
 import 'kryvnox_core_ffi.dart';
 
 /// Bridge to Android's VpnService and the Windows Go/sing-box daemon.
@@ -54,6 +55,12 @@ class VpnDaemonBridge {
           !stats.containsKey('txBytes')) {
         throw StateError('Android returned incomplete tunnel statistics');
       }
+      // Persist deltas to the daily/monthly buckets. Failures never break
+      // the stats read itself.
+      try {
+        await TrafficStatsStore.instance
+            .record(stats['rxBytes']!, stats['txBytes']!);
+      } catch (_) {}
       return stats;
     }
 
@@ -417,7 +424,7 @@ class VpnDaemonBridge {
         _isConnected = true;
         _currentProtocol = protocol;
         _statusDetail = protocol == 'singbox'
-            ? 'sing-box tunnel started; verifying peer reachability…'
+            ? 'sing-box tunnel started; verifying peer reachabilityâ€¦'
             : 'WireGuard tunnel started; peer reachability is not confirmed';
         onConnectionChanged?.call(true);
         return true;
@@ -667,7 +674,7 @@ class VpnDaemonBridge {
       return;
     }
     if (Platform.isWindows) {
-      // Windows kill switch via Rust WFP FFI — direct native call, no IPC roundtrip.
+      // Windows kill switch via Rust WFP FFI â€” direct native call, no IPC roundtrip.
       final blockV6 = StorageService.instance
           .getBoolPreference('ipv6_block', defaultValue: true);
       try {
@@ -771,5 +778,54 @@ class VpnDaemonBridge {
         await _stdout.close();
       }
     } catch (_) {}
+  }
+
+
+// ---- Feature additions: split tunnel, app list, boot bundle ----
+
+  /// Applies per-app routing rules to the live Android tunnel.
+  Future<void> setSplitTunnel({
+    List<String> bypass = const [],
+    List<String> only = const [],
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('setSplitTunnel', {
+        'bypass': bypass,
+        'only': only,
+      });
+    } on PlatformException catch (e) {
+      _statusDetail = 'Split tunnel failed: ${e.message}';
+    }
+  }
+
+  /// Launchable user apps for the split-tunnel picker.
+  /// Returns maps with keys 'package' and 'label'.
+  Future<List<Map<String, String>>> getInstalledApps() async {
+    if (!Platform.isAndroid) return const [];
+    final raw = await _channel.invokeListMethod<Map>('getInstalledApps');
+    return (raw ?? const [])
+        .map((item) => {
+              'package': item['package']?.toString() ?? '',
+              'label': item['label']?.toString() ?? '',
+            })
+        .toList();
+  }
+
+  /// Persists the auto-connect bundle so BootReceiver can restore the tunnel
+  /// without launching Flutter. [bundleJson] holds config/engine/flags.
+  Future<void> saveBootBundle({
+    required bool enabled,
+    required String bundleJson,
+  }) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('saveBootBundle', {
+        'enabled': enabled,
+        'bundle': bundleJson,
+      });
+    } on PlatformException catch (e) {
+      _statusDetail = 'Boot bundle failed: ${e.message}';
+    }
   }
 }
