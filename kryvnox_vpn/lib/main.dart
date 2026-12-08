@@ -407,6 +407,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
+  /// Combined bypass list: split-tunnel bypass rules plus trusted apps
+  /// (trusted apps always route outside the VPN).
+  List<String> get _effectiveBypass {
+    final rules = AppSettings.instance.splitTunnel.bypass;
+    final combined = <String>{...rules, ..._trustedApps};
+    return combined.toList();
+  }
+
   /// Consumes a pending home-screen shortcut action (connect/disconnect).
   void _consumeShortcutAction() {
       if (!mounted) return;
