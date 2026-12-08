@@ -1685,7 +1685,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 FilledButton.icon(
                   onPressed: _runLeakTest,
                   icon: const Icon(Icons.science),
-                  label: const Text('Run DNS leak test'),
+                  label: const Text('Run leak test'),
                 ),
               ],
             ),
