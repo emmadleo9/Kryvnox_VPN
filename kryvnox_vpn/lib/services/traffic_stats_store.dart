@@ -18,11 +18,35 @@ class TrafficStatsStore {
   int? _lastRx;
   int? _lastTx;
 
+  /// Keep this many month files; older ones are deleted at init.
+  static const _maxMonthFiles = 12;
+
   Future<void> init() async {
     final base = await getApplicationSupportDirectory();
     final dir = Directory('${base.path}/traffic');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     _dir = dir;
+    _pruneOldMonths(dir);
+  }
+
+  /// Keeps only the newest [_maxMonthFiles] traffic_*.json files.
+  void _pruneOldMonths(Directory dir) {
+    try {
+      final files = dir
+          .listSync()
+          .whereType<File>()
+          .where((f) =>
+              f.uri.pathSegments.last.startsWith('traffic_') &&
+              f.uri.pathSegments.last.endsWith('.json'))
+          .toList()
+        ..sort((a, b) => a.path.compareTo(b.path)); // yyyy-mm sorts lexically
+      while (files.length > _maxMonthFiles) {
+        final oldest = files.removeAt(0);
+        try {
+          oldest.deleteSync();
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   /// Feeds a cumulative counter sample; records the delta into today's
