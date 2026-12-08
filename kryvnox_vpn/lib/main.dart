@@ -1925,6 +1925,51 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 ],
               ),
               const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => showQrImport(context, (config) {
+                        setSheetState(() {
+                          _manualProtocol = config.protocol;
+                          if (config.protocol == 'openvpn') {
+                            _ovpnController.text = config.rawConfig;
+                          } else {
+                            _wgController.text = config.rawConfig;
+                          }
+                        });
+                      }),
+                      icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      label: const Text('QR / paste import'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => showProfileManager(
+                        context,
+                        currentProtocol: _manualProtocol,
+                        currentRaw: _manualProtocol == 'openvpn'
+                            ? _ovpnController.text
+                            : _wgController.text,
+                        onLoad: (profile) {
+                          setSheetState(() {
+                            _manualProtocol = profile.protocol;
+                            if (profile.protocol == 'openvpn') {
+                              _ovpnController.text = profile.rawConfig;
+                            } else {
+                              _wgController.text = profile.rawConfig;
+                            }
+                          });
+                        },
+                      ),
+                      icon: const Icon(Icons.bookmark, size: 18),
+                      label: const Text('Profiles'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
               if (_manualProtocol == 'wireguard') ...[
                 const Text('WireGuard Config',
                     style: TextStyle(fontSize: 11, color: Colors.white38)),
