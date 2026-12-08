@@ -163,6 +163,13 @@ Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
       'rawJson': jsonEncode(config.toJson()),
     };
 
+  /// Batch-persists multiple configs on a background isolate so the UI
+  /// never freezes, even with thousands of configs.
+  Future<int> saveConfigsBatch(List<VpnConfig> configs) async {
+    if (configs.isEmpty) return 0;
+    return compute(_saveConfigsBatchIsolate, configs);
+  }
+
   VpnConfig? getConfig(String id) {
     if (_vaultHandle > 0) {
       final raw = KryvnoxCoreFfi.instance.getConfigJson(_vaultHandle, id);
