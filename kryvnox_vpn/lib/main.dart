@@ -2719,3 +2719,164 @@ class _ValidatedGateway {
     required this.previousConfig,
   });
 }
+
+/// DNS + WebRTC leak test results sheet, shown while the tunnel is up.
+class LeakTestSheet extends StatelessWidget {
+  final String dnsIp;
+  final String dnsCountry;
+  final bool webrtcAvailable;
+  final List<String> webrtcIps;
+  final bool webrtcLeak;
+
+  const LeakTestSheet({
+    super.key,
+    required this.dnsIp,
+    required this.dnsCountry,
+    required this.webrtcAvailable,
+    required this.webrtcIps,
+    required this.webrtcLeak,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final dnsLeak = dnsIp != 'Offline' && dnsIp != 'Blocked' && dnsIp != 'Unknown';
+    final anyLeak = dnsLeak || webrtcLeak;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Leak Test',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: kBrandCyan)),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: anyLeak ? Colors.redAccent.withValues(alpha: 0.2) : kBrandCyan.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: anyLeak ? Colors.redAccent : kBrandCyan,
+                      width: 1,
+                    ),
+                  ),
+                  child: Text(
+                    anyLeak ? 'LEAK DETECTED' : 'NO LEAKS',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: anyLeak ? Colors.redAccent : kBrandCyan,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            _LeakRow(
+              label: 'DNS',
+              value: '$dnsIp · $dnsCountry',
+              leaked: dnsLeak,
+              detail: dnsIp == 'Offline'
+                  ? 'Tunnel not routing DNS'
+                  : dnsIp == 'Blocked'
+                  ? 'DNS lookup refused'
+                  : null,
+            ),
+            const SizedBox(height: 10),
+            _LeakRow(
+              label: 'WebRTC',
+              value: webrtcAvailable ? (webrtcIps.isNotEmpty ? webrtcIps.join(', ') : 'none detected') : 'N/A (mobile)',
+              leaked: webrtcLeak,
+              detail: webrtcAvailable && webrtcLeak
+                  ? 'Public WebRTC IP exposed — tunnel bypassed'
+                  : webrtcAvailable
+                  ? 'No WebRTC leak detected'
+                  : 'No WebRTC support in this build',
+            ),
+            const SizedBox(height: 16),
+            const Divider(color: Colors.white12),
+            const SizedBox(height: 12),
+            const Text(
+              'A "leak" means a DNS resolver or WebRTC candidate reveals an IP '
+              'outside the VPN tunnel. DNS results reflect the resolver the '
+              'tunnel uses; WebRTC only applies when a WebView with '
+              'RTCPeerConnection is in use.',
+              style: TextStyle(fontSize: 11, color: Colors.white38),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(side: const BorderSide(color: kBrandCyan)),
+                child: const Text('Close'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LeakRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final bool leaked;
+  final String? detail;
+
+  const _LeakRow({
+    required this.label,
+    required this.value,
+    required this.leaked,
+    this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 70,
+          child: Text(label,
+              style: const TextStyle(fontSize: 12, color: Colors.white38)),
+        ),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: leaked ? Colors.redAccent : kBrandCyan,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(value,
+                        style: const TextStyle(
+                            fontSize: 13, color: Colors.white, fontFamily: 'monospace')),
+                  ),
+                ],
+              ),
+              if (detail != null) ...[
+                const SizedBox(height: 2),
+                Text(detail!,
+                    style: const TextStyle(
+                        fontSize: 10, color: Colors.white54)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

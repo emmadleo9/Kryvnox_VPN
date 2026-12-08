@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../models/app_profile.dart';
 import '../models/vpn_config.dart';
 
 class SingBoxConfigException implements Exception {
