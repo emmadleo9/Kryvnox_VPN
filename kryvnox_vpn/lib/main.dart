@@ -79,6 +79,36 @@ class ConnectScreen extends StatefulWidget {
 
 class _ConnectScreenState extends State<ConnectScreen> {
   final VpnDaemonBridge _daemon = VpnDaemonBridge();
+
+  // Connection duration timer (tick every second while connected).
+  Timer? _durationTimer;
+  Duration _connectedDuration = Duration.zero;
+
+  String get _durationText {
+    final d = _connectedDuration;
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60);
+    final s = d.inSeconds.remainder(60);
+    return h > 0
+        ? '${h}h ${m.toString().padLeft(2, '0')}m '
+            '${s.toString().padLeft(2, '0')}s'
+        : '${m}m ${s.toString().padLeft(2, '0')}s';
+  }
+
+  void _startDurationTimer() {
+    _connectedDuration = Duration.zero;
+    _durationTimer?.cancel();
+    _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_connected) return;
+      setState(() => _connectedDuration += const Duration(seconds: 1));
+    });
+  }
+
+  void _stopDurationTimer() {
+    _durationTimer?.cancel();
+    _durationTimer = null;
+    if (mounted) setState(() => _connectedDuration = Duration.zero);
+  }
   String _stateText = 'Disconnected';
   bool _connected = false;
   bool _busy = true;
@@ -134,6 +164,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (connected) {
           _ipFetchFailures = 0;
           _startIpTimer();
+          _startDurationTimer();
           _startWatchdog();
           // Fetch IP automatically 3 seconds after connect
           Future.delayed(const Duration(seconds: 3), () {
@@ -141,6 +172,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           });
         } else {
           _ipTimer?.cancel();
+          _stopDurationTimer();
           _stopWatchdog();
           setState(() {
             _ip = 'Offline';
