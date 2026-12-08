@@ -157,6 +157,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _captivePortalDetected = false;
   final Connectivity _connectivity = Connectivity();
 
+  // Traffic graph samples: up to 60 samples (one per second while connected).
+  final List<int> _rxSamples = [];
+  final List<int> _txSamples = [];
+  int _lastRx = 0;
+  int _lastTx = 0;
+  Timer? _graphTimer;
+
   // Connection watchdog — keeps VPN alive across system service kills
   Timer? _watchdogTimer;
   String? _lastConnectProtocol;
@@ -2744,6 +2751,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _watchdogTimer?.cancel();
     _durationTimer?.cancel();
     _shortcutPollTimer?.cancel();
+    _connectivitySub?.cancel();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();

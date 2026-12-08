@@ -10,7 +10,7 @@ A minimal-to-advanced Android VPN client built with Flutter (Dart UI) + a local 
 ![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-1.14.7-00ADD8)
-![Version](https://img.shields.io/badge/Version-1.0.1-7C4DFF)
+![Version](https://img.shields.io/badge/Version-1.4.1-7C4DFF)
 ![Min SDK](https://img.shields.io/badge/Min%20SDK-23-00A8A8)
 ![Target SDK](https://img.shields.io/badge/Target%20SDK-36-00A8A8)
 
