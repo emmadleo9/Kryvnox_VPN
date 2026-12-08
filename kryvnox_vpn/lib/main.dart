@@ -151,6 +151,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   void initState() {
     super.initState();
     _init();
+    _consumeShortcutAction();
   }
 
   Future<void> _init() async {
@@ -269,7 +270,63 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
     _rotationTimer =
         Timer.periodic(const Duration(minutes: 7), (_) => _hotRotate());
+    _syncBootBundle();
   }
+
+  /// Keeps the Java-readable auto-connect mirror in sync with the saved
+  /// settings and the last-used manual config, so BootReceiver can restore
+  /// the tunnel after reboot without launching Flutter.
+  Future<void> _syncBootBundle() async {
+    try {
+      final enabled = AppSettings.instance.autoConnectOnBoot;
+      if (!enabled) {
+        await _daemon.saveBootBundle(enabled: false, bundleJson: '');
+        return;
+      }
+      final manual = StorageService.instance
+          .getConfig('manual_$_manualProtocol');
+      if (manual == null || manual.rawConfig.trim().isEmpty) {
+        // Nothing to auto-connect to yet.
+        await _daemon.saveBootBundle(enabled: false, bundleJson: '');
+        return;
+      }
+      await _daemon.saveBootBundle(
+        enabled: true,
+        bundleJson: jsonEncode({
+          'config': manual.rawConfig,
+          'engine': 'wireguard',
+          'killSwitch': _killSwitch,
+          'ipv6Block': _ipv6Block,
+          'doh': _doh,
+        }),
+      );
+    } catch (_) {
+      // Boot mirror is best-effort; manual connect still works.
+    }
+  }
+
+  /// Consumes a pending home-screen shortcut action (connect/disconnect).
+  void _consumeShortcutAction() {
+    // The Kotlin side exposes takeShortcutAction via the channel; poll once
+    // shortly after the first frame so the engine is attached.
+    Future.delayed(const Duration(milliseconds: 600), () async {
+      if (!mounted) return;
+      try {
+        final action = await _channelForShortcuts
+            .invokeMethod<String>('takeShortcutAction');
+        if (action == 'connect' && !_connected && !_busy) {
+          await _connectSelectedPoolConfig();
+        } else if (action == 'disconnect' && _connected) {
+          await _disconnect();
+        }
+      } catch (_) {
+        // Not Android, or the method is not implemented — ignore.
+      }
+    });
+  }
+
+  static const _channelForShortcuts =
+      MethodChannel('dev.kryvnox.vpn/vpn');
 
   void _startIpTimer() {
     _ipTimer?.cancel();
