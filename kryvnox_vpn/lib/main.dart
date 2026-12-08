@@ -209,7 +209,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           });
         } else {
           _ipTimer?.cancel();
-          _graphTimer?.cancel();
+          _stopGraphTimer();
           _stopDurationTimer();
           _stopWatchdog();
           setState(() {
