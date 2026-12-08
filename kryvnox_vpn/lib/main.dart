@@ -453,6 +453,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _graphTimer = null;
   }
 
+  void _restartRotationTimer() {
+    _rotationTimer?.cancel();
+    _rotationTimer =
+        Timer.periodic(Duration(minutes: AppSettings.instance.rotationIntervalMinutes), (_) => _hotRotate());
+  }
+
   Future<void> _sampleTraffic() async {
     try {
       final stats = await _daemon.getTrafficStats().timeout(const Duration(seconds: 3));
