@@ -1764,6 +1764,89 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
+                const Text('Trusted Apps (always bypass VPN)',
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: kBrandCyan)),
+                const SizedBox(height: 8),
+                Text(
+                    'Package names that always route outside the VPN, '
+                    'separate from split-tunnel bypass/only rules.',
+                    style: TextStyle(fontSize: 12, color: Colors.white38)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _trustedAppController,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: InputDecoration(
+                          hintText: 'com.example.app',
+                          hintStyle:
+                              const TextStyle(color: Colors.white24, fontSize: 12),
+                          filled: true,
+                          fillColor: Colors.white.withValues(alpha: 0.04),
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8)),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 12),
+                        ),
+                        onSubmitted: (val) async {
+                          final pkg = val.trim();
+                          if (pkg.isEmpty || _trustedApps.contains(pkg)) {
+                            _trustedAppController.clear();
+                            return;
+                          }
+                          setState(() {
+                            _trustedApps = [..._trustedApps, pkg];
+                          });
+                          await StorageService.instance.setJsonPreference(
+                              'trusted_apps', _trustedApps);
+                          _trustedAppController.clear();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: const Icon(Icons.add, color: kBrandCyan, size: 20),
+                      onPressed: () async {
+                        final pkg = _trustedAppController.text.trim();
+                        if (pkg.isEmpty || _trustedApps.contains(pkg)) return;
+                        setState(() {
+                          _trustedApps = [..._trustedApps, pkg];
+                        });
+                        await StorageService.instance.setJsonPreference(
+                            'trusted_apps', _trustedApps);
+                        _trustedAppController.clear();
+                      },
+                    ),
+                  ],
+                ),
+                if (_trustedApps.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final pkg in _trustedApps)
+                        Chip(
+                          label: Text(pkg,
+                              style: const TextStyle(fontSize: 11)),
+                          deleteIcon: const Icon(Icons.close, size: 16),
+                          onDeleted: () async {
+                            setState(() {
+                              _trustedApps =
+                                  _trustedApps.where((p) => p != pkg).toList();
+                            });
+                            await StorageService.instance.setJsonPreference(
+                                'trusted_apps', _trustedApps);
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Auto-connect on boot',
