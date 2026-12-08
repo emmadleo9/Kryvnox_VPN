@@ -1,0 +1,55 @@
+name: daemon-vulncheck
+
+on:
+  push:
+    paths:
+      - 'daemon/go/**'
+      - '.github/workflows/vulncheck.yml'
+  pull_request:
+    paths:
+      - 'daemon/go/**'
+  schedule:
+    # Re-scan weekly even without code changes: new Go vulns are published
+    # continuously, so an unchanged tree can become vulnerable overnight.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: daemon/go
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          check-latest: true
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: Tidy and build
+        run: |
+          go mod tidy
+          go build ./...
+          go build -o kryvnox-daemon.exe .
+
+      - name: Scan (source mode)
+        run: govulncheck ./...
+
+      - name: Scan (binary mode - authoritative)
+        run: govulncheck -mode binary ./kryvnox-daemon.exe
+
+      - name: Upload scan result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulncheck-result
+          path: daemon/go/vulncheck_result.txt
+          if-no-files-found: ignore

@@ -25,3 +25,6 @@ android/**/*.jks
 # OS
 .DS_Store
 Thumbs.db
+
+# Vulnerability scan artifacts (CI regenerates these on every run)
+daemon/go/vulncheck_result.txt
