@@ -2793,6 +2793,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _durationTimer?.cancel();
     _shortcutPollTimer?.cancel();
     _connectivitySub?.cancel();
+    _graphTimer?.cancel();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();
