@@ -88,9 +88,20 @@ class FreePoolScraper {
   }
 
   /// Scrape all enabled sources sequentially with per-source timeouts.
-  Future<List<ScrapeResult>> scrapeAll({int maxPerSource = 500}) async {
+  /// When [forceHttps] is true, any source whose URL is not HTTPS is skipped.
+  Future<List<ScrapeResult>> scrapeAll({
+    int maxPerSource = 500,
+    bool forceHttps = false,
+  }) async {
     final results = <ScrapeResult>[];
     for (final source in VpnSources.enabled) {
+      if (forceHttps && !source.url.startsWith('https://')) {
+        results.add(ScrapeResult(
+          source,
+          error: 'skipped — non-HTTPS source (Force HTTPS enabled)',
+        ));
+        continue;
+      }
       results.add(
         await scrapeSource(source, maxPerSource: maxPerSource),
       );

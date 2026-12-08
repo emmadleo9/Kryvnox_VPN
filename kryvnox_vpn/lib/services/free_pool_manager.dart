@@ -52,8 +52,16 @@ class FreePoolManager {
       }
 
       try {
+        final forceHttps = StorageService.instance
+            .getBoolPreference('force_https', defaultValue: false);
         final rawResults = await Future.wait(
-          VpnSources.enabled.map((source) async {
+          VpnSources.enabled.where((source) {
+            if (forceHttps && !source.url.startsWith('https://')) {
+              _emit('${source.name}: SKIPPED — non-HTTPS source');
+              return false;
+            }
+            return true;
+          }).map((source) async {
             final r = await scraper!.scrapeSource(
               source,
               maxPerSource: maxPerSource,
