@@ -318,9 +318,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
       // Push split-tunnel rules so a tunnel started on boot or before the
       // sheet is opened still honours the saved per-app list.
       final rules = AppSettings.instance.splitTunnel;
-      if (!rules.isEmpty) {
+      if (!rules.isEmpty || _trustedApps.isNotEmpty) {
         unawaited(_daemon
-            .setSplitTunnel(bypass: rules.bypass, only: rules.only)
+            .setSplitTunnel(bypass: _effectiveBypass, only: rules.only)
             .catchError((_) {}));
       }
     }
