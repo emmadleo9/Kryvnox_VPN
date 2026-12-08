@@ -1374,7 +1374,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
       configText = _singBoxConfigBuilder.encodeGateway(
         hops,
-        splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+        splitTunnelBypass: _effectiveBypass,
         splitTunnelOnly: AppSettings.instance.splitTunnel.only,
       );
       debugPrint('=== MANUAL 3-HOP SING-BOX JSON ===');
@@ -1569,7 +1569,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       ];
       final configText = _singBoxConfigBuilder.encodeGateway(
         hops,
-        splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+        splitTunnelBypass: _effectiveBypass,
         splitTunnelOnly: AppSettings.instance.splitTunnel.only,
       );
       debugPrint('=== VALIDATION SING-BOX JSON ===');
