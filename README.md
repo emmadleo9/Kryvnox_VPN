@@ -1,210 +1,212 @@
-<div align="center">
-
 # KRYVNOX VPN
 
-### An experimental Android VPN client with configurable, chained routes.
+**Free. Private. We Never Watch You.**
 
-Built with Flutter, Android `VpnService`, WireGuard, sing-box, and a Rust native core.
+A minimal-to-advanced Android VPN client built with Flutter (Dart UI) + a local Go sing-box daemon. Supports WireGuard, OpenVPN, and sing-box chained routing (WireGuard → Shadowsocks/VLESS/VMess/Hysteria2/TUIC → Trojan/ShadowTLS), public free-pool scraping, 7-minute gateway rotation, kill switch, split tunneling, DoH, traffic stats, and QR config import.
 
 <br />
 
 ![Flutter](https://img.shields.io/badge/Flutter-Dart%203.x-02569B?logo=flutter&logoColor=white)
-![Android](https://img.shields.io/badge/Platform-Android%208%2B-3DDC84?logo=android&logoColor=white)
-![Version](https://img.shields.io/badge/Version-1.4.0-7C4DFF)
-![ABIs](https://img.shields.io/badge/Android%20ABIs-ARMv7%20%7C%20ARM64-00A8A8)
-![License](https://img.shields.io/badge/License-GPL--3.0-lightgray)
-
-</div>
+![Android](https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
+![sing-box](https://img.shields.io/badge/sing--box-1.14.7-00ADD8)
+![Version](https://img.shields.io/badge/Version-1.0.1-7C4DFF)
+![Min SDK](https://img.shields.io/badge/Min%20SDK-23-00A8A8)
+![Target SDK](https://img.shields.io/badge/Target%20SDK-36-00A8A8)
 
 ---
 
 ## What is Kryvnox?
 
-Kryvnox is an Android VPN client project for connecting a manually supplied
-WireGuard profile or building a three-hop route from public VPN and proxy
-configurations. Its Flutter interface talks to Android's VPN service, while the
-native tunnel layer uses WireGuard or the sing-box Android runtime, with
-optional Rust-native helpers for encrypted storage, concurrent gateway probing,
-and the Windows kill switch.
+Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels using public configuration pools or your own manually supplied configs. It runs a **local sing-box daemon (Go)** on the device to handle all protocol chaining — Flutter only builds the UI and sends JSON commands over stdin/stdout.
 
-The project is experimental. A tunnel starting successfully does **not** prove
-that a remote endpoint is reachable, trustworthy, or suitable for sensitive
-traffic. Read [Security and limitations](#security-and-limitations) before
-using public configurations.
+### Core design principles
 
-## What's New in v1.4.0
+- **No login, no account, no payment, no backend server.** The app opens and you tap Connect.
+- **Never trust a free server.** Every public config is ping-scored, reputation-tracked, and dropped after 2 failures.
+- **Never watch the user.** No analytics, no tracking, no ads SDK, no Firebase, no API keys.
 
-- **Connection watchdog** — polls every 30 seconds while connected; if the
-  tunnel drops (system service kill, battery optimization, network change),
-  the app automatically reconnects with the last known protocol + config.
-- **Free pool fetch fix** — public config fetches bypass the VPN tunnel via
-  Android `ConnectivityManager` so DNS works outside the tunnel; config
-  persistence runs on a background isolate so the UI never freezes while
-  saving thousands of configs.
-- **Copy-to-clipboard on every pool config** — tap the clipboard icon on any
-  Free Pool entry to copy its raw config text to the clipboard.
-- **Manual 3-hop configuration** — paste three configs yourself (Hop 1 entry,
-  Hop 2 middle, Hop 3 exit) in a dedicated bottom sheet and connect.
-- **Protocol filter chips** — filter the Free Pool by protocol type: All,
-  OpenVPN, VLESS, VMess, Shadowsocks, Trojan, Hysteria2, TUIC, ShadowTLS,
-  AnyTLS. Up to 20 configs shown per protocol.
-- **Ping-filtered pool** — only configs with ping under 500ms (or unknown ping)
-  are displayed; dead 9999ms entries are removed.
-- **Auto-mode crash fix** — defensive empty-pool checks, no late variables, and
-  a 1-hop WireGuard fallback when a 3-hop route cannot be built.
-- **3-hop diagnostics** — protocol and country counts are shown before
-  connection, with up to 5 route attempts and detailed error messages.
-- **Windows kill switch via Rust WFP** — on Windows, the kill switch uses the
-  native `kryvnox_core` Rust library with Windows Filtering Platform (WFP)
-  directly, no IPC roundtrip to the Go daemon.
-- **Concurrent endpoint probing** — the Free Pool pings discovered servers via
-  the Rust/Tokio native prober (64-way concurrency, 1500 ms timeout per
-  target) before routing.
-- **Encryption at rest** — per-install 256-bit AES master key stored in
-  `FlutterSecureStorage` (Android Keystore-backed); `KRYVNOX2` envelope format
-  with ML-KEM-768 (FIPS 203) post-quantum KEM + AES-256-GCM; NIST P-384 ECDH
-  static-ephemeral mode option; legacy `KRYVNOX1` envelope decryption for
-  backwards compatibility.
-- **Memory clean** — `System.gc()` button in settings.
-- **Clear all data** — confirmation dialog; wipes configs, gateways, settings,
-  and pool data.
-- **Kill switch enforced** — Android `VpnService.setLockdownEnabled()`;
-  Windows WFP via Rust FFI.
+### Connection modes
 
-## Route design
+| Mode | What it does |
+|------|-------------|
+| **Automatic** | Fetches public configs, plans a 3-hop route (entry → middle → exit), verifies egress IP, retries up to 3 routes. |
+| **Manual** | Paste your own WireGuard or OpenVPN config and connect (1-hop). |
+| **3 Hop** | Always builds a 3-hop chain using BROWSE preset rules (3 different protocols, 3 different countries). |
+| **Manual 3-Hop** | You supply Hop 1 (WireGuard/OpenVPN), Hop 2 (VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS), Hop 3 (Trojan/ShadowTLS) configs; the app assembles a real sing-box chain. |
 
-The planner builds a distinct-protocol, distinct-country chain:
+### Presets
 
-```mermaid
-flowchart LR
-    Device[Android device] --> TUN[Android VPN TUN]
-    TUN -->     Entry[Entry hop<br/>WireGuard or OpenVPN]
-    Entry --> Middle[Middle hop<br/>VLESS, VMess, Shadowsocks,<br/>Hysteria2, AnyTLS, or TUIC]
-    Middle --> Exit[Exit hop<br/>Trojan or ShadowTLS]
-    Exit --> Internet[Internet]
-```
+- **WATCH** — Fast 2-hop chain, speed first.
+- **BROWSE** — Balanced 3-hop chain, default.
+- **GHOST** — 3-hop chain across 3 continents, privacy first.
 
-For a planned gateway, the app requires three configs with known, different
-countries and three different protocols. The entry hop prefers Pakistan, UAE, or
-Singapore when a suitable config is available, then falls back to another
-available country. These are selection rules—not a guarantee that every chosen
-server works or that a route is anonymous.
-
-**Connection modes:**
-- **Automatic** — refreshes public config sources, chooses a compatible
-  three-hop route, and retries source discovery if needed. Tries up to five
-  distinct routes and keeps one only after an egress IP lookup succeeds.
-- **Manual** — paste and save your own WireGuard or OpenVPN profile.
-- **3 Hop** — manual three-hop configuration: paste Hop 1 (entry),
-  Hop 2 (middle), and Hop 3 (exit) configs and connect.
-
-**Presets:** WATCH (2-hop, speed first), BROWSE (3-hop balanced, default), and
-GHOST (3-hop, 3 continents, privacy first) are applied when building routes in
-Automatic mode.
+---
 
 ## Features
 
-- **Automatic, Manual, and 3 Hop connection modes** — saved on the device.
-- **Public config discovery** — fetch and locally store configs from seven
-  enabled feeds, with per-source status reporting and copy-to-clipboard on every
-  pool entry. Fetches bypass the VPN tunnel when connected so DNS works.
-- **Three-hop route planning** — choose compatible entry, middle, and exit
-  configs and assemble a sing-box configuration.
-- **Connection watchdog** — verifies tunnel health every 30 seconds while
-  connected; if the tunnel drops, automatically reconnects with the last known
-  protocol and config.
-- **Periodic route rotation** — attempts a sing-box gateway rotation every
-  seven minutes while connected. The user can pause or resume attempts.
-- **Connection diagnostics** — display the current public IP and location,
-  auto-fetched 3 seconds after connect and every 10 seconds while connected;
-  run an IP/DNS lookup; view traffic counters.
-- **Local config persistence** — app configs and gateway state are stored
-  encrypted at rest (native SQLite vault via Rust FFI, or file-based AES-256-GCM
-  fallback).
+- **WireGuard & OpenVPN manual connect** — paste a `.conf` / `.ovpn` profile and connect.
+- **sing-box chained routing** — 3-hop (Entry → Middle → Exit) with distinct protocols and countries.
+- **Public Free Pool** — scrapes VPNGate, GitHub v2ray collectors, and PublicVPNList; ping-filters (< 500ms), groups by protocol (up to 20 per type), shows up to 100 live configs.
+- **Reputation scoring** — 0–100 score per server, auto-drops after 2 failures.
+- **7-minute gateway rotation** — hot-swaps to a new gateway with egress IP verification and rollback on failure.
+- **Connection watchdog** — detects TUN drops and auto-reconnects with the last known config.
+- **Kill switch** — blocks non-TUN traffic when enabled (Android WFP / VpnService level).
+- **IPv6 blocking** — optional IPv6 leak block.
+- **DNS over HTTPS** — Cloudflare / Quad9 for sing-box tunnels.
+- **Split tunneling** — per-app bypass or only-list rules.
+- **Traffic statistics** — RX/TX byte counters per session.
+- **QR config import** — scan or import WireGuard/OpenVPN configs via QR code.
+- **Profile manager** — save, rename, delete, and switch between saved connection profiles.
+- **Session timer** — live connected-duration counter.
+- **IP / country / city display** — fetched via `ipapi.co`, auto-refreshes every 10 seconds while connected.
+- **Auto-connect on boot** — optional restore of the last manual tunnel after reboot.
+- **Multi-language UI** — English, Spanish, Russian, German (system default).
+- **Accent themes** — Cyan, Violet, Emerald, Amber, Ice (light + dark mode).
 
-The connection mode is saved on the device. Automatic mode can only connect if
-the public pool contains configs compatible with the supported route planner;
-it does not guarantee that any route will be available.
-
-## Protocol support
-
-| Route role | Supported by the three-hop planner |
-|---|---|
-| Entry | WireGuard; supported OpenVPN profiles (including VPNGate profiles with required material inline) |
-| Middle | VLESS, VMess, Shadowsocks, Shadowsocks 2022, Hysteria2, AnyTLS, TUIC |
-| Exit | Trojan, ShadowTLS |
-
-Other formats are not part of the three-hop planner. For example, SOCKS proxies,
-AmneziaWG, IPSec/IKE, SoftEther, and external-file OpenVPN profiles are not
-supported as gateway hops.
-
-WireGuard is **not** distributed via public sources — paste your own WireGuard
-config via Manual mode. OpenVPN profiles come from VPNGate in the public pool.
-
-## Public configuration sources
-
-The app fetches enabled sources when the user requests a pool refresh. They
-currently include [VPNGate](https://www.vpngate.net/),
-[V2ray Collector](https://github.com/MohammadBahemmat/V2ray-Collector),
-[mfuu FreeProxies](https://github.com/mfuu/FreeProxies), and
-[SoliSpirit/v2ray-configs](https://github.com/SoliSpirit/v2ray-configs), with
-separate VLESS, VMess, Trojan, and Shadowsocks feeds. A VPNGate backup source
-is present but disabled by default.
-
-These are third-party lists of public configurations, not Kryvnox-operated
-servers. Entries are parsed and stored; pool refresh is **not** a reliability,
-security, or reachability audit.
+---
 
 ## Technology
 
-| Component | Implementation |
-|---|---|
-| App UI and route logic | Flutter / Dart |
-| Android VPN integration | Android `VpnService`, Java, and Kotlin |
-| WireGuard tunnel | WireGuard Android tunnel library |
-| Chained proxy engine | sing-box v1.14.7 Android `libbox` runtime |
-| Native libraries | `armeabi-v7a` (32-bit ARM) and `arm64-v8a` |
-| Encrypted storage & crypto | Rust `kryvnox_core` via Dart FFI (AES-256-GCM, ML-KEM-768, P-384 ECDH) |
-| Concurrent gateway probing | Rust `tokio` via Dart FFI |
-| Windows kill switch | Rust WFP (`FwpmEngineOpen0`, `FwpmFilterAdd0`) via Dart FFI |
-| Local persistence | Native SQLite vault (Rust) or file-based AES-256-GCM fallback |
+| Layer | Implementation |
+|-------|---------------|
+| App UI & route logic | Flutter / Dart (`sdk: '>=3.3.0 <4.0.0'`) |
+| VPN engine | Go sing-box daemon (`sing-box v1.14.7`) |
+| Flutter ↔ daemon bridge | stdin/stdout JSON (`VpnDaemonBridge`, `MethodChannel`) |
+| Android tunnel | Android `VpnService` + Java `KryvnoxVpnService` (`BIND_VPN_SERVICE`) |
+| WireGuard on Windows TUN | `wireguard/windows`, `wintun` |
+| Local storage | Dart `flutter_secure_storage` + JSON files under app documents |
+| HTTP client | `http` package (IP lookups, pool scraping) |
+| Crypto | `cryptography`, `pointycastle`, `cipherlib` |
+| FFI | `ffi` (native daemon calls) |
+| Build | Flutter 3.50.1, Dart 3.14.0, AGP, Kotlin, Go 1.26 |
 
-The Android APK targets ARMv7 and ARM64. The repository also contains a Go
-daemon under `daemon/go`; Android tunnel operation uses the native Android VPN
-service and does not require that desktop daemon.
+### Core 9 protocols
 
-## Build and test
+- **Hop 1 — Entry:** WireGuard, AmneziaWG, OpenVPN
+- **Hop 2 — Middle:** Shadowsocks 2022, VLESS+Reality+XHTTP, VMess+WS+TLS, Hysteria2/TUIC (QUIC)
+- **Hop 3 — Exit:** Trojan+TLS, ShadowTLS
+
+*Transports mandatory: VLESS = Reality + XHTTP, VMess = WS + TLS, Trojan = TLS, Hysteria2/TUIC = QUIC. Never VLESS on raw TCP.*
+
+### The 3 hard rules
+
+1. Never same protocol in one gateway.
+2. Never same country twice in one gateway.
+3. Hop 1 always near user (Pakistan / UAE / Singapore).
+
+---
+
+## Repository layout
+
+```text
+D:\Kryvnox VPN\
+├── README.md                 # This file
+├── PLAN_V2.md                # Full 20-day project plan
+├── BUILD_GUIDE.md            # Build steps + Day 1 test procedure
+├── LICENSE                   # GPL v3+
+├── .gitignore
+├── daemon/
+│   └── go/                   # Go sing-box daemon (stdin/stdout JSON IPC)
+│       ├── main.go           # Daemon entry, message router, TUN/WFP control
+│       ├── config.go         # sing-box JSON config builder
+│       ├── go.mod            # Go module (sing-box v1.14.7)
+│       ├── go.sum
+│       ├── wfp_windows.go    # Windows Filtering Platform kill switch
+│       ├── wintun.dll        # Windows TUN driver
+│       ├── kryvnox_daemon.exe# Built Windows daemon binary
+│       ├── run_vulncheck.ps1
+│       └── vulncheck_result.txt
+├── kryvnox_vpn/              # Flutter application
+│   ├── pubspec.yaml          # Dependencies (flutter, http, ffi, path_provider,
+│   │                        # flutter_secure_storage, cryptography, pointycastle,
+│   │                        # cipherlib, cupertino_icons)
+│   ├── lib/
+│   │   ├── main.dart         # ConnectScreen, 3 connection modes, rotation, watchdog
+│   │   ├── theme.dart        # Accent palettes, light/dark themes, i18n strings
+│   │   ├── native/
+│   │   │   ├── vpn_daemon_bridge.dart   # Dart ↔ Go daemon JSON bridge
+│   │   │   └── kryvnox_core_ffi.dart    # FFI bindings
+│   │   ├── models/
+│   │   │   ├── vpn_config.dart          # Server config + reputation score
+│   │   │   ├── hop_config.dart          # Single hop in a gateway
+│   │   │   ├── gateway.dart             # 3-hop gateway + hops
+│   │   │   └── app_profile.dart         # Saved connection profile
+│   │   ├── services/
+│   │   │   ├── storage_service.dart     # Local JSON + secure storage
+│   │   │   ├── ip_service.dart          # IP / country / city lookup (ipapi.co)
+│   │   │   ├── free_pool_manager.dart   # Public config pool lifecycle
+│   │   │   ├── free_pool_scraper.dart   # Scrapes VPNGate / GitHub feeds
+│   │   │   ├── sources.dart             # Feed definitions
+│   │   │   ├── gateway_planner.dart     # 3-hop route planner (3 rules)
+│   │   │   ├── singbox_config_builder.dart # Builds sing-box JSON from hops
+│   │   │   ├── app_settings.dart        # Persisted UI preferences
+│   │   │   ├── traffic_stats_store.dart # RX/TX byte counters
+│   │   │   ├── crypto_service.dart      # Crypto helpers
+│   │   │   └── qr_config_import.dart    # QR config parsing
+│   │   └── widgets/
+│   │       ├── qr_import_sheet.dart
+│   │       ├── profile_manager_sheet.dart
+│   │       ├── split_tunnel_sheet.dart
+│   │       └── traffic_stats_sheet.dart
+│   ├── test/                 # Planner, parser, and config tests
+│   ├── android/
+│   │   └── app/
+│   │       ├── src/main/
+│   │       │   ├── AndroidManifest.xml      # VPN permissions + service
+│   │       │   ├── java/dev/kryvnox/vpn/
+│   │       │   │   └── KryvnoxVpnService.java  # Kill switch / TUN routing
+│   │       │   ├── kotlin/.../MainActivity.kt  # Flutter entry + shortcut channel
+│   │       │   └── res/                   # Themes, splash, icons
+│   │       └── build.gradle
+│   ├── windows/              # Windows runner (if building for desktop)
+│   └── .dart_tool/
+├── native/
+│   └── kryvnox_core/         # Rust native core (Cargo)
+│       ├── Cargo.toml
+│       ├── Cargo.lock
+│       └── src/
+├── scripts/
+│   └── build-libbox-android.ps1   # Rebuild sing-box Android AAR
+└── .github/                  # CI / cloud build workflow
+```
+
+---
+
+## Build & test
 
 ### Prerequisites
 
-- Flutter SDK and Dart (the package requires Dart `>=3.3.0 <4.0.0`)
-- Android SDK / Android build tools for API 36
-- Android SDK licenses accepted
-- Go 1.26 or newer only if rebuilding the sing-box AAR
-- Rust toolchain only if rebuilding the `kryvnox_core` native library
+| Tool | Version | Purpose |
+|------|---------|---------|
+| Flutter SDK | 3.50.1 | Dart UI framework |
+| Dart | 3.14.0 | Language |
+| Android SDK | API 36 | Android build tools |
+| Go | 1.26+ | sing-box daemon compilation |
+| Git | 2.x | Version control |
+| Real Android phone | API 23+, USB debugging | Day 1+ testing |
 
-### Run the checks and build a debug APK
+Flutter is confirmed installed: `Flutter 3.50.1, Dart 3.14.0`.
 
-From the repository root in PowerShell:
+### From the `kryvnox_vpn` directory
 
 ```powershell
-Set-Location .\kryvnox_vpn
+cd "D:\Kryvnox VPN\kryvnox_vpn"
 flutter pub get
-flutter test
 flutter analyze
+flutter test
 flutter build apk --debug
 ```
 
-The APK is written to:
+The debug APK is written to:
 
 ```text
 kryvnox_vpn/build/app/outputs/flutter-apk/app-debug.apk
 ```
 
-### Build a release APK
+### Release APK
 
 ```powershell
-Set-Location .\kryvnox_vpn
 flutter build apk --release
 ```
 
@@ -214,73 +216,76 @@ The release APK is written to:
 kryvnox_vpn/build/app/outputs/flutter-apk/app-release.apk
 ```
 
-### Rebuild the sing-box Android library
+> **Release signing:** The Android release build currently uses the debug signing configuration. Set up a proper release keystore and signing config before distributing a release APK.
 
-The repository includes `kryvnox_vpn/android/app/libs/libbox-legacy.aar`.
-To regenerate it, configure the Android SDK and Go, accept the Android SDK
-licenses, then run this script from the repository root:
+### Rebuild the sing-box Android library (AAR)
 
 ```powershell
 .\scripts\build-libbox-android.ps1
 ```
 
-The script builds the pinned sing-box v1.14.7 library for ARMv7 and ARM64.
+This builds the pinned sing-box v1.14.7 library for ARMv7 and ARM64. Requires Android SDK licenses accepted and Go configured.
 
-### Release signing
+### Build the Go daemon (Windows)
 
-The release build is signed with `kryvnox_vpn/android/app/release-keystore.jks`
-(configured via `android/key.properties`). Set up your own keystore before
-distributing a release APK.
-
-## Security and limitations
-
-- **Public servers are untrusted.** Their operators may observe or manipulate
-  traffic that reaches them. Do not treat a public config as a privacy or
-  security guarantee.
-- **Egress checks are limited.** Automatic mode retries up to five candidate
-  routes and requires the public IP lookup to succeed before saving a route.
-  This does not verify each peer independently or establish that a server is
-  trustworthy. Manual mode does not perform this route check.
-- **Rotation has limited validation.** Rotation reloads a replacement sing-box
-  config and checks whether an egress IP lookup succeeds. It does not confirm
-  that the IP changed or that every hop is healthy.
-- **Kill switch** — enforced via Android `VpnService.setLockdownEnabled()`
-  (Android) or Rust WFP (Windows). For full Android lockdown, configure
-  **Always-on VPN** and **Block connections without VPN** in system settings.
-- **DNS behavior varies by connection type.** The DoH setting is labeled
-  sing-box-only; manual WireGuard DNS is controlled by its supplied profile.
-- **External services receive requests.** The app uses `ipapi.co` for public
-  IP/location lookups and `dnsleaktest.com` for the DNS lookup, and contacts
-  third-party hosts to fetch public config lists. Those services can receive
-  the device's network request metadata.
-- **Traffic counters are not per-hop telemetry.** They do not capture payload
-  contents or establish that a route is private.
-- **At-rest encryption** — configs and preferences are encrypted at rest with a
-  per-install 256-bit AES master key in `FlutterSecureStorage`; no plaintext
-  VPN configs are written to disk.
-
-## Repository layout
-
-```text
-.
-├── kryvnox_vpn/
-│   ├── lib/                         # Flutter UI, models, and services
-│   ├── android/app/src/main/         # Android VPN service and native bridge
-│   ├── android/app/libs/             # sing-box Android AAR
-│   └── test/                         # Planner, parser, and config tests
-├── native/kryvnox_core/
-│   ├── src/                          # Rust core (storage, prober, Win32 net)
-│   └── Cargo.toml                    # Rust crate manifest
-├── daemon/go/                        # Go daemon implementation
-├── scripts/build-libbox-android.ps1  # Rebuild the pinned Android AAR
-└── android/key.properties            # Release signing properties (not committed)
+```powershell
+cd "D:\Kryvnox VPN\daemon\go"
+go mod tidy
+go build -o kryvnox_daemon.exe main.go
 ```
+
+---
+
+## Day 1 test procedure
+
+1. Install the debug APK on a real Android phone (API 23+).
+2. Note your real IP before connecting.
+3. Paste a WireGuard `.conf` into the app (Manual mode) or tap Connect in Automatic mode.
+4. Grant the VPN permission when prompted by the system.
+5. Wait ~3 seconds — IP + Country should change from your real values.
+6. **PASS** = IP + Country changed.  
+   **FAIL** = IP unchanged or crash — fix, retest before Day 2.
+
+---
+
+## Security & limitations
+
+- **Public servers are untrusted.** Their operators may observe or manipulate traffic. Do not treat a public config as a privacy or security guarantee.
+- **Egress checks are limited.** Automatic mode retries routes and requires the public IP lookup to succeed before saving a route. This does not verify each peer independently or establish that a server is trustworthy.
+- **Rotation validation is limited.** Rotation reloads a replacement sing-box config and checks egress IP. It does not confirm the IP changed or that every hop is healthy.
+- **DNS behavior varies.** DoH applies to sing-box only; WireGuard DNS remains controlled by its supplied profile.
+- **External services receive requests.** The app uses `ipapi.co` for IP/location lookups and contacts third-party hosts to fetch public config lists. Those services can receive device network request metadata.
+- **Traffic counters are session-level only.** They do not capture payload contents or establish that a route is private.
+- **For Android lockdown**, configure **Always-on VPN** and **Block connections without VPN** in system settings; do not assume the app kill-switch toggle implements full lockdown.
+
+---
+
+## Development roadmap (20-day plan)
+
+See [`PLAN_V2.md`](./PLAN_V2.md) for the full schedule. Summary:
+
+| Day | Focus |
+|-----|-------|
+| 1 | Flutter + Go daemon + 1-hop WireGuard + IP change |
+| 2 | OpenVPN manual |
+| 3 | 2-hop chain |
+| 4 | 3-hop chain |
+| 5 | Kill switch + Leak block + DoH |
+| 6 | 3 Presets (WATCH / BROWSE / GHOST) |
+| 7 | Rest + bug list |
+| 8–9 | Auto Free Pool Scraper |
+| 10 | Reputation Score + Warm Pool |
+| 11 | Hot-Swap + 7-Min Rotation |
+| 12 | Hop 1 Pinning + 3 Different Countries |
+| 13 | Sticky IP + Split Tunneling |
+| 14 | Polish UI + Logo + Warning Banner |
+| 15–19 | Fix leaks/speed, final APK v0.1 Beta |
+| 20 | Beta to 5 friends |
+
+---
 
 ## License
 
-Copyright (C) 2026 emmadleo9. The original Kryvnox project code is licensed
-under the GNU General Public License, version 3 or (at your option) any later
-version. See [LICENSE](./LICENSE) for the complete terms.
+Copyright (C) 2026. The original Kryvnox project code is licensed under the GNU General Public License, version 3 or (at your option) any later version. See [LICENSE](./LICENSE) for the complete terms.
 
-Third-party components remain under their respective licenses and retain their
-own copyright notices; this project license does not transfer their ownership.
+Third-party components (sing-box, wireguard-go, Flutter, Dart packages) remain under their respective licenses and retain their own copyright notices; this project license does not transfer their ownership.
