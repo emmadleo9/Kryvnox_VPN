@@ -51,7 +51,10 @@ Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels u
 - **Reputation scoring** — 0–100 score per server, auto-drops after 2 failures.
 - **7-minute gateway rotation** — hot-swaps to a new gateway with egress IP verification and rollback on failure.
 - **Connection watchdog** — detects TUN drops and auto-reconnects with the last known config.
-- **Kill switch** — blocks non-TUN traffic when enabled (Android WFP / VpnService level).
+- **Kill switch** — blocks non-TUN traffic when enabled (Android VpnService lockdown via `setLockdownEnabled`); enforced on WireGuard path. IPv6 optional block.
+- **Sticky IP** — pins the egress IP for 30 minutes so banking/WhatsApp sessions survive rotation.
+- **Force HTTPS + Warning Banner** — warns before leaving encrypted tunnels; banner shown on pool/automatic connect.
+- **Trusted Apps** — per-app allow-list separate from split-tunnel bypass/only rules; trusted apps always route outside the VPN.
 - **IPv6 blocking** — optional IPv6 leak block.
 - **DNS over HTTPS** — Cloudflare / Quad9 for sing-box tunnels.
 - **Split tunneling** — per-app bypass or only-list rules.
