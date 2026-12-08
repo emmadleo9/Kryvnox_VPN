@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'native/vpn_daemon_bridge.dart';
-import 'models/app_profile.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
 import 'services/app_settings.dart';

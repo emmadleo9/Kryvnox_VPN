@@ -31,13 +31,18 @@ class AppSettings extends ChangeNotifier {
   SplitTunnelRules get splitTunnel => _splitTunnel;
 
   Future<void> load() async {
-    _darkMode = _storage.getBoolPreference('dark_mode', defaultValue: true);
-    _accentIndex = int.tryParse(_storage.getPreference('accent_index')) ?? 0;
-    _languageCode = _storage.getPreference('language', defaultValue: 'system');
-    _autoConnectOnBoot = _storage.getBoolPreference('auto_connect_on_boot');
-    _splitTunnel = SplitTunnelRules.fromJson(
-      _storage.getJsonPreference('split_tunnel') ?? {},
-    );
+    try {
+      _darkMode = _storage.getBoolPreference('dark_mode', defaultValue: true);
+      _accentIndex = int.tryParse(_storage.getPreference('accent_index')) ?? 0;
+      _languageCode =
+          _storage.getPreference('language', defaultValue: 'system');
+      _autoConnectOnBoot = _storage.getBoolPreference('auto_connect_on_boot');
+      _splitTunnel = SplitTunnelRules.fromJson(
+        _storage.getJsonPreference('split_tunnel') ?? {},
+      );
+    } catch (_) {
+      // Storage unavailable — keep defaults so the UI still renders.
+    }
   }
 
   Future<void> setDarkMode(bool value) async {
