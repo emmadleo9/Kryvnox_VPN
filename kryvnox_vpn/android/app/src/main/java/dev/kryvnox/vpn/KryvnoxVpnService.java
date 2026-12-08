@@ -72,7 +72,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         super.onCreate();
         Log.d(TAG, "KryvnoxVpnService onCreate");
         instance = this;
-        backend = new GoBackend(this);
+        backend = new SplitTunnelBackend(this);
         createNotificationChannel();
     }
 
@@ -222,6 +222,25 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                 cm.bindProcessToNetwork(null);
             }
             defaultNetwork = null;
+        }
+    }
+
+    /**
+     * GoBackend whose VpnService.Builder gets our split-tunnel rules
+     * applied before each establish(). wireguard-android calls
+     * VpnService.prepare() through the same builder, so allowed/disallowed
+     * apps take effect on every tunnel (re)start and rebuild.
+     */
+    private class SplitTunnelBackend extends GoBackend {
+        SplitTunnelBackend(android.content.Context context) {
+            super(context);
+        }
+
+        @Override
+        public VpnService.Builder getBuilder(KryvnoxVpnService self) {
+            VpnService.Builder builder = super.getBuilder(self);
+            applySplitTunnelToBuilder(builder);
+            return builder;
         }
     }
 
