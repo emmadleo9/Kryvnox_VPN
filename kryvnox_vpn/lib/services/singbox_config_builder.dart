@@ -26,6 +26,11 @@ class SingBoxConfigBuilder {
   };
   static const _exitProtocols = {'trojan', 'shadowtls'};
 
+  /// Per-app split-tunnel rules carried on the builder instance so they are
+  /// available to both buildGateway() and buildSingleHop().
+  List<String> splitTunnelBypass = const [];
+  List<String> splitTunnelOnly = const [];
+
   /// Builds the gateway config. [splitTunnelBypass] / [splitTunnelOnly]
   /// carry the per-app routing rules: when [splitTunnelOnly] is non-empty
   /// only those Android packages route through the tun; otherwise packages

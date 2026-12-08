@@ -288,7 +288,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
         _stickyIpLastIp = StorageService.instance
             .getPreference('sticky_ip_last_ip');
-        if (_stickyIpLastIp != null && _stickyIpLastIp.isEmpty) {
+        if (_stickyIpLastIp?.isEmpty == true) {
           _stickyIpLastIp = null;
         }
         if (_stickyIpExpiry != null &&
@@ -417,6 +417,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// Consumes a pending home-screen shortcut action (connect/disconnect).
   void _consumeShortcutAction() {
+    // The Kotlin side exposes takeShortcutAction via the channel; poll once
+    // shortly after the first frame so the engine is attached. Cancellable
+    // so tests / fast dispose do not leave a pending timer behind.
+    _shortcutPollTimer = Timer(const Duration(milliseconds: 600), () async {
       if (!mounted) return;
       try {
         final action = await _channelForShortcuts
@@ -1801,8 +1805,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           setState(() {
                             _trustedApps = [..._trustedApps, pkg];
                           });
-                          await StorageService.instance.setJsonPreference(
-                              'trusted_apps', _trustedApps);
+                          await StorageService.instance.setPreference(
+                              'trusted_apps', jsonEncode(_trustedApps));
                           _trustedAppController.clear();
                         },
                       ),
@@ -1816,8 +1820,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         setState(() {
                           _trustedApps = [..._trustedApps, pkg];
                         });
-                        await StorageService.instance.setJsonPreference(
-                            'trusted_apps', _trustedApps);
+                         await StorageService.instance.setPreference(
+                             'trusted_apps', jsonEncode(_trustedApps));
                         _trustedAppController.clear();
                       },
                     ),
@@ -1839,8 +1843,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               _trustedApps =
                                   _trustedApps.where((p) => p != pkg).toList();
                             });
-                            await StorageService.instance.setJsonPreference(
-                                'trusted_apps', _trustedApps);
+                            await StorageService.instance.setPreference(
+                                'trusted_apps', jsonEncode(_trustedApps));
                           },
                         ),
                     ],

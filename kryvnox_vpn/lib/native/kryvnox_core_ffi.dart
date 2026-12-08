@@ -95,6 +95,7 @@ class KryvnoxCoreFfi {
   _DeleteKvDart? _deleteKv;
   _StorageWipeDart? _storageWipe;
   _ProbeEndpointsDart? _probeEndpoints;
+  _ProbeSpeedDart? _probeSpeed;
   _WinIsElevatedDart? _winIsElevated;
   _WinLaunchElevatedDart? _winLaunchElevated;
   _WinGetTunStatsDart? _winGetTunStats;
@@ -170,6 +171,9 @@ class KryvnoxCoreFfi {
     _probeEndpoints = lib
         .lookup<NativeFunction<_ProbeEndpointsNative>>(
             'kryvnox_probe_endpoints')
+        .asFunction();
+    _probeSpeed = lib
+        .lookup<NativeFunction<_ProbeSpeedNative>>('kryvnox_probe_speed')
         .asFunction();
     _winIsElevated = lib
         .lookup<NativeFunction<_WinIsElevatedNative>>('kryvnox_win_is_elevated')

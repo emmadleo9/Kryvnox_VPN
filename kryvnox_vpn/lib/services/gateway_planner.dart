@@ -17,6 +17,7 @@ class GatewayPlanner {
   static const hopOneProtocols = {
     'wireguard',
     'openvpn',
+    'amneziawg',
   };
 
   static const hopTwoProtocols = {

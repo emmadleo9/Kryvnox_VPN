@@ -360,6 +360,9 @@ class FreePoolScraper {
       case 'tuic':
         protocol = 'tuic';
         break;
+      case 'amneziawg':
+        protocol = 'amneziawg';
+        break;
       case 'socks':
       case 'socks5':
         return null;
