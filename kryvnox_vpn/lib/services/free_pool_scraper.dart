@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 
 import '../models/vpn_config.dart';
+import '../native/kryvnox_core_ffi.dart';
 import 'sources.dart';
 
 /// Result of a scrape run for one source.
@@ -95,6 +96,35 @@ class FreePoolScraper {
       );
     }
     return results;
+  }
+
+  /// Concurrently probes extracted (host, port) endpoints from [configs]
+  /// using the Rust/Tokio native prober via FFI. Returns a map of config id
+  /// to pingMs (-1 if unreachable). This runs hundreds of socket/TLS probes
+  /// concurrently in native code with zero GC overhead, far faster than
+  /// per-config Dart HTTP checks.
+  ///
+  /// Returns an empty map if the native library is unavailable or no configs
+  /// have extractable endpoints.
+  Map<String, int> probeConfigs(List<VpnConfig> configs) {
+    final targets = <Map<String, dynamic>>[];
+    for (final c in configs) {
+      final extracted = extractHostPort(c);
+      if (extracted == null) continue;
+      targets.add({
+        'id': c.id,
+        'host': extracted.$1,
+        'port': extracted.$2,
+      });
+    }
+    if (targets.isEmpty) return const {};
+
+    final result = KryvnoxCoreFfi.instance.probeEndpoints(
+      targets,
+      timeoutMs: 1500,
+      concurrency: 64,
+    );
+    return result;
   }
 
   // ========================================================================

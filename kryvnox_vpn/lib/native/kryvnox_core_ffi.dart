@@ -62,6 +62,14 @@ typedef _WinGetTunStatsNative = Int32 Function(
 typedef _WinGetTunStatsDart = int Function(
     Pointer<Utf8> alias, Pointer<Uint64> outRx, Pointer<Uint64> outTx);
 
+typedef _WinKillSwitchEnableNative = Int32 Function(
+    Pointer<Utf8> alias, Pointer<Utf8> ips, Int32 blockIpv6);
+typedef _WinKillSwitchEnableDart = int Function(
+    Pointer<Utf8> alias, Pointer<Utf8> ips, int blockIpv6);
+
+typedef _WinKillSwitchDisableNative = Int32 Function();
+typedef _WinKillSwitchDisableDart = int Function();
+
 /// FFI bindings to the native Rust `kryvnox_core` shared library:
 /// - SQLite + hardware-accelerated AES-256-GCM config vault
 /// - Multi-threaded Tokio TCP latency prober
@@ -86,6 +94,8 @@ class KryvnoxCoreFfi {
   _WinIsElevatedDart? _winIsElevated;
   _WinLaunchElevatedDart? _winLaunchElevated;
   _WinGetTunStatsDart? _winGetTunStats;
+  _WinKillSwitchEnableDart? _winKillSwitchEnable;
+  _WinKillSwitchDisableDart? _winKillSwitchDisable;
 
   KryvnoxCoreFfi._() {
     _tryLoad();
@@ -167,6 +177,14 @@ class KryvnoxCoreFfi {
     _winGetTunStats = lib
         .lookup<NativeFunction<_WinGetTunStatsNative>>(
             'kryvnox_win_get_tun_stats')
+        .asFunction();
+    _winKillSwitchEnable = lib
+        .lookup<NativeFunction<_WinKillSwitchEnableNative>>(
+            'kryvnox_win_kill_switch_enable')
+        .asFunction();
+    _winKillSwitchDisable = lib
+        .lookup<NativeFunction<_WinKillSwitchDisableNative>>(
+            'kryvnox_win_kill_switch_disable')
         .asFunction();
   }
 
@@ -339,5 +357,24 @@ class KryvnoxCoreFfi {
       calloc.free(rxPtr);
       calloc.free(txPtr);
     }
+  }
+
+  bool winKillSwitchEnable(String alias, String ipsCsv, bool blockIpv6) {
+    final fn = _winKillSwitchEnable;
+    if (fn == null) return false;
+    final aliasPtr = alias.toNativeUtf8();
+    final ipsPtr = ipsCsv.toNativeUtf8();
+    try {
+      return fn(aliasPtr, ipsPtr, blockIpv6 ? 1 : 0) == 0;
+    } finally {
+      calloc.free(aliasPtr);
+      calloc.free(ipsPtr);
+    }
+  }
+
+  bool winKillSwitchDisable() {
+    final fn = _winKillSwitchDisable;
+    if (fn == null) return false;
+    return fn() == 0;
   }
 }

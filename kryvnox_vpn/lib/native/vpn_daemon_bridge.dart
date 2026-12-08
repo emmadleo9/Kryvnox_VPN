@@ -666,6 +666,26 @@ class VpnDaemonBridge {
       }
       return;
     }
+    if (Platform.isWindows) {
+      // Windows kill switch via Rust WFP FFI — direct native call, no IPC roundtrip.
+      final blockV6 = StorageService.instance
+          .getBoolPreference('ipv6_block', defaultValue: true);
+      try {
+        final ok = KryvnoxCoreFfi.instance.winKillSwitchEnable(
+          _tunAlias,
+          '',
+          blockV6,
+        );
+        if (!ok && enabled) {
+          _statusDetail = 'Kill switch enable failed (requires Administrator)';
+          onError?.call(_statusDetail);
+        }
+      } catch (e) {
+        _statusDetail = 'Kill switch error: $e';
+        onError?.call(_statusDetail);
+      }
+      return;
+    }
     if (_hasActiveTransport) {
       try {
         await _send({
