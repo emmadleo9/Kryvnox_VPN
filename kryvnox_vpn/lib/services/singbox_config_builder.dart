@@ -239,8 +239,18 @@ class SingBoxConfigBuilder {
     };
   }
 
-  String encodeGateway(List<VpnConfig> hops) =>
-      const JsonEncoder.withIndent('  ').convert(buildGateway(hops));
+  String encodeGateway(
+    List<VpnConfig> hops, {
+    List<String> splitTunnelBypass = const [],
+    List<String> splitTunnelOnly = const [],
+  }) =>
+      const JsonEncoder.withIndent('  ').convert(
+        buildGateway(
+          hops,
+          splitTunnelBypass: splitTunnelBypass,
+          splitTunnelOnly: splitTunnelOnly,
+        ),
+      );
 
   /// Builds a single-hop sing-box TUN configuration for any supported protocol
   /// (WireGuard, OpenVPN, VLESS, VMess, Shadowsocks, Trojan, Hysteria2, TUIC,

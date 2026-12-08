@@ -641,7 +641,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
       return config;
     }).toList();
-    return MapEntry(gateway, _singBoxConfigBuilder.encodeGateway(hops));
+    final rules = AppSettings.instance.splitTunnel;
+    return MapEntry(
+      gateway,
+      _singBoxConfigBuilder.encodeGateway(
+        hops,
+        splitTunnelBypass: rules.bypass,
+        splitTunnelOnly: rules.only,
+      ),
+    );
   }
 
   Future<_ValidatedGateway> _createValidatedGatewayConfig() async {
@@ -1687,9 +1695,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  /// DNS leak test only — does NOT update dashboard IP. Refused while the
-  /// tunnel is down: the test would otherwise push the user's real IP and
-  /// real DNS resolver to dnsleaktest.com for no protective benefit.
+  /// Runs a combined DNS + WebRTC leak test and shows the results in a
+  /// dedicated leak-test sheet.
   Future<void> _runLeakTest() async {
     if (!_connected) {
       setState(() => _statusDetail =
@@ -1697,12 +1704,29 @@ class _ConnectScreenState extends State<ConnectScreen> {
           'would expose your real IP.');
       return;
     }
-    setState(() => _statusDetail = 'Running DNS leak test…');
+    setState(() => _statusDetail = 'Running leak test…');
+
     final dns = await IpService.getDnsLeak();
+    final webrtc = await IpService.getWebRTCLeak();
+
     if (!mounted) return;
-    setState(() {
-      _statusDetail = 'DNS: ${dns['dns_ip']} · ${dns['dns_country']}';
-    });
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kDark,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => LeakTestSheet(
+        dnsIp: dns['dns_ip'] ?? 'Unknown',
+        dnsCountry: dns['dns_country'] ?? 'Unknown',
+        webrtcAvailable: webrtc['webrtc_available'] as bool? ?? false,
+        webrtcIps: (webrtc['webrtc_ips'] as List? ?? const []).cast<String>(),
+        webrtcLeak: webrtc['webrtc_leak'] as bool? ?? false,
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _statusDetail = 'Leak test complete.');
   }
 
   /// Clear app cache and free memory.
