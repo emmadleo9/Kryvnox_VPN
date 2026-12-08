@@ -2669,6 +2669,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _rotationTimer?.cancel();
     _ipTimer?.cancel();
     _watchdogTimer?.cancel();
+    _durationTimer?.cancel();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();
