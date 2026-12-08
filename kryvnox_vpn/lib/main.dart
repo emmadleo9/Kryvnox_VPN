@@ -667,7 +667,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
       return config;
     }).toList();
-    final previousConfig = _singBoxConfigBuilder.encodeGateway(previousHops);
+    final previousConfig = _singBoxConfigBuilder.encodeGateway(
+      previousHops,
+      splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+      splitTunnelOnly: AppSettings.instance.splitTunnel.only,
+    );
     final replacement = _createGatewayConfig(
       excludedConfigIds: currentGateway.hops.map((hop) => hop.configId).toSet(),
     );
@@ -1201,7 +1205,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
       ];
 
-      configText = _singBoxConfigBuilder.encodeGateway(hops);
+      configText = _singBoxConfigBuilder.encodeGateway(
+        hops,
+        splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+        splitTunnelOnly: AppSettings.instance.splitTunnel.only,
+      );
       debugPrint('=== MANUAL 3-HOP SING-BOX JSON ===');
       debugPrint(configText);
       debugPrint('=== END SING-BOX JSON ===');
@@ -1392,7 +1400,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
           rawConfig: h3, lastSeen: DateTime.now(),
         ),
       ];
-      final configText = _singBoxConfigBuilder.encodeGateway(hops);
+      final configText = _singBoxConfigBuilder.encodeGateway(
+        hops,
+        splitTunnelBypass: AppSettings.instance.splitTunnel.bypass,
+        splitTunnelOnly: AppSettings.instance.splitTunnel.only,
+      );
       debugPrint('=== VALIDATION SING-BOX JSON ===');
       debugPrint(configText);
       debugPrint('=== END ===');
