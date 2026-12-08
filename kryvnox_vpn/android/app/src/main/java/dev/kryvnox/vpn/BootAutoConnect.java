@@ -96,26 +96,85 @@ public final class BootAutoConnect {
         }
     }
 
-    /** 256-bit AES key in app-private storage; API 35 blocks raw Keystore keys for AES/Cipher here. */
+    /**
+     * AES-256 key wrapped by the Android Keystore: a random key is generated
+     * once, encrypted with a non-exportable Keystore AES-GCM key, and only
+     * the ciphertext is stored in app-private files. An attacker with a
+     * filesystem backup gets ciphertext that cannot be unwrapped on another
+     * device or as another app — unlike a raw key file.
+     */
     private static byte[] readOrCreateKey(Context context) throws Exception {
         File keyFile = new File(context.getFilesDir(), KEY_NAME);
         if (keyFile.exists()) {
-            return Base64.decode(readFile(keyFile), Base64.NO_WRAP);
+            return keystoreUnwrap(Base64.decode(readFile(keyFile), Base64.NO_WRAP));
         }
+
         byte[] key = new byte[32];
         new java.security.SecureRandom().nextBytes(key);
-        String encoded = Base64.encodeToString(key, Base64.NO_WRAP);
+        byte[] wrapped = keystoreWrap(key);
+        String encoded = Base64.encodeToString(wrapped, Base64.NO_WRAP);
         try (java.io.FileOutputStream out = new java.io.FileOutputStream(keyFile)) {
             out.write(encoded.getBytes(StandardCharsets.US_ASCII));
             out.getFD().sync();
         }
-        // Restrict to the app itself (app-private storage is already
-        // sandboxed; chmod is belt-and-braces).
-        keyFile.setReadable(false, false);
-        keyFile.setReadable(true, true);
-        keyFile.setWritable(false, false);
-        keyFile.setWritable(true, true);
         return key;
+    }
+
+    private static final String KS_ALIAS = "kryvnox_boot_keystore";
+
+    /** Creates (once) the non-exportable Keystore wrapping key. */
+    private static javax.crypto.SecretKey keystoreKey() throws Exception {
+        android.security.keystore.KeyGenParameterSpec spec =
+                new android.security.keystore.KeyGenParameterSpec.Builder(
+                        KS_ALIAS,
+                        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
+                                | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .setKeySize(256)
+                        .setRandomizedEncryptionRequired(true)
+                        .build();
+        javax.crypto.KeyGenerator kg = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore");
+        kg.init(spec);
+        // generateKey returns null for AndroidKeyStore; the key stays inside.
+        kg.generateKey();
+        javax.crypto.SecretKey key = null;
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        java.security.Key k = ks.getKey(KS_ALIAS, null);
+        if (k instanceof javax.crypto.SecretKey) {
+            key = (javax.crypto.SecretKey) k;
+        }
+        if (key == null) {
+            throw new IllegalStateException("Keystore key unavailable");
+        }
+        return key;
+    }
+
+    /** Randomized GCM wrap: output = iv(12) || ct+tag. */
+    private static byte[] keystoreWrap(byte[] plain) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, keystoreKey());
+        byte[] iv = cipher.getIV();
+        byte[] ct = cipher.doFinal(plain);
+        byte[] out = new byte[iv.length + ct.length];
+        System.arraycopy(iv, 0, out, 0, iv.length);
+        System.arraycopy(ct, 0, out, iv.length, ct.length);
+        return out;
+    }
+
+    private static byte[] keystoreUnwrap(byte[] blob) throws Exception {
+        if (blob.length <= 12 + 16) throw new IllegalArgumentException("bad blob");
+        byte[] iv = new byte[12];
+        System.arraycopy(blob, 0, iv, 0, 12);
+        byte[] ct = new byte[blob.length - 12];
+        System.arraycopy(blob, 12, ct, 0, ct.length);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, keystoreKey(),
+                new GCMParameterSpec(128, iv));
+        return cipher.doFinal(ct);
     }
 
     private static String readFile(File f) throws Exception {
