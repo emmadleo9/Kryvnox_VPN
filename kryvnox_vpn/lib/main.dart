@@ -261,6 +261,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             StorageService.instance.getBoolPreference('rotation_paused');
         _manualProtocol = StorageService.instance
             .getPreference('manual_protocol', defaultValue: 'wireguard');
+        _forceHttps = StorageService.instance
+            .getBoolPreference('force_https', defaultValue: false);
         final savedConfig = StorageService.instance.getConfig(
             'manual_${_manualProtocol}');
         if (savedConfig != null) {
@@ -1719,6 +1721,21 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     }
                   },
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Force HTTPS',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Fetch public pool configs only over HTTPS sources.',
+                      style: TextStyle(color: Colors.white38)),
+                  value: _forceHttps,
+                  onChanged: (value) async {
+                    setSheetState(() => _forceHttps = value);
+                    setState(() => _forceHttps = value);
+                    await StorageService.instance
+                        .setPreference('force_https', value.toString());
+                  },
+                ),
                 const SizedBox(height: 12),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -2403,6 +2420,48 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         letterSpacing: 3)),
                 const Text('Free. Private. We Never Watch You.',
                     style: TextStyle(fontSize: 12, color: Colors.white38)),
+                if (_connectionMode == _ConnectionMode.automatic) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.5)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.warning_amber_rounded,
+                            color: Colors.amber, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('Public pool warning',
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.amber)),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Automatic mode uses public, untrusted servers. '
+                                'Operators may observe or manipulate traffic. '
+                                'Do not use for sensitive systems without authorization.',
+                                style: TextStyle(
+                                    fontSize: 12, color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 Text(_stateText,
                     style: TextStyle(
