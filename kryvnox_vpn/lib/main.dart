@@ -2442,16 +2442,40 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                               padding: const EdgeInsets.symmetric(
                                                   horizontal: 6, vertical: 2),
                                               decoration: BoxDecoration(
-                                                color: Colors.white
-                                                    .withValues(alpha: 0.1),
+                                                color: config.pingMs == 0
+                                                    ? Colors.white
+                                                        .withValues(alpha: 0.1)
+                                                    : config.pingMs < 100
+                                                        ? Colors.green
+                                                            .withValues(
+                                                                alpha: 0.2)
+                                                        : config.pingMs < 300
+                                                            ? Colors.orange
+                                                                .withValues(
+                                                                    alpha: 0.2)
+                                                            : Colors.red
+                                                                .withValues(
+                                                                    alpha: 0.2),
                                                 borderRadius:
                                                     BorderRadius.circular(4),
                                               ),
                                               child: Text(
-                                                '${config.pingMs}ms',
-                                                style: const TextStyle(
+                                                config.pingMs == 0
+                                                    ? '— ms'
+                                                    : '${config.pingMs}ms',
+                                                style: TextStyle(
                                                     fontSize: 10,
-                                                    color: kBrandCyan),
+                                                    color: config.pingMs == 0
+                                                        ? Colors.white54
+                                                        : config.pingMs <
+                                                                100
+                                                            ? Colors.green
+                                                            : config.pingMs <
+                                                                    300
+                                                                ? Colors
+                                                                    .orange
+                                                                : Colors
+                                                                    .red),
                                               ),
                                             ),
                                           ],
