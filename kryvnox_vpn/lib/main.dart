@@ -138,7 +138,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Timer? _rotationTimer;
   Timer? _ipTimer;
   StreamSubscription? _poolSub;
-  StreamSubscription<ConnectivityResult>? _connectivitySub;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   bool _rotationInProgress = false;
   int _ipFetchFailures = 0;
   VpnConfig? _selectedPoolConfig;
@@ -157,6 +157,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _captivePortalDetected = false;
   bool _forceHttps = false;
   final Connectivity _connectivity = Connectivity();
+
+  // Trusted Apps — per-app allow-list that always routes outside the VPN
+  // (bypass), tracked separately from split-tunnel bypass/only rules.
+  List<String> _trustedApps = [];
+  final TextEditingController _trustedAppController = TextEditingController();
 
   // Sticky IP — pins the egress IP for 30 minutes so banking/WhatsApp
   // sessions survive rotation and reconnect.
@@ -345,7 +350,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _connectivitySub?.cancel();
     _connectivitySub = _connectivity.onConnectivityChanged.listen((result) {
       if (!mounted) return;
-      final hasInternet = result != ConnectivityResult.none;
+      final hasInternet = result.isNotEmpty && result.any((r) => r != ConnectivityResult.none);
       if (!hasInternet && _connected) {
         setState(() => _captivePortalDetected = true);
         _statusDetail = 'No internet detected — tunnel may be behind a captive portal';
