@@ -1526,6 +1526,106 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-connect on boot',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Restore the last manual tunnel after device restart',
+                      style: TextStyle(color: Colors.white38)),
+                  value: AppSettings.instance.autoConnectOnBoot,
+                  onChanged: (value) async {
+                    await AppSettings.instance.setAutoConnectOnBoot(value);
+                    setSheetState(() {});
+                    await _syncBootBundle();
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Dark mode',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Light theme available for daylight reading',
+                      style: TextStyle(color: Colors.white38)),
+                  value: AppSettings.instance.darkMode,
+                  onChanged: (value) async {
+                    await AppSettings.instance.setDarkMode(value);
+                    setSheetState(() {});
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Accent color',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Personalize the interface color scheme',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: SizedBox(
+                    width: 140,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        for (var i = 0; i < AppTheme.accents.length; i++)
+                          GestureDetector(
+                            onTap: () async {
+                              await AppSettings.instance.setAccent(i);
+                              setSheetState(() {});
+                            },
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              margin: const EdgeInsets.only(left: 4),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accents[i].primary,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppSettings.instance.accentIndex == i
+                                      ? Colors.white
+                                      : Colors.transparent,
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Language',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text('Interface language',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: DropdownButton<String>(
+                    value: AppSettings.instance.languageCode,
+                    dropdownColor: kDark,
+                    style: const TextStyle(color: Colors.white),
+                    items: AppStrings.supportedLanguages
+                        .map((l) => DropdownMenuItem(
+                              value: l.code,
+                              child: Text(l.label),
+                            ))
+                        .toList(),
+                    onChanged: (value) async {
+                      if (value == null) return;
+                      await AppSettings.instance.setLanguage(value);
+                      setSheetState(() {});
+                    },
+                  ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Split tunneling',
+                      style: TextStyle(color: Colors.white)),
+                  subtitle: const Text(
+                      'Choose which apps bypass the VPN',
+                      style: TextStyle(color: Colors.white38)),
+                  trailing: const Icon(Icons.apps,
+                      color: kBrandCyan, size: 20),
+                  onTap: () => showSplitTunnel(context),
+                ),
+                const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Memory clean',
