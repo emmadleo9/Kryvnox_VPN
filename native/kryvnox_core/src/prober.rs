@@ -2,6 +2,7 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::runtime::Runtime;
 use tokio::sync::Semaphore;
@@ -26,6 +27,117 @@ pub struct ProbeTarget {
 pub struct ProbeResult {
     pub id: String,
     pub ping_ms: i64,
+}
+
+#[derive(Deserialize)]
+pub struct SpeedTarget {
+    pub id: String,
+    pub host: String,
+    pub port: u16,
+    /// Path requested over TLS (must return a large body).
+    #[serde(default = "default_speed_path")]
+    pub path: String,
+    /// Whole-download budget in ms.
+    #[serde(default = "default_speed_timeout")]
+    pub timeout_ms: u64,
+}
+fn default_speed_path() -> String { "/speedtest/10MB".to_string() }
+fn default_speed_timeout() -> u64 { 8000 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedResult {
+    pub id: String,
+    /// Measured goodput in Mbit/s; -1 when unreachable or TLS unsupported.
+    pub speed_mbps: f64,
+}
+
+/// Minimal TLS client for the speed probe: uses rustls (webpki roots) to
+/// fetch one large object over HTTP/1.1 and measures goodput. Kept tiny —
+/// no tokio-rustls hyper stack, just a buffered socket handshake.
+async fn tls_fetch_goodput(host: &str, port: u16, path: &str,
+                           timeout: Duration) -> Result<(usize, Duration), String> {
+    use tokio_rustls::rustls::{ClientConfig, RootCertStore, all};
+    use tokio_rustls::TlsConnector;
+    use std::sync::Arc;
+
+    let mut roots = RootCertStore::empty();
+    roots.extend(all::ROOT_CERTS.iter().cloned());
+    let config = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(config));
+
+    let started = Instant::now();
+    let stream = tokio::time::timeout(
+        timeout,
+        connector.connect(
+            rustls_pki_types::ServerName::try_from(host.to_string())
+                .map_err(|e| format!("bad host: {e}"))?,
+            TcpStream::connect((host, port)).await
+                .map_err(|e| format!("connect: {e}"))?,
+        ),
+    )
+    .await
+    .map_err(|_| "tls timeout".to_string())?
+    .map_err(|e| format!("tls: {e}"))?;
+
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: kryvnox-probe\r\n\r\n"
+    );
+    let mut stream = stream;
+    tokio::time::timeout(timeout, stream.write_all(request.as_bytes()))
+        .await
+        .map_err(|_| "write timeout".to_string())?
+        .map_err(|e| format!("write: {e}"))?;
+
+    // Read everything; headers are a negligible fraction of a 10MB body.
+    let mut body = Vec::with_capacity(1 << 20);
+    let mut chunk = [0u8; 65_536];
+    loop {
+        let n = tokio::time::timeout(timeout, stream.read(&mut chunk))
+            .await
+            .map_err(|_| "read timeout".to_string())?
+            .map_err(|e| format!("read: {e}"))?;
+        if n == 0 { break; }
+        body.extend_from_slice(&chunk[..n]);
+        if body.len() > (1 << 26) { break; } // 64MB safety cap
+    }
+    let elapsed = started.elapsed();
+    Ok((body.len(), elapsed))
+}
+
+/// Concurrent TLS throughput probe. Returns SpeedResults as JSON.
+pub fn probe_speed(targets_json: &str) -> Result<String, String> {
+    let targets: Vec<SpeedTarget> =
+        serde_json::from_str(targets_json).map_err(|e| format!("invalid speed json: {e}"))?;
+    let results = RUNTIME.block_on(async move {
+        let mut handles = Vec::with_capacity(targets.len());
+        for target in targets {
+            handles.push(tokio::spawn(async move {
+                let speed = if target.host.is_empty() || target.port == 0 {
+                    -1.0
+                } else {
+                    let timeout = Duration::from_millis(target.timeout_ms.clamp(1000, 30_000));
+                    match tls_fetch_goodput(&target.host, target.port, &target.path, timeout).await {
+                        Ok((bytes, elapsed)) if elapsed.as_secs_f64() > 0.05 => {
+                            (bytes as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0
+                        }
+                        _ => -1.0,
+                    }
+                };
+                SpeedResult { id: target.id, speed_mbps: speed }
+            }));
+        }
+        let mut out = Vec::with_capacity(handles.len());
+        for handle in handles {
+            if let Ok(item) = handle.await {
+                out.push(item);
+            }
+        }
+        out
+    });
+    serde_json::to_string(&results).map_err(|e| format!("serialize speed results: {e}"))
 }
 
 pub fn probe_endpoints(targets_json: &str, timeout_ms: u64, concurrency: usize) -> Result<String, String> {

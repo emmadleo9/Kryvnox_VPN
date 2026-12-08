@@ -161,6 +161,21 @@ pub unsafe extern "C" fn kryvnox_probe_endpoints(
     }
 }
 
+/// Concurrent TLS throughput probe. Returns "[{id, speedMbps}]" or null on
+/// invalid input. Measured via a single TLS GET per target (rustls).
+#[no_mangle]
+pub unsafe extern "C" fn kryvnox_probe_speed(
+    targets_json: *const c_char,
+) -> *mut c_char {
+    let Some(targets) = cstr_to_str(targets_json) else {
+        return std::ptr::null_mut();
+    };
+    match prober::probe_speed(targets) {
+        Ok(res) => into_c_string(res),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn kryvnox_win_is_elevated() -> i32 {
     if win_net::is_elevated() {

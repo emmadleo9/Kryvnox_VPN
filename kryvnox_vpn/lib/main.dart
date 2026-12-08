@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
@@ -137,6 +138,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Timer? _rotationTimer;
   Timer? _ipTimer;
   StreamSubscription? _poolSub;
+  StreamSubscription<ConnectivityResult>? _connectivitySub;
   bool _rotationInProgress = false;
   int _ipFetchFailures = 0;
   VpnConfig? _selectedPoolConfig;
@@ -152,6 +154,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final GatewayPlanner _gatewayPlanner = GatewayPlanner();
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
   String _manualProtocol = 'wireguard';
+  bool _captivePortalDetected = false;
+  final Connectivity _connectivity = Connectivity();
 
   // Connection watchdog — keeps VPN alive across system service kills
   Timer? _watchdogTimer;
