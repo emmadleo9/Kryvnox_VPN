@@ -813,7 +813,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       gateway,
       _singBoxConfigBuilder.encodeGateway(
         hops,
-        splitTunnelBypass: rules.bypass,
+        splitTunnelBypass: _effectiveBypass,
         splitTunnelOnly: rules.only,
       ),
     );
@@ -2961,7 +2961,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _durationTimer?.cancel();
     _shortcutPollTimer?.cancel();
     _connectivitySub?.cancel();
-    _graphTimer?.cancel();
+    _stopGraphTimer();
     _daemon.stop();
     _wgController.dispose();
     _hop1Controller.dispose();
