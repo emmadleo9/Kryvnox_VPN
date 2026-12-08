@@ -95,6 +95,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
         : '${m}m ${s.toString().padLeft(2, '0')}s';
   }
 
+  /// Human-readable byte size for the dashboard traffic row.
+  String _fmtBytes(int bytes) {
+    if (bytes < 1024) return '${bytes}B';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(1)}KB';
+    final mb = kb / 1024;
+    if (mb < 1024) return '${mb.toStringAsFixed(1)}MB';
+    return '${(mb / 1024).toStringAsFixed(2)}GB';
+  }
+
   void _startDurationTimer() {
     _connectedDuration = Duration.zero;
     _durationTimer?.cancel();
@@ -2236,6 +2246,44 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                   fontSize: 14, color: Colors.white70)),
                         ],
                       ),
+                      if (_connected) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Session',
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.white38)),
+                            Text(_durationText,
+                                style: const TextStyle(
+                                    fontSize: 14,
+                                    color: kBrandCyan,
+                                    fontFamily: 'monospace')),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        FutureBuilder<(int, int)>(
+                          future: TrafficStatsStore.instance.todayTotals(),
+                          builder: (context, snap) {
+                            final (rx, tx) = snap.data ?? (0, 0);
+                            return Row(
+                              mainAxisAlignment:
+                                  MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text('Today',
+                                    style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.white38)),
+                                Text(
+                                    '${_fmtBytes(rx)} ↓ / ${_fmtBytes(tx)} ↑',
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.white70)),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 ),
