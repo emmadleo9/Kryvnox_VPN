@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../models/vpn_config.dart';
 import '../native/kryvnox_core_ffi.dart';
+import '../native/vpn_daemon_bridge.dart';
 import 'free_pool_scraper.dart';
 import 'sources.dart';
 import 'storage_service.dart';
@@ -14,6 +15,7 @@ class FreePoolManager {
   static final FreePoolManager instance = FreePoolManager._();
 
   final StorageService _storage = StorageService.instance;
+  final VpnDaemonBridge _daemon = VpnDaemonBridge();
   StreamController<String>? _progress;
 
   /// Emits human-readable progress lines during a refresh.
@@ -175,7 +177,7 @@ class FreePoolManager {
   }
 
   Future<void> _bypassVpn(bool bypass) async {
-    // Handled via VpnDaemonBridge when needed.
+    await _daemon.setNetworkBypass(bypass);
   }
 }
 
