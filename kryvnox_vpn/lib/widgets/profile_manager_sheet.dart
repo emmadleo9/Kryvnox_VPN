@@ -129,14 +129,11 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
       if (result.isEmpty) return;
       final file = result.first;
       String jsonText;
-      if (file.bytes != null) {
-        jsonText = String.fromCharCodes(file.bytes!);
-      } else if (file.path != null) {
+      if (file.path != null) {
         jsonText = await File(file.path!).readAsString();
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not read selected file')));
-        return;
+        final bytes = await file.readAsBytes();
+        jsonText = String.fromCharCodes(bytes);
       }
       final List<dynamic> decoded = jsonDecode(jsonText) as List<dynamic>;
       var imported = 0;
