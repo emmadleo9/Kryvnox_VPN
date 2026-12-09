@@ -136,6 +136,37 @@ class FreePoolManager {
             }
           }
         }
+
+        // Throughput sample on the fastest reachable servers only — a full
+        // TLS GET for every scraped endpoint would take minutes. Cap at 24
+        // probes to keep the refresh bounded.
+        final speedCandidates = toStore
+            .where((c) => c.pingMs > 0 && c.pingMs < 400)
+            .take(24)
+            .map((c) {
+          final ep = FreePoolScraper.extractHostPort(c)!;
+          return {
+            'id': c.id,
+            'host': ep.$1,
+            'port': ep.$2,
+            'path': '/speedtest/10MB',
+          };
+        }).toList();
+        if (speedCandidates.isNotEmpty) {
+          _emit('Measuring throughput on ${speedCandidates.length} fast servers…');
+          try {
+            final speeds = await KryvnoxCoreFfi.instance
+                .probeSpeed(speedCandidates, timeoutMs: 6000);
+            for (final c in toStore) {
+              final mbps = speeds[c.id];
+              if (mbps != null && mbps >= 0) {
+                c.speedMbps = mbps;
+              }
+            }
+          } catch (_) {
+            // Speed probing is best-effort; ping data is already stored.
+          }
+        }
       }
 
       if (toStore.isNotEmpty) {
