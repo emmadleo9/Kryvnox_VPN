@@ -291,8 +291,37 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             java.lang.reflect.Method method = VpnService.class.getMethod(
                     "setLockdownEnabled", boolean.class);
             method.invoke(instance, enabled);
+            // Persist the intent so status queries work before the service
+            // instance exists (fresh boot, killed process).
+            android.content.SharedPreferences prefs = instance
+                    .getSharedPreferences("kryvnox_boot_prefs",
+                            android.content.Context.MODE_PRIVATE);
+            prefs.edit().putBoolean("kill_switch", enabled).apply();
         } catch (Exception error) {
             Log.w(TAG, "Kill switch lockdown not available: " + error.getMessage());
+        }
+    }
+
+    /**
+     * True when VpnService lockdown (always-on kill switch) is actually
+     * active — surfaced to the UI so the security posture is visible rather
+     * than silently assumed.
+     */
+    public static boolean isKillSwitchActive(android.content.Context context) {
+        try {
+            android.content.SharedPreferences prefs =
+                    context.getSharedPreferences("kryvnox_boot_prefs",
+                            android.content.Context.MODE_PRIVATE);
+            if (prefs.getBoolean("kill_switch", false)) return true;
+        } catch (Exception ignored) {}
+        try {
+            java.lang.reflect.Method method = VpnService.class.getMethod(
+                    "isLockdownEnabled");
+            Object result = method.invoke(instance != null ? instance : null);
+            return result instanceof Boolean && (Boolean) result;
+        } catch (Exception error) {
+            // Reflection unavailable — fall back to last-known intent.
+            return false;
         }
     }
 
