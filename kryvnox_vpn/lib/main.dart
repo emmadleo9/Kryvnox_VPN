@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:share_plus/share_plus.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
@@ -33,6 +34,7 @@ Future<void> main() async {
   await StorageService.instance.init();
   await TrafficStatsStore.instance.init();
   await AppSettings.instance.load();
+  await CrashLogService.instance.init();
   runApp(const KryvnoxApp());
 }
 
@@ -2042,6 +2044,21 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
     if (!mounted) return;
     setState(() => _statusDetail = 'Leak test complete.');
+  }
+
+  /// Export crash logs to a shareable JSON file.
+  Future<void> _exportCrashLogs() async {
+    setState(() => _statusDetail = 'Exporting crash logs…');
+    try {
+      final file = await CrashLogService.instance.exportLogs();
+      await Share.shareXFiles([XFile(file.path)],
+          text: 'Kryvnox VPN Crash Logs Export');
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Crash logs exported.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _statusDetail = 'Export failed: $e');
+    }
   }
 
   /// Clear app cache and free memory.
