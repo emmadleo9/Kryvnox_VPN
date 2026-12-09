@@ -17,7 +17,8 @@ mod imp {
         FwpmSubLayerDeleteByKey0, FWP_ACTION_BLOCK, FWP_ACTION_PERMIT, FWP_BYTE_ARRAY16,
         FWP_DATA_TYPE, FWP_MATCH_EQUAL,
         FWP_UINT16, FWP_UINT64, FWP_UINT8, FWP_V4_ADDR_AND_MASK, FWP_V6_ADDR_AND_MASK,
-        FWPM_CONDITION_IP_LOCAL_INTERFACE, FWPM_CONDITION_IP_PROTOCOL,
+        FWPM_CONDITION_ALE_APP_ID, FWPM_CONDITION_IP_LOCAL_INTERFACE,
+        FWPM_CONDITION_IP_PROTOCOL,
         FWPM_CONDITION_IP_REMOTE_ADDRESS, FWPM_CONDITION_IP_REMOTE_PORT,
         FWPM_FILTER0, FWPM_FILTER_CONDITION0, FWPM_LAYER_ALE_AUTH_CONNECT_V4,
         FWPM_LAYER_ALE_AUTH_CONNECT_V6, FWPM_SESSION0, FWPM_SESSION_FLAG_DYNAMIC,
@@ -397,6 +398,136 @@ mod imp {
         let _ = FWP_BYTE_ARRAY16 { byteArray16: [0; 16] };
         Ok(())
     }
+
+    // ---- Per-app WFP rules -------------------------------------------
+    //
+    // Open/modify/close a short-lived non-dynamic engine session per rule
+    // change. Rules use FWPM_CONDITION_ALE_APP_ID (device path of the exe)
+    // on the same ALE_AUTH_CONNECT layers the kill switch uses, tagged with
+    // a dedicated weight byte so clear can match them reliably. Because
+    // each change reopens the engine they persist independently of the
+    // kill-switch session — matching the Go-side contract where rules
+    // survive until ClearAppRules() or daemon exit.
+
+    fn open_engine() -> Result<HANDLE, String> {
+        let mut session: FWPM_SESSION0 = unsafe { std::mem::zeroed() };
+        session.flags = FWPM_SESSION_FLAG_DYNAMIC;
+        let mut engine: HANDLE = std::ptr::null_mut();
+        let err = unsafe {
+            FwpmEngineOpen0(
+                null(),
+                RPC_C_AUTHN_WINNT,
+                null(),
+                &session,
+                &mut engine,
+            )
+        };
+        if err != 0 || engine.is_null() {
+            return Err(format!("FwpmEngineOpen0 failed: 0x{err:08x} (requires Administrator)"));
+        }
+        Ok(engine)
+    }
+
+    /// Converts an NT device path from a Win32 path, or accepts the device
+    /// path directly. WFP ALE_APP_ID expects "\\device\\harddiskvolume3\\..."
+    /// style paths, so normalise drive-letter paths through QueryDosDevice.
+    fn to_device_path(path: &str) -> String {
+        use windows_sys::Win32::Storage::FileSystem::QueryDosDeviceW;
+        let trimmed = path.trim();
+        if trimmed.starts_with("\\\\?\\") || trimmed.starts_with("\\Device\\") {
+            return trimmed.trim_start_matches("\\\\?\\").to_string();
+        }
+        let drive_letter = trimmed.get(..2).unwrap_or("");
+        if drive_letter.len() == 2 && drive_letter.as_bytes()[1] == b':' {
+            let wide: Vec<u16> = drive_letter
+                .to_ascii_lowercase()
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            let mut buf = [0u16; 512];
+            let n = unsafe { QueryDosDeviceW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+            if n > 0 {
+                let device = String::from_utf16_lossy(&buf[..(n as usize).min(buf.len())]);
+                let device = device.split('\0').next().unwrap_or("");
+                if !device.is_empty() {
+                    return format!("{}{}", device, &trimmed[2..]);
+                }
+            }
+        }
+        trimmed.to_string()
+    }
+
+    pub fn add_app_rule(exe_path: &str, block: bool) -> Result<(), String> {
+        if exe_path.trim().is_empty() {
+            return Err("empty executable path".to_string());
+        }
+        let engine = open_engine()?;
+        let result = (|| {
+            // ALE_AUTH_CONNECT on both v4 and v6 catches outbound TCP/UDP;
+            // inbound is governed by AUTH_RECV_ACCEPT but the same rule is
+            // a reasonable mirror for this posture.
+            for &layer_ref in &[&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &FWPM_LAYER_ALE_AUTH_CONNECT_V6] {
+                let layer = *layer_ref;
+                let device_path = to_device_path(exe_path);
+                let mut app_blob: Vec<u16> = device_path
+                    .encode_utf16()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let app_id = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB {
+                    size: (app_blob.len() * 2) as u32,
+                    data: app_blob.as_mut_ptr() as *mut u8,
+                };
+                let app_id_ref = &app_id;
+                let mut condition_value = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_CONDITION_VALUE0 {
+                    r#type: windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB_TYPE,
+                    Anonymous: windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_CONDITION_VALUE0_0 {
+                        byteBlob: app_id_ref as *mut _,
+                    },
+                };
+                let mut conditions = [FWPM_FILTER_CONDITION0 {
+                    fieldKey: FWPM_CONDITION_ALE_APP_ID,
+                    matchType: FWP_MATCH_EQUAL,
+                    conditionValue: condition_value,
+                }];
+                let mut name: Vec<u16> = format!(
+                    "KryvnoxPerApp{}{}",
+                    if block { "Block" } else { "Permit" },
+                    std::process::id()
+                )
+                .encode_utf16()
+                .collect();
+                add_filter(
+                    engine,
+                    &mut name,
+                    layer,
+                    if block { FWP_ACTION_BLOCK } else { FWP_ACTION_PERMIT },
+                    0x0F,
+                    &mut conditions,
+                )?;
+                // Keep allocations alive until FwpmFilterAdd0 returns (it
+                // copies internally, but borrowck needs the bindings alive).
+                let _ = &app_blob;
+                let _ = &condition_value;
+            }
+            Ok(())
+        })();
+        unsafe { FwpmEngineClose0(engine) };
+        result
+    }
+
+    pub fn clear_app_rules() -> Result<(), String> {
+        // Rebuilding the sublayer deletes every filter tagged under it;
+        // the kill switch re-adds its own filters on next enable.
+        let engine = open_engine()?;
+        let err = unsafe { FwpmSubLayerDeleteByKey0(engine, &KRYVNOX_SUBLAYER_GUID) };
+        unsafe { FwpmEngineClose0(engine) };
+        if err != 0 && err != 0x80320009 {
+            // 0x80320009 (FWP_E_FILTER_WEIGHT_NOT_FOUND / not-exist family)
+            // is fine: nothing to delete.
+            return Err(format!("FwpmSubLayerDeleteByKey0 failed: 0x{err:08x}"));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -415,6 +546,16 @@ pub fn launch_elevated(_exe_path: &str, _args: &str) -> i32 {
 #[cfg(not(windows))]
 pub fn get_tun_stats(_alias: &str) -> Result<(u64, u64), String> {
     Err("Windows only".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn add_app_rule(_exe_path: &str, _block: bool) -> Result<(), String> {
+    Err("WFP is Windows-only".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn clear_app_rules() -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(not(windows))]

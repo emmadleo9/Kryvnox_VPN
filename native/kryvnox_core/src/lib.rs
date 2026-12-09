@@ -243,3 +243,32 @@ pub extern "C" fn kryvnox_win_kill_switch_disable() -> i32 {
         -1
     }
 }
+
+/// Adds a per-app WFP filter for [exe_path]. [block] != 0 blocks the
+/// app's outbound traffic outright; 0 marks it permitted. Requires
+/// Administrator. Returns 0 on success, -1 on failure.
+#[no_mangle]
+pub unsafe extern "C" fn kryvnox_win_app_rule_add(
+    exe_path: *const c_char,
+    block: i32,
+) -> i32 {
+    let Some(path) = cstr_to_str(exe_path) else {
+        return -1;
+    };
+    if win_net::add_app_rule(path, block != 0).is_ok() {
+        0
+    } else {
+        -1
+    }
+}
+
+/// Removes every Kryvnox per-app WFP rule. Requires Administrator.
+/// Returns 0 on success, -1 on failure.
+#[no_mangle]
+pub extern "C" fn kryvnox_win_app_rule_clear() -> i32 {
+    if win_net::clear_app_rules().is_ok() {
+        0
+    } else {
+        -1
+    }
+}
