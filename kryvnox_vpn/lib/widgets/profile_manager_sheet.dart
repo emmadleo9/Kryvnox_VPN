@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -121,43 +122,24 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
 
   Future<void> _importProfiles() async {
     try {
-      final result = await Share.shareXFiles([], text: ''); // placeholder, actual import uses file picker
-      // On Android, we'd use file_picker, but for simplicity we'll use a text-based import
-      final controller = TextEditingController();
-      final text = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: _dark,
-          title: const Text('Import Profiles (JSON)',
-              style: TextStyle(color: Colors.white)),
-          content: SizedBox(
-            width: 400,
-            child: TextField(
-              controller: controller,
-              maxLines: 10,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(
-                hintText: 'Paste exported JSON array here',
-                hintStyle: TextStyle(color: Colors.white38),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel',
-                  style: TextStyle(color: Colors.white70)),
-            ),
-            TextButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Import', style: TextStyle(color: _cyan)),
-            ),
-          ],
-        ),
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        allowMultiple: false,
       );
-      if (text == null || text.isEmpty) return;
-      final List<dynamic> decoded = jsonDecode(text) as List<dynamic>;
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.first;
+      String jsonText;
+      if (file.bytes != null) {
+        jsonText = String.fromCharCodes(file.bytes!);
+      } else if (file.path != null) {
+        jsonText = await File(file.path!).readAsString();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not read selected file')));
+        return;
+      }
+      final List<dynamic> decoded = jsonDecode(jsonText) as List<dynamic>;
       var imported = 0;
       for (final item in decoded) {
         try {

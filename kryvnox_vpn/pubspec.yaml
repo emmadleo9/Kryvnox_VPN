@@ -18,6 +18,9 @@ dependencies:
   pointycastle: ^4.0.0
   cipherlib: ^0.7.2
   connectivity_plus: ^6.1.1
+  share_plus: ^10.0.2
+  file_picker: ^10.1.0
+  stack_trace: ^1.11.1
 
 dev_dependencies:
   flutter_test:

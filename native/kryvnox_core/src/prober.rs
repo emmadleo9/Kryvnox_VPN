@@ -57,12 +57,12 @@ pub struct SpeedResult {
 /// no tokio-rustls hyper stack, just a buffered socket handshake.
 async fn tls_fetch_goodput(host: &str, port: u16, path: &str,
                            timeout: Duration) -> Result<(usize, Duration), String> {
-    use tokio_rustls::rustls::{ClientConfig, RootCertStore, all};
+    use tokio_rustls::rustls::{ClientConfig, RootCertStore};
     use tokio_rustls::TlsConnector;
     use std::sync::Arc;
 
     let mut roots = RootCertStore::empty();
-    roots.extend(all::ROOT_CERTS.iter().cloned());
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let config = ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
@@ -86,6 +86,7 @@ async fn tls_fetch_goodput(host: &str, port: u16, path: &str,
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: kryvnox-probe\r\n\r\n"
     );
     let mut stream = stream;
+    use tokio::io::AsyncWriteExt;
     tokio::time::timeout(timeout, stream.write_all(request.as_bytes()))
         .await
         .map_err(|_| "write timeout".to_string())?

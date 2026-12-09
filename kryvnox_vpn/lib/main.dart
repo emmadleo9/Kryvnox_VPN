@@ -9,6 +9,7 @@ import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
 import 'models/vpn_config.dart';
 import 'services/app_settings.dart';
+import 'services/crash_log_service.dart';
 import 'services/free_pool_manager.dart';
 import 'services/gateway_planner.dart';
 import 'services/singbox_config_builder.dart';
@@ -1991,6 +1992,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   onPressed: _runLeakTest,
                   icon: const Icon(Icons.science),
                   label: const Text('Run leak test'),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _exportCrashLogs,
+                  icon: const Icon(Icons.bug_report),
+                  label: const Text('Export crash logs'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.orange.shade800,
+                  ),
                 ),
               ],
             ),
