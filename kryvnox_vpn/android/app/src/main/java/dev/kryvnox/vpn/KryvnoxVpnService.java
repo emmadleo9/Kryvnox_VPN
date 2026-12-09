@@ -72,7 +72,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         super.onCreate();
         Log.d(TAG, "KryvnoxVpnService onCreate");
         instance = this;
-        backend = new SplitTunnelBackend(this);
+        backend = new GoBackend(this);
         createNotificationChannel();
         registerNetworkWatcher();
     }
@@ -264,25 +264,6 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         }
     }
 
-    /**
-     * GoBackend whose VpnService.Builder gets our split-tunnel rules
-     * applied before each establish(). wireguard-android calls
-     * VpnService.prepare() through the same builder, so allowed/disallowed
-     * apps take effect on every tunnel (re)start and rebuild.
-     */
-    private class SplitTunnelBackend extends GoBackend {
-        SplitTunnelBackend(android.content.Context context) {
-            super(context);
-        }
-
-        @Override
-        public VpnService.Builder getBuilder(KryvnoxVpnService self) {
-            VpnService.Builder builder = super.getBuilder(self);
-            applySplitTunnelToBuilder(builder);
-            return builder;
-        }
-    }
-
     public static void setKillSwitch(boolean enabled) {
         if (instance == null) {
             return;
@@ -352,27 +333,6 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                 service.rebuildVpnInterface();
             } catch (Exception error) {
                 Log.w(TAG, "Split tunnel rebuild failed: " + error.getMessage());
-            }
-        }
-    }
-
-    /** Adds the per-app routing rules to a VpnService.Builder. */
-    private void applySplitTunnelToBuilder(VpnService.Builder builder) {
-        if (!sOnlyPackages.isEmpty()) {
-            for (String pkg : sOnlyPackages) {
-                try {
-                    builder.addAllowedApplication(pkg);
-                } catch (Exception error) {
-                    Log.w(TAG, "allow failed for " + pkg + ": " + error.getMessage());
-                }
-            }
-        } else {
-            for (String pkg : sBypassPackages) {
-                try {
-                    builder.addDisallowedApplication(pkg);
-                } catch (Exception error) {
-                    Log.w(TAG, "disallow failed for " + pkg + ": " + error.getMessage());
-                }
             }
         }
     }

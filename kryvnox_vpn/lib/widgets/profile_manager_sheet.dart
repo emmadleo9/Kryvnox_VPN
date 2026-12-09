@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../models/app_profile.dart';
 import '../services/storage_service.dart';
@@ -96,6 +100,81 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
     _reload();
   }
 
+  Future<void> _exportProfiles() async {
+    if (_profiles.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No profiles to export')));
+      return;
+    }
+    try {
+      final json = jsonEncode(_profiles.map((p) => p.toJson()).toList());
+      final tempDir = Directory.systemTemp;
+      final file = File('${tempDir.path}/kryvnox_profiles_${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(json);
+      await Share.shareXFiles([XFile(file.path)],
+          text: 'Kryvnox VPN Profiles Export');
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Export failed: $e')));
+    }
+  }
+
+  Future<void> _importProfiles() async {
+    try {
+      final result = await Share.shareXFiles([], text: ''); // placeholder, actual import uses file picker
+      // On Android, we'd use file_picker, but for simplicity we'll use a text-based import
+      final controller = TextEditingController();
+      final text = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: _dark,
+          title: const Text('Import Profiles (JSON)',
+              style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: 400,
+            child: TextField(
+              controller: controller,
+              maxLines: 10,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: 'Paste exported JSON array here',
+                hintStyle: TextStyle(color: Colors.white38),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel',
+                  style: TextStyle(color: Colors.white70)),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Import', style: TextStyle(color: _cyan)),
+            ),
+          ],
+        ),
+      );
+      if (text == null || text.isEmpty) return;
+      final List<dynamic> decoded = jsonDecode(text) as List<dynamic>;
+      var imported = 0;
+      for (final item in decoded) {
+        try {
+          final profile = AppProfile.fromJson(item as Map<String, dynamic>);
+          await _storage.saveProfile(profile);
+          imported++;
+        } catch (_) {}
+      }
+      _reload();
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Imported $imported profile(s)')));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Import failed: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -118,6 +197,16 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
                   icon: const Icon(Icons.add_circle, color: _cyan),
                   tooltip: 'Save current config',
                   onPressed: _saveCurrent,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.upload_outlined, color: _cyan),
+                  tooltip: 'Export profiles',
+                  onPressed: _exportProfiles,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.download_outlined, color: _cyan),
+                  tooltip: 'Import profiles',
+                  onPressed: _importProfiles,
                 ),
               ],
             ),
