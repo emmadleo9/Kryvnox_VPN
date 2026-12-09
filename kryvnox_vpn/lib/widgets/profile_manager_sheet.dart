@@ -125,10 +125,9 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
       final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
-        allowMultiple: false,
       );
-      if (result == null || result.files.isEmpty) return;
-      final file = result.files.first;
+      if (result.isEmpty) return;
+      final file = result.first;
       String jsonText;
       if (file.bytes != null) {
         jsonText = String.fromCharCodes(file.bytes!);
