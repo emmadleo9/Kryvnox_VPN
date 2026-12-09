@@ -122,7 +122,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
 
   Future<void> _importProfiles() async {
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final result = await FilePicker.pickFiles(
         type: FileType.custom,
         allowedExtensions: ['json'],
         allowMultiple: false,

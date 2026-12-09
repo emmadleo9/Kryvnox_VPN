@@ -6,8 +6,8 @@ import '../services/storage_service.dart';
 import '../theme.dart';
 import 'split_tunnel_sheet.dart';
 
-const _cyan = kBrandCyan;
-const _dark = kDark;
+const _cyan = Color(0xFF00E5FF);
+const _dark = Color(0xFF0A0E14);
 
 /// Full settings sheet: security toggles, theme, language, key rotation,
 /// memory/clear-data actions, split tunneling, leak test, crash-log export.

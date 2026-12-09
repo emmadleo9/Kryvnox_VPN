@@ -32,6 +32,13 @@ type DaemonMessage struct {
 	Payload json.RawMessage `json:"payload"`
 }
 
+// Service-mode globals so serveStdio can use the same IPC path whether
+// launched as a console process or from the Windows service host.
+var (
+	connectBack *string
+	token       *string
+)
+
 type ConnectRequest struct {
 	Protocol   string `json:"protocol"`
 	Config     string `json:"config"`
@@ -101,22 +108,42 @@ func main() {
 	log.SetFlags(0)
 	log.SetOutput(os.Stderr)
 
-	connectBack := flag.String("connect-back", "", "loopback host:port for authenticated elevated IPC")
-	token := flag.String("token", "", "session authentication token for --connect-back")
+	connectBack = flag.String("connect-back", "", "loopback host:port for authenticated elevated IPC")
+	token = flag.String("token", "", "session authentication token for --connect-back")
+	installSvc := flag.Bool("install-service", false, "register kryvnox as a Windows service (auto-start at boot)")
+	removeSvc := flag.Bool("remove-service", false, "unregister the kryvnox Windows service")
+	svcRun := flag.Bool("service", false, "internal: run as a Windows service")
 	flag.Parse()
 
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		<-sigChan
-		stopTunnel()
-		os.Exit(0)
-	}()
+	if isWindows() {
+		if *installSvc {
+			if err := installWindowsService(); err != nil {
+				log.Fatalf("install service: %v", err)
+			}
+			return
+		}
+		if *removeSvc {
+			if err := removeWindowsService(); err != nil {
+				log.Fatalf("remove service: %v", err)
+			}
+			return
+		}
+		if *svcRun {
+			runWindowsService(serveStdio)
+			return
+		}
+	}
 
+	serveStdio()
+}
+
+// serveStdio is the classic stdio JSON loop: stdin commands in, stdout
+// responses out, optionally wired to an authenticated elevated IPC socket.
+func serveStdio() {
 	var reader io.Reader = os.Stdin
 	var writer io.Writer = os.Stdout
 
-	if *connectBack != "" {
+	if connectBack != nil && *connectBack != "" {
 		conn, err := net.DialTimeout("tcp", *connectBack, 10*time.Second)
 		if err != nil {
 			log.Fatalf("connect-back failed: %v", err)
@@ -135,6 +162,20 @@ func main() {
 		})
 		_, _ = fmt.Fprintln(writer, string(authBytes))
 	}
+
+	serveJSON(reader, writer)
+}
+
+// serveJSON processes one JSON command per line from reader and writes one
+// JSON response per command to writer. Used by both console and service mode.
+func serveJSON(reader io.Reader, writer io.Writer) {
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigChan
+		stopTunnel()
+		os.Exit(0)
+	}()
 
 	encoder := json.NewEncoder(writer)
 	scanner := bufio.NewScanner(reader)
