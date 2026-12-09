@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/models/app_profile.dart';
 import 'package:kryvnox_vpn/services/qr_config_import.dart';
