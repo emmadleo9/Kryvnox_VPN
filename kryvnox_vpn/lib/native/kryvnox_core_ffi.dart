@@ -168,6 +168,9 @@ class KryvnoxCoreFfi {
     _storageWipe = lib
         .lookup<NativeFunction<_StorageWipeNative>>('kryvnox_storage_wipe')
         .asFunction();
+    _probeSpeed = lib
+        .lookup<NativeFunction<_ProbeSpeedNative>>('kryvnox_probe_speed')
+        .asFunction();
     _probeEndpoints = lib
         .lookup<NativeFunction<_ProbeEndpointsNative>>(
             'kryvnox_probe_endpoints')
