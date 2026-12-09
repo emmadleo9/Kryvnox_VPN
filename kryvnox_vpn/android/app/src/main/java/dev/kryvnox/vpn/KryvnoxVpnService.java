@@ -74,6 +74,60 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         instance = this;
         backend = new SplitTunnelBackend(this);
         createNotificationChannel();
+        registerNetworkWatcher();
+    }
+
+    // ---- Network-change watchdog: rebuild the tunnel when the default
+    // ---- network flips (Wi-Fi <-> mobile), so WireGuard drops don't strand
+    // ---- traffic on the raw interface.
+    private android.net.ConnectivityManager.NetworkCallback networkCallback;
+
+    private void registerNetworkWatcher() {
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    Log.d(TAG, "Default network changed; rebuilding tunnel");
+                    KryvnoxVpnService service = instance;
+                    if (service != null && service.state == Tunnel.State.UP) {
+                        try {
+                            service.rebuildVpnInterface();
+                        } catch (Exception error) {
+                            Log.w(TAG, "Network-change rebuild failed: "
+                                    + error.getMessage());
+                        }
+                    }
+                }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Exception error) {
+            Log.w(TAG, "Network watcher unavailable: " + error.getMessage());
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            if (networkCallback != null) {
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                if (cm != null) {
+                    cm.unregisterNetworkCallback(networkCallback);
+                }
+            }
+        } catch (Exception ignored) {}
+        try {
+            stopTunnel();
+        } catch (Exception error) {
+            Log.e(TAG, "Unable to stop VPN during service destruction", error);
+        }
+        commandExecutor.shutdown();
+        if (instance == this) {
+            instance = null;
+        }
+        super.onDestroy();
+        Log.d(TAG, "KryvnoxVpnService onDestroy");
     }
 
     @Override
@@ -190,21 +244,6 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public IBinder onBind(Intent intent) {
         Log.d(TAG, "KryvnoxVpnService onBind");
         return null;
-    }
-
-    @Override
-    public void onDestroy() {
-        try {
-            stopTunnel();
-        } catch (Exception error) {
-            Log.e(TAG, "Unable to stop VPN during service destruction", error);
-        }
-        commandExecutor.shutdown();
-        if (instance == this) {
-            instance = null;
-        }
-        super.onDestroy();
-        Log.d(TAG, "KryvnoxVpnService onDestroy");
     }
 
     public static void setNetworkBypass(android.content.Context context, boolean bypass) {
