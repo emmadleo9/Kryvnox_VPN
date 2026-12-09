@@ -57,22 +57,25 @@ class CrashLogService {
   }
 
   Future<void> _load() async {
-    final jsonList = _storage.getJsonPreference(_storageKey) as List<dynamic>?;
-    if (jsonList != null) {
-      _logs.clear();
-      for (final item in jsonList) {
-        try {
-          _logs.add(CrashLogEntry.fromJson(item as Map<String, dynamic>));
-        } catch (_) {}
-      }
+    final jsonStr = _storage.getPreference(_storageKey);
+    if (jsonStr.isNotEmpty) {
+      try {
+        final jsonList = jsonDecode(jsonStr) as List<dynamic>;
+        _logs.clear();
+        for (final item in jsonList) {
+          try {
+            _logs.add(CrashLogEntry.fromJson(item as Map<String, dynamic>));
+          } catch (_) {}
+        }
+      } catch (_) {}
     }
     _logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     _loaded = true;
   }
 
   Future<void> _persist() async {
-    await _storage.setJsonPreference(
-        _storageKey, _logs.map((e) => e.toJson()).toList());
+    await _storage.setPreference(
+        _storageKey, jsonEncode(_logs.map((e) => e.toJson()).toList()));
   }
 
   void _onFlutterError(FlutterErrorDetails details) {
@@ -140,6 +143,6 @@ class CrashLogService {
 
   Future<void> clearLogs() async {
     _logs.clear();
-    await _storage.setJsonPreference(_storageKey, []);
+    await _storage.setPreference(_storageKey, '');
   }
 }
