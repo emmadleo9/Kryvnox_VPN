@@ -473,22 +473,21 @@ mod imp {
                     .encode_utf16()
                     .chain(std::iter::once(0))
                     .collect();
-                let app_id = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB {
+                let mut app_id = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB {
                     size: (app_blob.len() * 2) as u32,
                     data: app_blob.as_mut_ptr() as *mut u8,
-                };
-                let app_id_ref = &app_id;
-                let mut condition_value = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_CONDITION_VALUE0 {
-                    r#type: windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB_TYPE,
-                    Anonymous: windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_CONDITION_VALUE0_0 {
-                        byteBlob: app_id_ref as *mut _,
-                    },
                 };
                 let mut conditions = [FWPM_FILTER_CONDITION0 {
                     fieldKey: FWPM_CONDITION_ALE_APP_ID,
                     matchType: FWP_MATCH_EQUAL,
-                    conditionValue: condition_value,
+                    conditionValue: unsafe { std::mem::zeroed() },
                 }];
+                unsafe {
+                    conditions[0].conditionValue.r#type =
+                        windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB_TYPE;
+                    conditions[0].conditionValue.Anonymous.byteBlob =
+                        &mut app_id as *mut windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB;
+                }
                 let mut name: Vec<u16> = format!(
                     "KryvnoxPerApp{}{}",
                     if block { "Block" } else { "Permit" },
@@ -497,17 +496,17 @@ mod imp {
                 .encode_utf16()
                 .collect();
                 add_filter(
-                    engine,
-                    &mut name,
-                    layer,
-                    if block { FWP_ACTION_BLOCK } else { FWP_ACTION_PERMIT },
-                    0x0F,
-                    &mut conditions,
+                        engine,
+                        &mut name,
+                        layer,
+                        if block { FWP_ACTION_BLOCK } else { FWP_ACTION_PERMIT },
+                        0x0F,
+                        &mut conditions,
                 )?;
-                // Keep allocations alive until FwpmFilterAdd0 returns (it
-                // copies internally, but borrowck needs the bindings alive).
+                // app_blob/app_id stay alive until add_filter returns (the
+                // API copies internally but the raw pointers are used now).
                 let _ = &app_blob;
-                let _ = &condition_value;
+                let _ = core::mem::size_of_val(&app_id);
             }
             Ok(())
         })();
