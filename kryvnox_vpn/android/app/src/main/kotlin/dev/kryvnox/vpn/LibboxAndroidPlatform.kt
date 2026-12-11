@@ -24,6 +24,8 @@ import io.nekohasekai.libbox.ShellSession
 import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 
 internal class LibboxAndroidPlatform(
@@ -72,7 +74,34 @@ internal class LibboxAndroidPlatform(
         sourcePort: Int,
         destinationAddress: String,
         destinationPort: Int,
-    ): ConnectionOwner? = null
+    ): ConnectionOwner {
+        // sing-box >= 1.12 dereferences the returned owner without a nil
+        // check, so this must never return null (it previously crashed the
+        // whole process with a Go panic on the first TUN packet).
+        val owner = ConnectionOwner()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val uid = connectivity.getConnectionOwnerUid(
+                    ipProtocol,
+                    InetSocketAddress(InetAddress.getByName(sourceAddress), sourcePort),
+                    InetSocketAddress(
+                        InetAddress.getByName(destinationAddress),
+                        destinationPort,
+                    ),
+                )
+                owner.userId = uid
+                val packages = vpnService.packageManager.getPackagesForUid(uid)
+                owner.setAndroidPackageNames(
+                    stringIterator(packages?.toList() ?: emptyList())
+                )
+            } else {
+                owner.userId = -1
+            }
+        } catch (_: Exception) {
+            owner.userId = -1
+        }
+        return owner
+    }
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         if (networkCallbacks.containsKey(listener)) return
