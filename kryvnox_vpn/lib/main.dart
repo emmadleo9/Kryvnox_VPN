@@ -217,6 +217,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _stateText = connected ? 'Connected' : 'Disconnected';
         _busy = false;
         if (connected) {
+          if (_connectionMode != _ConnectionMode.manual) {
+            _autoState = _AutoState.connected;
+          }
           _ipFetchFailures = 0;
           _startIpTimer();
           _startDurationTimer();
@@ -235,12 +238,28 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _ip = 'Offline';
             _country = '--';
             _city = '--';
+            // Reset stale connecting/status text on disconnect — unless an
+            // Automatic gateway loop is actively driving attempts (it
+            // overwrites status itself and must keep its connecting state).
+            if (_autoState != _AutoState.connecting) {
+              _statusDetail = '';
+              _autoState = _poolReadyState;
+            }
           });
         }
       });
     };
     _daemon.onStatusUpdate = (status) {
       if (!mounted) return;
+      // Drop stale daemon progress text (e.g. a previous session's
+      // "Connecting (Hop 1 · WIREGUARD)...") once nothing is connecting.
+      // Manual connect sets _busy first, so its live status still passes.
+      if (!_connected &&
+          !_busy &&
+          _autoState != _AutoState.connecting &&
+          status.toLowerCase().startsWith('connecting')) {
+        return;
+      }
       setState(() => _statusDetail = status);
     };
     _daemon.onError = (error) {
@@ -248,11 +267,28 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() {
         _statusDetail = error;
         _busy = false;
+        if (!_connected && _connectionMode == _ConnectionMode.automatic) {
+          _autoState = _AutoState.error;
+        }
       });
     };
     _poolSub = _pool.progress.listen((msg) {
       if (!mounted) return;
-      setState(() => _poolStatus = msg);
+      setState(() {
+        _poolStatus = msg;
+        if (_connectionMode != _ConnectionMode.manual) {
+          if (_pool.phase == PoolFetchPhase.testing) {
+            _autoState = _AutoState.testing;
+          } else if (_pool.phase == PoolFetchPhase.fetching &&
+              _autoState != _AutoState.connecting) {
+            _autoState = _AutoState.fetching;
+          } else if (_pool.phase == PoolFetchPhase.idle &&
+              (_autoState == _AutoState.fetching ||
+                  _autoState == _AutoState.testing)) {
+            _autoState = _poolReadyState;
+          }
+        }
+      });
     });
 
     var storageReady = false;
@@ -341,6 +377,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
         unawaited(_daemon
             .setSplitTunnel(bypass: _effectiveBypass, only: rules.only)
             .catchError((_) {}));
+      }
+
+      // Load the last good pool from the single-file disk cache so
+      // Automatic mode is ready instantly; refresh runs in background
+      // when the cache is stale. Cache JSON is decoded off the main
+      // isolate inside FreePoolManager.loadCache().
+      await _pool.loadCache();
+      await _loadPoolConfigs();
+      if (mounted) {
+        setState(() => _autoState = _poolReadyState);
+      }
+      if (_connectionMode == _ConnectionMode.automatic && _pool.isStale) {
+        unawaited(_fetchFreePool(background: true));
       }
     }
 
@@ -680,11 +729,60 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
 
     if (!mounted) return;
-    setState(() => _poolConfigs = selected.take(200).toList());
-    _poolProtocolGroups = Map.fromEntries(
-      byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(50).toList())),
-    );
+    setState(() {
+      _poolConfigs = selected.take(200).toList();
+      _poolProtocolGroups = Map.fromEntries(
+        byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(50).toList())),
+      );
+    });
   }
+
+  _AutoState get _poolReadyState =>
+      _poolConfigs.isNotEmpty ? _AutoState.ready : _AutoState.idle;
+
+  /// Clears stale connecting/status/IP text. Called on disconnect and on
+  /// every mode switch so a previous session's text can never leak into
+  /// the next one (the v1.5.0 repro). Manual connect flow is untouched.
+  void _resetConnectionUi({String status = ''}) {
+    _statusDetail = status;
+    _ip = 'Offline';
+    _country = '--';
+    _city = '--';
+    _stateText = _connected ? 'Connected' : 'Disconnected';
+    _busy = false;
+    _autoState = _connected ? _AutoState.connected : _poolReadyState;
+  }
+
+  /// Applies an [_AutoState] transition. Callers wrap in setState and own
+  /// _busy explicitly (background fetches must not block the UI).
+  void _setAutoState(_AutoState state, {String? status}) {
+    _autoState = state;
+    if (status != null) _statusDetail = status;
+    switch (state) {
+      case _AutoState.connecting:
+        _stateText = 'Connecting';
+      case _AutoState.connected:
+        _stateText = 'Connected';
+      case _AutoState.idle:
+      case _AutoState.ready:
+      case _AutoState.error:
+        if (!_connected) _stateText = 'Disconnected';
+      case _AutoState.fetching:
+      case _AutoState.testing:
+        break;
+    }
+  }
+
+  void _showPoolErrorSnackBar(String message, {required VoidCallback retry}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(label: 'Retry', onPressed: retry),
+    ));
+  }
+
+  void _showPoolDebug() => PoolDebugSheet.show(context, _pool);
 
   String _countryFlag(String country) {
     const flags = {
@@ -873,32 +971,82 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _connectGateway() async {
-    if (_busy || _connected) return;
+    // Never fail silently (the v1.5.0 repro): every early exit below sets
+    // a visible status. Manual WireGuard connect is a separate path.
+    if (_connected) {
+      setState(() => _statusDetail = 'Already connected.');
+      return;
+    }
+    if (_autoState == _AutoState.connecting) return; // spinner already up
+    final stopwatch = Stopwatch()..start();
     setState(() {
       _busy = true;
-      _statusDetail = _pool.isStale
-          ? 'Finding public VPN configs…'
-          : 'Preparing a supported route…';
+      _ip = 'Offline';
+      _country = '--';
+      _city = '--';
+      _setAutoState(_AutoState.connecting,
+          status: _pool.isRefreshing || _pool.getAllConfigs().isEmpty
+              ? 'Fetching public configs...'
+              : 'Preparing a supported route…');
     });
     try {
-      final allConfigs = _pool.getAllConfigs();
-      if (allConfigs.isEmpty) {
-        setState(() => _statusDetail =
-            'Pool empty. Tap Refresh public configs first.');
-        return;
-      }
-
+      // Auto-fetch first when there is nothing cached to connect with.
+      // An in-flight (background) refresh is awaited/cancelled-and-restarted
+      // by the manager instead of silently doing nothing here.
       var refreshed = false;
-      if (_pool.isStale) {
-        await _pool.refresh(connected: _connected);
-        refreshed = true;
+      if (_pool.getAllConfigs().isEmpty || _pool.isStale) {
+        setState(() => _statusDetail = 'Fetching public configs...');
+        PoolStats? stats;
+        try {
+          stats = await _pool.refresh(connected: _connected).timeout(
+                const Duration(seconds: 15),
+                onTimeout: () {
+                  _pool.cancelRefresh(reason: 'Fetch timed out after 15s');
+                  throw TimeoutException(
+                      'Public config fetch timed out after 15s.');
+                },
+              );
+          refreshed = true;
+        } catch (error) {
+          if (!mounted) return;
+          if (_pool.getAllConfigs().isNotEmpty) {
+            setState(() => _statusDetail =
+                'Refresh failed — using cached configs.');
+          } else {
+            setState(() => _setAutoState(_AutoState.error,
+                status: 'Could not fetch public configs: $error'));
+            _showPoolErrorSnackBar(
+                'Could not fetch public configs: $error',
+                retry: () => _connectGateway());
+            return;
+          }
+        }
+        await _loadPoolConfigs();
+        if (!mounted) return;
+        if (stats?.cancelled == true && _pool.getAllConfigs().isEmpty) {
+          setState(() => _setAutoState(_AutoState.error,
+              status: 'Fetch cancelled. Tap Connect to retry.'));
+          return;
+        }
+        if (_pool.getAllConfigs().isEmpty) {
+          setState(() => _setAutoState(_AutoState.error,
+              status:
+                  'No public configs available. Check your connection and try again.'));
+          _showPoolErrorSnackBar(
+              'No public configs available right now.',
+              retry: () => _connectGateway());
+          return;
+        }
       }
 
-      // Defensive: check pool again after refresh
+      // Defensive: pool must be usable before planning a route.
       final configsAfterRefresh = _pool.getAllConfigs();
       if (configsAfterRefresh.isEmpty) {
-        setState(() => _statusDetail =
-            'Pool still empty after refresh. Try again.');
+        setState(() => _setAutoState(_AutoState.error,
+            status:
+                'No public configs available. Check your connection and try again.'));
+        _showPoolErrorSnackBar('No public configs available right now.',
+            retry: () => _connectGateway());
         return;
       }
 
@@ -936,6 +1084,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
               _ip = 'Connected';
               _country = wgConfig.country;
               _statusDetail = 'WireGuard 1-hop connected';
+              _autoState = _AutoState.connected;
+              _stateText = 'Connected';
             });
             return;
           }
@@ -975,6 +1125,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _ip = 'Connected';
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
+              _autoState = _AutoState.connected;
+              _stateText = 'Connected';
               });
               return;
             }
@@ -1016,6 +1168,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _ip = 'Connected';
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
+              _autoState = _AutoState.connected;
+              _stateText = 'Connected';
               });
               return;
             }
@@ -1034,6 +1188,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
       for (var attempt = 1; attempt <= maxAttempts; attempt++) {
         if (!mounted) return;
+        if (attempt > 1 && stopwatch.elapsed > const Duration(seconds: 20)) {
+          lastFailure = 'Timed out after 20s. Last error: $lastFailure';
+          break;
+        }
         MapEntry<Gateway, String> candidate;
         try {
           candidate = attempt == 1
@@ -1095,6 +1253,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _city = egress['city'] ?? '-';
             _statusDetail =
                 'Route established; individual hop health and server trust are unverified.';
+            _autoState = _AutoState.connected;
+            _stateText = 'Connected';
           });
           return;
         }
@@ -1114,18 +1274,28 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
 
       if (mounted) {
-        setState(() => _statusDetail =
-            'No working route found after $maxAttempts attempts: $lastFailure');
+        setState(() => _setAutoState(_AutoState.error,
+            status:
+                'No working route found after $maxAttempts attempts: $lastFailure'));
       }
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _statusDetail = _connectionMode == _ConnectionMode.automatic
-            ? 'Automatic connection failed: $error. Try again later or choose Manual mode.'
-            : 'Unable to start a gateway: $error';
+        _setAutoState(_AutoState.error,
+            status: _connectionMode == _ConnectionMode.automatic
+                ? 'Automatic connection failed: $error. Try again later or choose Manual mode.'
+                : 'Unable to start a gateway: $error');
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (_autoState == _AutoState.connecting) {
+            _autoState = _connected ? _AutoState.connected : _poolReadyState;
+            if (!_connected) _stateText = 'Disconnected';
+          }
+        });
+      }
     }
   }
 
@@ -1135,7 +1305,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_busy || _connected) return;
     setState(() {
       _busy = true;
-      _statusDetail = 'Building 3-hop gateway…';
+      _setAutoState(_AutoState.connecting,
+          status: 'Building 3-hop gateway…');
     });
     try {
       // Ensure pool has configs
@@ -1265,6 +1436,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _city = egress['city'] ?? '-';
             _statusDetail =
                 '3-hop route established; hop health unverified.';
+            _autoState = _AutoState.connected;
+            _stateText = 'Connected';
           });
           return;
         }
@@ -1289,10 +1462,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _statusDetail = '3-hop connection failed: $error';
+        _setAutoState(_AutoState.error,
+            status: '3-hop connection failed: $error');
       });
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (_autoState == _AutoState.connecting) {
+            _autoState = _connected ? _AutoState.connected : _poolReadyState;
+            if (!_connected) _stateText = 'Disconnected';
+          }
+        });
+      }
     }
   }
 
@@ -1607,6 +1789,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _toggleRotation() async {
+    // Pause/Resume rotation is only meaningful for a live Automatic
+    // session backed by a ready pool.
+    if (!_connected ||
+        _connectionMode != _ConnectionMode.automatic ||
+        _poolConfigs.isEmpty) {
+      if (mounted) {
+        setState(() => _statusDetail =
+            'Rotation is available only when connected in Automatic mode with a ready pool.');
+      }
+      return;
+    }
     final paused = !_rotationPaused;
     setState(() => _rotationPaused = paused);
     await StorageService.instance
@@ -1657,20 +1850,103 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Future<void> _setConnectionMode(_ConnectionMode mode) async {
-    setState(() => _connectionMode = mode);
+    // Switching modes cancels any in-flight pool fetch and clears every
+    // trace of the previous session (status text, IP, busy flags).
+    if (mode != _connectionMode && _pool.isRefreshing) {
+      _pool.cancelRefresh(reason: 'Mode switched');
+    }
+    setState(() {
+      _connectionMode = mode;
+      _resetConnectionUi();
+    });
     await StorageService.instance.setPreference('connection_mode', mode.name);
+    if (mode == _ConnectionMode.automatic) {
+      await _loadPoolConfigs();
+      if (mounted) {
+        setState(() => _autoState = _poolReadyState);
+      }
+      if (_pool.isStale) {
+        unawaited(_fetchFreePool(background: true));
+      }
+    }
   }
 
-  Future<void> _fetchFreePool() async {
-    setState(() => _poolStatus = 'Refreshing Free Pool…');
+  void _cancelPoolRefresh() {
+    _pool.cancelRefresh(reason: 'Cancelled');
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _setAutoState(_poolReadyState, status: 'Refresh cancelled.');
+      _poolStatus = 'Refresh cancelled.';
+    });
+  }
+
+  Future<void> _fetchFreePool({bool background = false}) async {
+    if (_pool.isRefreshing) {
+      // Tapping Refresh again cancels the in-flight fetch; the manager
+      // kills its isolate so the UI thread is never blocked waiting.
+      _cancelPoolRefresh();
+      return;
+    }
+    setState(() {
+      _poolStatus = 'Refreshing Free Pool…';
+      _autoState = _AutoState.fetching;
+      _statusDetail = 'Fetching public configs...';
+      if (!background) _busy = true;
+    });
+    PoolStats stats;
     try {
-      final stats = await _pool.refresh(connected: _connected);
+      stats = await _pool.refresh(connected: _connected);
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _poolStatus = stats.toString());
-      await _loadPoolConfigs();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _poolStatus = 'Free Pool refresh failed: $e');
+      setState(() {
+        _busy = false;
+        _setAutoState(_poolReadyState,
+            status: 'Free Pool refresh failed: $error');
+        _poolStatus = 'Free Pool refresh failed: $error';
+      });
+      if (!background) {
+        _showPoolErrorSnackBar('Free Pool refresh failed: $error',
+            retry: () => _fetchFreePool());
+      }
+      return;
+    }
+    if (!mounted) return;
+    await _loadPoolConfigs();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (stats.cancelled) {
+        _setAutoState(_poolConfigs.isNotEmpty
+            ? _AutoState.ready
+            : _AutoState.idle,
+            status: 'Refresh cancelled.');
+        _poolStatus = 'Refresh cancelled.';
+      } else if (stats.newConfigs == 0 && stats.sourcesFailed > 0) {
+        if (_poolConfigs.isEmpty) {
+          _setAutoState(_AutoState.error,
+              status:
+                  'Refresh failed — no configs fetched. See Pool debug.');
+        } else {
+          _setAutoState(_AutoState.ready,
+              status:
+                  'All sources failed — using cached configs. See Pool debug.');
+        }
+        _poolStatus = stats.toString();
+      } else if (stats.error != null) {
+        _setAutoState(_AutoState.error,
+            status: 'Refresh failed: ${stats.error}');
+        _poolStatus = stats.toString();
+      } else {
+        _setAutoState(_AutoState.ready, status: '');
+        _poolStatus = stats.toString();
+      }
+    });
+    if (!background &&
+        !stats.cancelled &&
+        _autoState == _AutoState.error) {
+      _showPoolErrorSnackBar('Free Pool refresh failed. See Pool debug.',
+          retry: () => _fetchFreePool());
     }
   }
 
