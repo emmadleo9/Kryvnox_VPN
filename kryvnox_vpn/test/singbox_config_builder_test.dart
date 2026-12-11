@@ -51,6 +51,10 @@ void main() {
     // A full URL here fails at runtime with "missing domain resolver".
     expect(dnsServers['server'], '1.1.1.1');
     expect(dnsServers['path'], '/dns-query');
+    // DoH must egress via direct, and domain-named outbounds resolve via
+    // it — otherwise resolving the exit server loops through itself.
+    expect(dnsServers['detour'], 'direct');
+    expect(route['default_domain_resolver'], 'secure-dns');
   });
 
   test('builds a TUIC middle hop with a detour through hop 1', () {

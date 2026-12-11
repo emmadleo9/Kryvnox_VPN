@@ -79,8 +79,7 @@ class _KryvnoxAppState extends State<KryvnoxApp> {
       supportedLocales: AppLocalizations.supportedLocales,
       theme: AppTheme.light(settings.accentIndex),
       darkTheme: AppTheme.dark(settings.accentIndex),
-      themeMode:
-          settings.darkMode ? ThemeMode.dark : ThemeMode.light,
+      themeMode: settings.darkMode ? ThemeMode.dark : ThemeMode.light,
       home: const ConnectScreen(),
     );
   }
@@ -137,6 +136,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _durationTimer = null;
     if (mounted) setState(() => _connectedDuration = Duration.zero);
   }
+
   String _stateText = 'Disconnected';
   bool _connected = false;
   bool _busy = true;
@@ -308,8 +308,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
 
     if (storageReady && mounted) {
-      final savedMode = StorageService.instance.getPreference(
-          'connection_mode',
+      final savedMode = StorageService.instance.getPreference('connection_mode',
           defaultValue: _ConnectionMode.automatic.name);
       setState(() {
         _connectionMode = _ConnectionMode.values.firstWhere(
@@ -320,8 +319,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             .getPreference('preset', defaultValue: 'BROWSE');
         _killSwitch = StorageService.instance
             .getBoolPreference('kill_switch', defaultValue: false);
-        _doh =
-            StorageService.instance.getBoolPreference('doh', defaultValue: true);
+        _doh = StorageService.instance
+            .getBoolPreference('doh', defaultValue: true);
         _ipv6Block = StorageService.instance
             .getBoolPreference('ipv6_block', defaultValue: true);
         _rotationPaused =
@@ -330,8 +329,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             .getPreference('manual_protocol', defaultValue: 'wireguard');
         _forceHttps = StorageService.instance
             .getBoolPreference('force_https', defaultValue: false);
-        final savedConfig = StorageService.instance.getConfig(
-            'manual_${_manualProtocol}');
+        final savedConfig =
+            StorageService.instance.getConfig('manual_${_manualProtocol}');
         if (savedConfig != null) {
           if (_manualProtocol == 'openvpn') {
             _ovpnController.text = savedConfig.rawConfig;
@@ -343,13 +342,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
         // Sticky IP state.
         _stickyIp = StorageService.instance
             .getBoolPreference('sticky_ip', defaultValue: false);
-        final stickyExpiry = StorageService.instance
-            .getPreference('sticky_ip_expiry');
+        final stickyExpiry =
+            StorageService.instance.getPreference('sticky_ip_expiry');
         if (stickyExpiry.isNotEmpty) {
           _stickyIpExpiry = DateTime.tryParse(stickyExpiry);
         }
-        _stickyIpLastIp = StorageService.instance
-            .getPreference('sticky_ip_last_ip');
+        _stickyIpLastIp =
+            StorageService.instance.getPreference('sticky_ip_last_ip');
         if (_stickyIpLastIp?.isEmpty == true) {
           _stickyIpLastIp = null;
         }
@@ -358,15 +357,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
           // Sticky IP expired — clear it.
           _stickyIpLastIp = null;
           _stickyIpExpiry = null;
-          unawaited(StorageService.instance
-              .setPreference('sticky_ip_last_ip', ''));
-          unawaited(StorageService.instance
-              .setPreference('sticky_ip_expiry', ''));
+          unawaited(
+              StorageService.instance.setPreference('sticky_ip_last_ip', ''));
+          unawaited(
+              StorageService.instance.setPreference('sticky_ip_expiry', ''));
         }
 
         // Trusted Apps — per-app bypass list, separate from split tunnel.
-        final trustedJson = StorageService.instance
-            .getPreference('trusted_apps');
+        final trustedJson =
+            StorageService.instance.getPreference('trusted_apps');
         if (trustedJson.isNotEmpty) {
           try {
             final decoded = jsonDecode(trustedJson) as List<dynamic>;
@@ -431,9 +430,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
     });
     await _fetchCurrentIp();
-    _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
-    _rotationTimer =
-        Timer.periodic(Duration(minutes: AppSettings.instance.rotationIntervalMinutes), (_) => _hotRotate());
+    _ipTimer =
+        Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
+    _rotationTimer = Timer.periodic(
+        Duration(minutes: AppSettings.instance.rotationIntervalMinutes),
+        (_) => _hotRotate());
     _syncBootBundle();
     _startConnectivityMonitor();
     AppSettings.instance.addListener(() {
@@ -451,10 +452,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _connectivitySub?.cancel();
     _connectivitySub = _connectivity.onConnectivityChanged.listen((result) {
       if (!mounted) return;
-      final hasInternet = result.isNotEmpty && result.any((r) => r != ConnectivityResult.none);
+      final hasInternet =
+          result.isNotEmpty && result.any((r) => r != ConnectivityResult.none);
       if (!hasInternet && _connected) {
         setState(() => _captivePortalDetected = true);
-        _statusDetail = 'No internet detected — tunnel may be behind a captive portal';
+        _statusDetail =
+            'No internet detected — tunnel may be behind a captive portal';
       } else if (hasInternet && _captivePortalDetected) {
         setState(() => _captivePortalDetected = false);
         if (_connected) {
@@ -474,8 +477,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         await _daemon.saveBootBundle(enabled: false, bundleJson: '');
         return;
       }
-      final manual = StorageService.instance
-          .getConfig('manual_$_manualProtocol');
+      final manual =
+          StorageService.instance.getConfig('manual_$_manualProtocol');
       if (manual == null || manual.rawConfig.trim().isEmpty) {
         // Nothing to auto-connect to yet.
         await _daemon.saveBootBundle(enabled: false, bundleJson: '');
@@ -525,12 +528,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
   }
 
-  static const _channelForShortcuts =
-      MethodChannel('dev.kryvnox.vpn/vpn');
+  static const _channelForShortcuts = MethodChannel('dev.kryvnox.vpn/vpn');
 
   void _startIpTimer() {
     _ipTimer?.cancel();
-    _ipTimer = Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
+    _ipTimer =
+        Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
   }
 
   /// Connection watchdog — periodically verifies the tunnel is still up and
@@ -569,13 +572,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   void _restartRotationTimer() {
     _rotationTimer?.cancel();
-    _rotationTimer =
-        Timer.periodic(Duration(minutes: AppSettings.instance.rotationIntervalMinutes), (_) => _hotRotate());
+    _rotationTimer = Timer.periodic(
+        Duration(minutes: AppSettings.instance.rotationIntervalMinutes),
+        (_) => _hotRotate());
   }
 
   Future<void> _sampleTraffic() async {
     try {
-      final stats = await _daemon.getTrafficStats().timeout(const Duration(seconds: 3));
+      final stats =
+          await _daemon.getTrafficStats().timeout(const Duration(seconds: 3));
       final rx = stats['rxBytes'] ?? 0;
       final tx = stats['txBytes'] ?? 0;
       if (!mounted) return;
@@ -599,7 +604,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     bool stillConnected = false;
     try {
       if (_daemon.currentProtocol == 'singbox') {
-        stillConnected = await _daemon.checkSingBoxStatus(wait: const Duration(seconds: 2));
+        stillConnected =
+            await _daemon.checkSingBoxStatus(wait: const Duration(seconds: 2));
       } else {
         // For WireGuard, check if the daemon still reports connected
         stillConnected = _daemon.isConnected;
@@ -625,7 +631,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() => _statusDetail = 'Tunnel dropped — reconnecting…');
 
     if (_lastConnectProtocol == null || _lastConnectConfig == null) {
-      setState(() => _statusDetail = 'Connection lost — tap Connect to restore');
+      setState(
+          () => _statusDetail = 'Connection lost — tap Connect to restore');
       _connected = false;
       _stateText = 'Disconnected';
       _ip = 'Offline';
@@ -636,7 +643,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
 
     try {
-      final ok = await _daemon.connect(_lastConnectProtocol!, _lastConnectConfig!);
+      final ok =
+          await _daemon.connect(_lastConnectProtocol!, _lastConnectConfig!);
       if (ok && mounted) {
         await Future.delayed(const Duration(seconds: 3));
         await _fetchCurrentIp();
@@ -678,8 +686,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// last known/cached values instead of blanking to Offline.
   Future<void> _fetchCurrentIp() async {
     try {
-      final data =
-          await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+      final data = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
       if (!mounted) return;
       final ip = (data['ip'] ?? '').trim();
       if (ip.isEmpty || ip == 'Offline' || ip == 'Unknown') {
@@ -715,8 +722,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         final expiry = DateTime.now().add(_stickyIpTtl);
         _stickyIpLastIp = ip;
         _stickyIpExpiry = expiry;
-        unawaited(StorageService.instance
-            .setPreference('sticky_ip_last_ip', ip));
+        unawaited(
+            StorageService.instance.setPreference('sticky_ip_last_ip', ip));
         unawaited(StorageService.instance
             .setPreference('sticky_ip_expiry', expiry.toIso8601String()));
       }
@@ -752,9 +759,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     // Group by protocol (normalized so 'Trojan'/'trojan' share one chip).
     final byProtocol = <String, List<VpnConfig>>{};
     for (final c in liveConfigs) {
-      byProtocol
-          .putIfAbsent(c.protocol.toLowerCase(), () => [])
-          .add(c);
+      byProtocol.putIfAbsent(c.protocol.toLowerCase(), () => []).add(c);
     }
 
     final selected = <VpnConfig>[];
@@ -941,8 +946,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       index++;
       attemptedIds.add(config.id);
       if (!mounted) return false;
-      final label =
-          '${config.protocol.toUpperCase()} ${config.country}'
+      final label = '${config.protocol.toUpperCase()} ${config.country}'
           '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
       setState(() => _statusDetail = 'Connecting single-hop via $label…');
 
@@ -976,7 +980,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (_country == '--' || _country == '-') {
             _country = config.country;
           }
-          _statusDetail = '${config.protocol.toUpperCase()} 1-hop connected via sing-box';
+          _statusDetail =
+              '${config.protocol.toUpperCase()} 1-hop connected via sing-box';
         });
         _logAttempt('Connected: $label');
         IpService.tunnelUp = true;
@@ -992,8 +997,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (allowPoolRefreshRetry) {
       _logAttempt(
           'All single-hop candidates failed — refreshing pool and retrying with fresh configs…');
-      setState(() =>
-          _statusDetail = 'Refreshing public configs and retrying…');
+      setState(() => _statusDetail = 'Refreshing public configs and retrying…');
       await _fetchFreePool(background: true);
       if (!mounted) return false;
       return _trySingleHopCandidates(
@@ -1007,10 +1011,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   String _countryFlag(String country) {
     const flags = {
-      'pk': '🇵🇰', 'ae': '🇦🇪', 'sg': '🇸🇬', 'us': '🇺🇸', 'gb': '🇬🇧',
-      'de': '🇩🇪', 'fr': '🇫🇷', 'jp': '🇯🇵', 'kr': '🇰🇷', 'hk': '🇭🇰',
-      'nl': '🇳🇱', 'ca': '🇨🇦', 'in': '🇮🇳', 'ru': '🇷🇺', 'br': '🇧🇷',
-      'au': '🇦🇺', 'tr': '🇹🇷', 'vn': '🇻🇳', 'id': '🇮🇩', 'th': '🇹🇭',
+      'pk': '🇵🇰',
+      'ae': '🇦🇪',
+      'sg': '🇸🇬',
+      'us': '🇺🇸',
+      'gb': '🇬🇧',
+      'de': '🇩🇪',
+      'fr': '🇫🇷',
+      'jp': '🇯🇵',
+      'kr': '🇰🇷',
+      'hk': '🇭🇰',
+      'nl': '🇳🇱',
+      'ca': '🇨🇦',
+      'in': '🇮🇳',
+      'ru': '🇷🇺',
+      'br': '🇧🇷',
+      'au': '🇦🇺',
+      'tr': '🇹🇷',
+      'vn': '🇻🇳',
+      'id': '🇮🇩',
+      'th': '🇹🇭',
     };
     final code = country.trim().toLowerCase();
     return flags[code] ?? '🌐';
@@ -1045,8 +1065,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           _logAttempt(
               'Encode failed for ${config.protocol.toUpperCase()} ${config.country}: $error');
           if (mounted) {
-            setState(() => _statusDetail =
-                'Config error: $error (see log below)');
+            setState(
+                () => _statusDetail = 'Config error: $error (see log below)');
           }
           return;
         }
@@ -1093,7 +1113,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   Future<void> _hotRotate() async {
     if (!_connected || _rotationPaused) return;
-    if (_stickyIp && _stickyIpExpiry != null && _stickyIpExpiry!.isAfter(DateTime.now()) && _stickyIpLastIp != null) {
+    if (_stickyIp &&
+        _stickyIpExpiry != null &&
+        _stickyIpExpiry!.isAfter(DateTime.now()) &&
+        _stickyIpLastIp != null) {
       setState(() {
         _statusDetail =
             'Rotation paused — Sticky IP active until $_stickyIpExpiry.';
@@ -1258,24 +1281,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
         PoolStats? stats;
         try {
           stats = await _pool.refresh(connected: _connected).timeout(
-                const Duration(seconds: 15),
-                onTimeout: () {
-                  _pool.cancelRefresh(reason: 'Fetch timed out after 15s');
-                  throw TimeoutException(
-                      'Public config fetch timed out after 15s.');
-                },
-              );
+            const Duration(seconds: 15),
+            onTimeout: () {
+              _pool.cancelRefresh(reason: 'Fetch timed out after 15s');
+              throw TimeoutException(
+                  'Public config fetch timed out after 15s.');
+            },
+          );
           refreshed = true;
         } catch (error) {
           if (!mounted) return;
           if (_pool.getAllConfigs().isNotEmpty) {
-            setState(() => _statusDetail =
-                'Refresh failed — using cached configs.');
+            setState(
+                () => _statusDetail = 'Refresh failed — using cached configs.');
           } else {
             setState(() => _setAutoState(_AutoState.error,
                 status: 'Could not fetch public configs: $error'));
-            _showPoolErrorSnackBar(
-                'Could not fetch public configs: $error',
+            _showPoolErrorSnackBar('Could not fetch public configs: $error',
                 retry: () => _connectGateway());
             return;
           }
@@ -1291,8 +1313,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           setState(() => _setAutoState(_AutoState.error,
               status:
                   'No public configs available. Check your connection and try again.'));
-          _showPoolErrorSnackBar(
-              'No public configs available right now.',
+          _showPoolErrorSnackBar('No public configs available right now.',
               retry: () => _connectGateway());
           return;
         }
@@ -1339,7 +1360,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (mounted) {
             setState(() => _statusDetail = 'Connecting via WireGuard (1-hop)…');
           }
-          final success = await _daemon.connect('wireguard', wgConfig.rawConfig);
+          final success =
+              await _daemon.connect('wireguard', wgConfig.rawConfig);
           if (success && mounted) {
             await Future.delayed(const Duration(seconds: 3));
             await _fetchCurrentIp();
@@ -1353,8 +1375,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             });
             return;
           }
-          _logAttempt(
-              'WireGuard ${wgConfig.country}: ${_daemon.statusDetail}');
+          _logAttempt('WireGuard ${wgConfig.country}: ${_daemon.statusDetail}');
         }
         if (mounted) {
           setState(() => _setAutoState(_AutoState.error,
@@ -1370,8 +1391,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       } on GatewayPlanningException {
         if (refreshed) {
           if (mounted) {
-            setState(() => _statusDetail =
-                'Connecting single-hop via sing-box…');
+            setState(
+                () => _statusDetail = 'Connecting single-hop via sing-box…');
           }
           if (await _trySingleHopConnects()) return;
           final wgConfigs = configsAfterRefresh
@@ -1380,11 +1401,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (wgConfigs.isNotEmpty) {
             final wgConfig = wgConfigs.first;
             if (mounted) {
-              setState(() => _statusDetail =
-                  'Connecting via WireGuard (1-hop)…');
+              setState(
+                  () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
-            final success = await _daemon.connect(
-                'wireguard', wgConfig.rawConfig);
+            final success =
+                await _daemon.connect('wireguard', wgConfig.rawConfig);
             if (success && mounted) {
               await Future.delayed(const Duration(seconds: 3));
               await _fetchCurrentIp();
@@ -1417,21 +1438,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
           firstCandidate = _createGatewayConfig(watchPreset: useWatch);
         } on GatewayPlanningException {
           if (mounted) {
-            setState(() => _statusDetail =
-                'Connecting single-hop via sing-box…');
+            setState(
+                () => _statusDetail = 'Connecting single-hop via sing-box…');
           }
           if (await _trySingleHopConnects()) return;
-          final wgConfigs = _pool.getAllConfigs()
+          final wgConfigs = _pool
+              .getAllConfigs()
               .where((c) => c.protocol == 'wireguard')
               .toList();
           if (wgConfigs.isNotEmpty) {
             final wgConfig = wgConfigs.first;
             if (mounted) {
-              setState(() => _statusDetail =
-                  'Connecting via WireGuard (1-hop)…');
+              setState(
+                  () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
-            final success = await _daemon.connect(
-                'wireguard', wgConfig.rawConfig);
+            final success =
+                await _daemon.connect('wireguard', wgConfig.rawConfig);
             if (success && mounted) {
               await Future.delayed(const Duration(seconds: 3));
               await _fetchCurrentIp();
@@ -1486,8 +1508,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
 
         if (mounted) {
-          setState(() =>
-              _statusDetail = 'Testing route $attempt of $maxAttempts…');
+          setState(
+              () => _statusDetail = 'Testing route $attempt of $maxAttempts…');
         }
         _lastConnectProtocol = 'singbox';
         _lastConnectConfig = candidate.value;
@@ -1590,8 +1612,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_busy || _connected) return;
     setState(() {
       _busy = true;
-      _setAutoState(_AutoState.connecting,
-          status: 'Building 3-hop gateway…');
+      _setAutoState(_AutoState.connecting, status: 'Building 3-hop gateway…');
     });
     try {
       // Ensure pool has configs
@@ -1602,9 +1623,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
       // Load live configs (ping < 500ms or unknown)
       await _loadPoolConfigs();
-      final allConfigs = _poolConfigs.isNotEmpty
-          ? _poolConfigs
-          : _pool.getAllConfigs();
+      final allConfigs =
+          _poolConfigs.isNotEmpty ? _poolConfigs : _pool.getAllConfigs();
 
       if (allConfigs.isEmpty) {
         throw StateError(
@@ -1689,8 +1709,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ? 'Android did not start the tunnel.'
               : _daemon.statusDetail;
           if (mounted) {
-            setState(() => _statusDetail =
-                'Attempt $attempt failed - trying next server');
+            setState(() =>
+                _statusDetail = 'Attempt $attempt failed - trying next server');
           }
           continue;
         }
@@ -1719,8 +1739,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _ip = ip;
             _country = egress['country'] ?? '-';
             _city = egress['city'] ?? '-';
-            _statusDetail =
-                '3-hop route established; hop health unverified.';
+            _statusDetail = '3-hop route established; hop health unverified.';
             _autoState = _AutoState.connected;
             _stateText = 'Connected';
           });
@@ -1789,8 +1808,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
 
     const middleProtocols = {
-      'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
-      'hysteria2', 'hy2', 'anytls', 'tuic',
+      'shadowsocks',
+      'shadowsocks2022',
+      'shadowsocks_2022',
+      'vless',
+      'vmess',
+      'hysteria2',
+      'hy2',
+      'anytls',
+      'tuic',
     };
     const exitProtocols = {'trojan', 'shadowtls'};
 
@@ -1887,8 +1913,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       final connected = await _daemon.connect('singbox', configText);
       if (!connected) {
         if (!mounted) return;
-        setState(() => _statusDetail =
-            '3-hop connect failed: ${_daemon.statusDetail}');
+        setState(() =>
+            _statusDetail = '3-hop connect failed: ${_daemon.statusDetail}');
         return;
       }
 
@@ -1914,8 +1940,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
 
       if (!mounted) return;
-      setState(() => _statusDetail =
-          '3-hop started but egress IP unverified.');
+      setState(() => _statusDetail = '3-hop started but egress IP unverified.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Manual 3-hop failed: $e');
@@ -2022,16 +2047,25 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (p1 != 'wireguard' && p1 != 'openvpn') {
       errors.add('Hop 1: Must be WireGuard or OpenVPN (got $p1).');
     } else {
-      final wgErr = p1 == 'wireguard' ? _validateWireGuard(h1) : _validateOpenVPN(h1);
+      final wgErr =
+          p1 == 'wireguard' ? _validateWireGuard(h1) : _validateOpenVPN(h1);
       if (wgErr != null) errors.add('Hop 1: $wgErr');
     }
     const middleProtocols = {
-      'shadowsocks', 'shadowsocks2022', 'shadowsocks_2022', 'vless', 'vmess',
-      'hysteria2', 'hy2', 'anytls', 'tuic',
+      'shadowsocks',
+      'shadowsocks2022',
+      'shadowsocks_2022',
+      'vless',
+      'vmess',
+      'hysteria2',
+      'hy2',
+      'anytls',
+      'tuic',
     };
     const exitProtocols = {'trojan', 'shadowtls'};
     if (!middleProtocols.contains(p2)) {
-      errors.add('Hop 2: Must be VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS (got $p2).');
+      errors.add(
+          'Hop 2: Must be VLESS/VMess/SS/Hysteria2/TUIC/AnyTLS (got $p2).');
     }
     if (!exitProtocols.contains(p3)) {
       errors.add('Hop 3: Must be Trojan/ShadowTLS (got $p3).');
@@ -2045,16 +2079,28 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       final hops = [
         VpnConfig(
-          id: 'manual_hop1', name: 'Manual Hop 1', protocol: p1, country: '-',
-          rawConfig: h1, lastSeen: DateTime.now(),
+          id: 'manual_hop1',
+          name: 'Manual Hop 1',
+          protocol: p1,
+          country: '-',
+          rawConfig: h1,
+          lastSeen: DateTime.now(),
         ),
         VpnConfig(
-          id: 'manual_hop2', name: 'Manual Hop 2', protocol: p2, country: '-',
-          rawConfig: h2, lastSeen: DateTime.now(),
+          id: 'manual_hop2',
+          name: 'Manual Hop 2',
+          protocol: p2,
+          country: '-',
+          rawConfig: h2,
+          lastSeen: DateTime.now(),
         ),
         VpnConfig(
-          id: 'manual_hop3', name: 'Manual Hop 3', protocol: p3, country: '-',
-          rawConfig: h3, lastSeen: DateTime.now(),
+          id: 'manual_hop3',
+          name: 'Manual Hop 3',
+          protocol: p3,
+          country: '-',
+          rawConfig: h3,
+          lastSeen: DateTime.now(),
         ),
       ];
       final configText = _singBoxConfigBuilder.encodeGateway(
@@ -2065,7 +2111,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       debugPrint('=== VALIDATION SING-BOX JSON ===');
       debugPrint(configText);
       debugPrint('=== END ===');
-      setState(() => _statusDetail = 'All 3 hops valid. Config built successfully.');
+      setState(
+          () => _statusDetail = 'All 3 hops valid. Config built successfully.');
     } on SingBoxConfigException catch (e) {
       setState(() => _statusDetail = 'Config Error: ${e.message}');
     } catch (e) {
@@ -2111,8 +2158,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             'Connecting (Hop 1 · ${_manualProtocol.toUpperCase()})...';
       });
 
-      final success =
-          await _daemon.connect(_manualProtocol, configText);
+      final success = await _daemon.connect(_manualProtocol, configText);
       if (success && mounted) {
         await Future.delayed(const Duration(seconds: 3));
         await _fetchCurrentIp();
@@ -2202,16 +2248,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() {
       _busy = false;
       if (stats.cancelled) {
-        _setAutoState(_poolConfigs.isNotEmpty
-            ? _AutoState.ready
-            : _AutoState.idle,
+        _setAutoState(
+            _poolConfigs.isNotEmpty ? _AutoState.ready : _AutoState.idle,
             status: 'Refresh cancelled.');
         _poolStatus = 'Refresh cancelled.';
       } else if (stats.newConfigs == 0 && stats.sourcesFailed > 0) {
         if (_poolConfigs.isEmpty) {
           _setAutoState(_AutoState.error,
-              status:
-                  'Refresh failed — no configs fetched. See Pool debug.');
+              status: 'Refresh failed — no configs fetched. See Pool debug.');
         } else {
           _setAutoState(_AutoState.ready,
               status:
@@ -2227,9 +2271,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _poolStatus = stats.toString();
       }
     });
-    if (!background &&
-        !stats.cancelled &&
-        _autoState == _AutoState.error) {
+    if (!background && !stats.cancelled && _autoState == _AutoState.error) {
       _showPoolErrorSnackBar('Free Pool refresh failed. See Pool debug.',
           retry: () => _fetchFreePool());
     }
@@ -2259,348 +2301,350 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                const Text('Settings',
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: kBrandCyan)),
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Kill switch (enforced)',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Blocks all network traffic if the VPN disconnects',
-                      style: TextStyle(color: Colors.white38)),
-                  value: _killSwitch,
-                  onChanged: (value) async {
-                    setSheetState(() => _killSwitch = value);
-                    setState(() => _killSwitch = value);
-                    await _daemon.setKillSwitch(value);
-                    await StorageService.instance
-                        .setPreference('kill_switch', value.toString());
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('DNS over HTTPS (sing-box only)',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'WireGuard DNS remains controlled by its config',
-                      style: TextStyle(color: Colors.white38)),
-                  value: _doh,
-                  onChanged: (value) async {
-                    setSheetState(() => _doh = value);
-                    setState(() => _doh = value);
-                    await StorageService.instance
-                        .setPreference('doh', value.toString());
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Block IPv6 (enforced)',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'IPv6 traffic is blocked when the VPN is active',
-                      style: TextStyle(color: Colors.white38)),
-                  value: _ipv6Block,
-                  onChanged: (value) async {
-                    setSheetState(() => _ipv6Block = value);
-                    setState(() => _ipv6Block = value);
-                    await StorageService.instance
-                        .setPreference('ipv6_block', value.toString());
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Sticky IP (30 min)',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Keep the same egress IP for 30 minutes so banking '
-                      'and WhatsApp sessions survive rotation.',
-                      style: TextStyle(color: Colors.white38)),
-                  value: _stickyIp,
-                  onChanged: (value) async {
-                    setSheetState(() => _stickyIp = value);
-                    setState(() => _stickyIp = value);
-                    await StorageService.instance
-                        .setPreference('sticky_ip', value.toString());
-                    if (!value) {
-                      _stickyIpLastIp = null;
-                      _stickyIpExpiry = null;
-                      unawaited(StorageService.instance
-                          .setPreference('sticky_ip_last_ip', ''));
-                      unawaited(StorageService.instance
-                          .setPreference('sticky_ip_expiry', ''));
-                    }
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Force HTTPS',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Fetch public pool configs only over HTTPS sources.',
-                      style: TextStyle(color: Colors.white38)),
-                  value: _forceHttps,
-                  onChanged: (value) async {
-                    setSheetState(() => _forceHttps = value);
-                    setState(() => _forceHttps = value);
-                    await StorageService.instance
-                        .setPreference('force_https', value.toString());
-                  },
-                ),
-                const SizedBox(height: 12),
-                const Text('Trusted Apps (always bypass VPN)',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: kBrandCyan)),
-                const SizedBox(height: 8),
-                Text(
-                    'Package names that always route outside the VPN, '
-                    'separate from split-tunnel bypass/only rules.',
-                    style: TextStyle(fontSize: 12, color: Colors.white38)),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _trustedAppController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          hintText: 'com.example.app',
-                          hintStyle:
-                              const TextStyle(color: Colors.white24, fontSize: 12),
-                          filled: true,
-                          fillColor: Colors.white.withValues(alpha: 0.04),
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8)),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 12),
-                        ),
-                        onSubmitted: (val) async {
-                          final pkg = val.trim();
-                          if (pkg.isEmpty || _trustedApps.contains(pkg)) {
-                            _trustedAppController.clear();
-                            return;
-                          }
-                          setState(() {
-                            _trustedApps = [..._trustedApps, pkg];
-                          });
-                          await StorageService.instance.setPreference(
-                              'trusted_apps', jsonEncode(_trustedApps));
-                          _trustedAppController.clear();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.add, color: kBrandCyan, size: 20),
-                      onPressed: () async {
-                        final pkg = _trustedAppController.text.trim();
-                        if (pkg.isEmpty || _trustedApps.contains(pkg)) return;
-                        setState(() {
-                          _trustedApps = [..._trustedApps, pkg];
-                        });
-                         await StorageService.instance.setPreference(
-                             'trusted_apps', jsonEncode(_trustedApps));
-                        _trustedAppController.clear();
+                    const Text('Settings',
+                        style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: kBrandCyan)),
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Kill switch (enforced)',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Blocks all network traffic if the VPN disconnects',
+                          style: TextStyle(color: Colors.white38)),
+                      value: _killSwitch,
+                      onChanged: (value) async {
+                        setSheetState(() => _killSwitch = value);
+                        setState(() => _killSwitch = value);
+                        await _daemon.setKillSwitch(value);
+                        await StorageService.instance
+                            .setPreference('kill_switch', value.toString());
                       },
                     ),
-                  ],
-                ),
-                if (_trustedApps.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final pkg in _trustedApps)
-                        Chip(
-                          label: Text(pkg,
-                              style: const TextStyle(fontSize: 11)),
-                          deleteIcon: const Icon(Icons.close, size: 16),
-                          onDeleted: () async {
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('DNS over HTTPS (sing-box only)',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'WireGuard DNS remains controlled by its config',
+                          style: TextStyle(color: Colors.white38)),
+                      value: _doh,
+                      onChanged: (value) async {
+                        setSheetState(() => _doh = value);
+                        setState(() => _doh = value);
+                        await StorageService.instance
+                            .setPreference('doh', value.toString());
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Block IPv6 (enforced)',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'IPv6 traffic is blocked when the VPN is active',
+                          style: TextStyle(color: Colors.white38)),
+                      value: _ipv6Block,
+                      onChanged: (value) async {
+                        setSheetState(() => _ipv6Block = value);
+                        setState(() => _ipv6Block = value);
+                        await StorageService.instance
+                            .setPreference('ipv6_block', value.toString());
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Sticky IP (30 min)',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Keep the same egress IP for 30 minutes so banking '
+                          'and WhatsApp sessions survive rotation.',
+                          style: TextStyle(color: Colors.white38)),
+                      value: _stickyIp,
+                      onChanged: (value) async {
+                        setSheetState(() => _stickyIp = value);
+                        setState(() => _stickyIp = value);
+                        await StorageService.instance
+                            .setPreference('sticky_ip', value.toString());
+                        if (!value) {
+                          _stickyIpLastIp = null;
+                          _stickyIpExpiry = null;
+                          unawaited(StorageService.instance
+                              .setPreference('sticky_ip_last_ip', ''));
+                          unawaited(StorageService.instance
+                              .setPreference('sticky_ip_expiry', ''));
+                        }
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Force HTTPS',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Fetch public pool configs only over HTTPS sources.',
+                          style: TextStyle(color: Colors.white38)),
+                      value: _forceHttps,
+                      onChanged: (value) async {
+                        setSheetState(() => _forceHttps = value);
+                        setState(() => _forceHttps = value);
+                        await StorageService.instance
+                            .setPreference('force_https', value.toString());
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('Trusted Apps (always bypass VPN)',
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: kBrandCyan)),
+                    const SizedBox(height: 8),
+                    Text(
+                        'Package names that always route outside the VPN, '
+                        'separate from split-tunnel bypass/only rules.',
+                        style: TextStyle(fontSize: 12, color: Colors.white38)),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _trustedAppController,
+                            style: const TextStyle(color: Colors.white),
+                            decoration: InputDecoration(
+                              hintText: 'com.example.app',
+                              hintStyle: const TextStyle(
+                                  color: Colors.white24, fontSize: 12),
+                              filled: true,
+                              fillColor: Colors.white.withValues(alpha: 0.04),
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8)),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 12),
+                            ),
+                            onSubmitted: (val) async {
+                              final pkg = val.trim();
+                              if (pkg.isEmpty || _trustedApps.contains(pkg)) {
+                                _trustedAppController.clear();
+                                return;
+                              }
+                              setState(() {
+                                _trustedApps = [..._trustedApps, pkg];
+                              });
+                              await StorageService.instance.setPreference(
+                                  'trusted_apps', jsonEncode(_trustedApps));
+                              _trustedAppController.clear();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          icon: const Icon(Icons.add,
+                              color: kBrandCyan, size: 20),
+                          onPressed: () async {
+                            final pkg = _trustedAppController.text.trim();
+                            if (pkg.isEmpty || _trustedApps.contains(pkg))
+                              return;
                             setState(() {
-                              _trustedApps =
-                                  _trustedApps.where((p) => p != pkg).toList();
+                              _trustedApps = [..._trustedApps, pkg];
                             });
                             await StorageService.instance.setPreference(
                                 'trusted_apps', jsonEncode(_trustedApps));
+                            _trustedAppController.clear();
                           },
                         ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Auto-connect on boot',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Restore the last manual tunnel after device restart',
-                      style: TextStyle(color: Colors.white38)),
-                  value: AppSettings.instance.autoConnectOnBoot,
-                  onChanged: (value) async {
-                    await AppSettings.instance.setAutoConnectOnBoot(value);
-                    setSheetState(() {});
-                    await _syncBootBundle();
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Dark mode',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Light theme available for daylight reading',
-                      style: TextStyle(color: Colors.white38)),
-                  value: AppSettings.instance.darkMode,
-                  onChanged: (value) async {
-                    await AppSettings.instance.setDarkMode(value);
-                    setSheetState(() {});
-                  },
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Accent color',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Personalize the interface color scheme',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: SizedBox(
-                    width: 140,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < AppTheme.accents.length; i++)
-                          GestureDetector(
-                            onTap: () async {
-                              await AppSettings.instance.setAccent(i);
-                              setSheetState(() {});
-                            },
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              margin: const EdgeInsets.only(left: 4),
-                              decoration: BoxDecoration(
-                                color: AppTheme.accents[i].primary,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: AppSettings.instance.accentIndex == i
-                                      ? Colors.white
-                                      : Colors.transparent,
-                                  width: 2,
-                                ),
-                              ),
-                            ),
-                          ),
                       ],
                     ),
-                  ),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Language',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text('Interface language',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: DropdownButton<String>(
-                    value: AppSettings.instance.languageCode,
-                    dropdownColor: kDark,
-                    style: const TextStyle(color: Colors.white),
-                    items: AppStrings.supportedLanguages
-                        .map((l) => DropdownMenuItem(
-                              value: l.code,
-                              child: Text(l.label),
-                            ))
-                        .toList(),
-                    onChanged: (value) async {
-                      if (value == null) return;
-                      await AppSettings.instance.setLanguage(value);
-                      setSheetState(() {});
-                    },
-                  ),
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Split tunneling',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Choose which apps bypass the VPN',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: const Icon(Icons.apps,
-                      color: kBrandCyan, size: 20),
-                  onTap: () => showSplitTunnel(context),
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Memory clean',
-                      style: TextStyle(color: Colors.white)),
-                  subtitle: const Text(
-                      'Clear app cache and free memory',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: const Icon(Icons.cleaning_services,
-                      color: kBrandCyan, size: 20),
-                  onTap: _cleanMemory,
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Rotate encryption keys',
-                      style: TextStyle(color: kBrandCyan)),
-                  subtitle: const Text(
-                      'Re-seal all stored data under a fresh master key',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: const Icon(Icons.sync_lock,
-                      color: kBrandCyan, size: 20),
-                  onTap: _confirmRotateKeys,
-                ),
-                const SizedBox(height: 8),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Clear all data',
-                      style: TextStyle(color: Colors.redAccent)),
-                  subtitle: const Text(
-                      'Delete all configs, gateways, and settings',
-                      style: TextStyle(color: Colors.white38)),
-                  trailing: const Icon(Icons.delete_forever,
-                      color: Colors.redAccent, size: 20),
-                  onTap: _confirmClearData,
-                ),
-                const SizedBox(height: 12),
-                FilledButton.icon(
-                  onPressed: _runLeakTest,
-                  icon: const Icon(Icons.science),
-                  label: const Text('Run leak test'),
-                ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: _exportCrashLogs,
-                  icon: const Icon(Icons.bug_report),
-                  label: const Text('Export crash logs'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.orange.shade800,
-                  ),
-                 ),
-               ],
-             ), // Column
-           ), // SingleChildScrollView
-         ), // SizedBox
-       ), // Padding
-     ), // SafeArea
-   ), // StatefulBuilder
- ); // showModalBottomSheet
-   }
- 
-   /// Runs a combined DNS + WebRTC leak test and shows the results in a
-   /// dedicated leak-test sheet.
+                    if (_trustedApps.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final pkg in _trustedApps)
+                            Chip(
+                              label: Text(pkg,
+                                  style: const TextStyle(fontSize: 11)),
+                              deleteIcon: const Icon(Icons.close, size: 16),
+                              onDeleted: () async {
+                                setState(() {
+                                  _trustedApps = _trustedApps
+                                      .where((p) => p != pkg)
+                                      .toList();
+                                });
+                                await StorageService.instance.setPreference(
+                                    'trusted_apps', jsonEncode(_trustedApps));
+                              },
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Auto-connect on boot',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Restore the last manual tunnel after device restart',
+                          style: TextStyle(color: Colors.white38)),
+                      value: AppSettings.instance.autoConnectOnBoot,
+                      onChanged: (value) async {
+                        await AppSettings.instance.setAutoConnectOnBoot(value);
+                        setSheetState(() {});
+                        await _syncBootBundle();
+                      },
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Dark mode',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Light theme available for daylight reading',
+                          style: TextStyle(color: Colors.white38)),
+                      value: AppSettings.instance.darkMode,
+                      onChanged: (value) async {
+                        await AppSettings.instance.setDarkMode(value);
+                        setSheetState(() {});
+                      },
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Accent color',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text(
+                          'Personalize the interface color scheme',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing: SizedBox(
+                        width: 140,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            for (var i = 0; i < AppTheme.accents.length; i++)
+                              GestureDetector(
+                                onTap: () async {
+                                  await AppSettings.instance.setAccent(i);
+                                  setSheetState(() {});
+                                },
+                                child: Container(
+                                  width: 22,
+                                  height: 22,
+                                  margin: const EdgeInsets.only(left: 4),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.accents[i].primary,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color:
+                                          AppSettings.instance.accentIndex == i
+                                              ? Colors.white
+                                              : Colors.transparent,
+                                      width: 2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Language',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text('Interface language',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing: DropdownButton<String>(
+                        value: AppSettings.instance.languageCode,
+                        dropdownColor: kDark,
+                        style: const TextStyle(color: Colors.white),
+                        items: AppStrings.supportedLanguages
+                            .map((l) => DropdownMenuItem(
+                                  value: l.code,
+                                  child: Text(l.label),
+                                ))
+                            .toList(),
+                        onChanged: (value) async {
+                          if (value == null) return;
+                          await AppSettings.instance.setLanguage(value);
+                          setSheetState(() {});
+                        },
+                      ),
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Split tunneling',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text('Choose which apps bypass the VPN',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing:
+                          const Icon(Icons.apps, color: kBrandCyan, size: 20),
+                      onTap: () => showSplitTunnel(context),
+                    ),
+                    const SizedBox(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Memory clean',
+                          style: TextStyle(color: Colors.white)),
+                      subtitle: const Text('Clear app cache and free memory',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing: const Icon(Icons.cleaning_services,
+                          color: kBrandCyan, size: 20),
+                      onTap: _cleanMemory,
+                    ),
+                    const SizedBox(height: 12),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Rotate encryption keys',
+                          style: TextStyle(color: kBrandCyan)),
+                      subtitle: const Text(
+                          'Re-seal all stored data under a fresh master key',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing: const Icon(Icons.sync_lock,
+                          color: kBrandCyan, size: 20),
+                      onTap: _confirmRotateKeys,
+                    ),
+                    const SizedBox(height: 8),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Clear all data',
+                          style: TextStyle(color: Colors.redAccent)),
+                      subtitle: const Text(
+                          'Delete all configs, gateways, and settings',
+                          style: TextStyle(color: Colors.white38)),
+                      trailing: const Icon(Icons.delete_forever,
+                          color: Colors.redAccent, size: 20),
+                      onTap: _confirmClearData,
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: _runLeakTest,
+                      icon: const Icon(Icons.science),
+                      label: const Text('Run leak test'),
+                    ),
+                    const SizedBox(height: 8),
+                    FilledButton.icon(
+                      onPressed: _exportCrashLogs,
+                      icon: const Icon(Icons.bug_report),
+                      label: const Text('Export crash logs'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.orange.shade800,
+                      ),
+                    ),
+                  ],
+                ), // Column
+              ), // SingleChildScrollView
+            ), // SizedBox
+          ), // Padding
+        ), // SafeArea
+      ), // StatefulBuilder
+    ); // showModalBottomSheet
+  }
+
+  /// Runs a combined DNS + WebRTC leak test and shows the results in a
+  /// dedicated leak-test sheet.
   Future<void> _runLeakTest() async {
     if (!_connected) {
       setState(() => _statusDetail =
           'Connect the tunnel first — a leak test while disconnected '
-          'would expose your real IP.');
+              'would expose your real IP.');
       return;
     }
     setState(() => _statusDetail = 'Running leak test…');
@@ -2705,8 +2749,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       final count = await StorageService.instance.rotateKeys();
       if (!mounted) return;
-      setState(() =>
-          _statusDetail = 'Keys rotated — $count value(s) re-sealed.');
+      setState(
+          () => _statusDetail = 'Keys rotated — $count value(s) re-sealed.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Key rotation failed: $e');
@@ -2859,8 +2903,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       fontWeight: FontWeight.bold,
                       color: kBrandCyan)),
               const SizedBox(height: 8),
-              const Text(
-                  'Paste the full config from your VPN provider.',
+              const Text('Paste the full config from your VPN provider.',
                   style: TextStyle(color: Colors.white54, fontSize: 12)),
               const SizedBox(height: 12),
               Row(
@@ -2882,8 +2925,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       setSheetState(() => _manualProtocol = val!);
                       await StorageService.instance
                           .setPreference('manual_protocol', _manualProtocol);
-                      final savedConfig = StorageService.instance.getConfig(
-                          'manual_$_manualProtocol');
+                      final savedConfig = StorageService.instance
+                          .getConfig('manual_$_manualProtocol');
                       if (savedConfig != null) {
                         if (_manualProtocol == 'openvpn') {
                           _ovpnController.text = savedConfig.rawConfig;
@@ -2962,11 +3005,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   decoration: InputDecoration(
                     hintText:
                         '[Interface]\nPrivateKey = ...\nAddress = ...\nDNS = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...\nAllowedIPs = 0.0.0.0/0',
-                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
+                    hintStyle:
+                        const TextStyle(color: Colors.white24, fontSize: 11),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.04),
-                    border:
-                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ] else ...[
@@ -2979,11 +3023,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                   decoration: InputDecoration(
                     hintText: 'client\nremote host 1194 udp\n<ca>...</ca>\n...',
-                    hintStyle: const TextStyle(color: Colors.white24, fontSize: 11),
+                    hintStyle:
+                        const TextStyle(color: Colors.white24, fontSize: 11),
                     filled: true,
                     fillColor: Colors.white.withValues(alpha: 0.04),
-                    border:
-                        OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
               ],
@@ -3046,7 +3091,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
               maxLines: 6,
               style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
               decoration: InputDecoration(
-                hintText: '[Interface]\nPrivateKey = ...\nor\nvless://.../trojan://...',
+                hintText:
+                    '[Interface]\nPrivateKey = ...\nor\nvless://.../trojan://...',
                 hintStyle: const TextStyle(color: Colors.white24, fontSize: 10),
                 filled: true,
                 fillColor: Colors.white.withValues(alpha: 0.04),
@@ -3288,7 +3334,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        TrafficGraph(rxSamples: _rxSamples, txSamples: _txSamples),
+                        TrafficGraph(
+                            rxSamples: _rxSamples, txSamples: _txSamples),
                       ],
                     ],
                   ),
@@ -3322,37 +3369,37 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 16),
-                 SegmentedButton<_ConnectionMode>(
-                   segments: const [
-                     ButtonSegment(
-                       value: _ConnectionMode.automatic,
-                       label: Text('Automatic', style: TextStyle(fontSize: 12)),
-                     ),
-                     ButtonSegment(
-                       value: _ConnectionMode.manual,
-                       label: Text('Manual', style: TextStyle(fontSize: 12)),
-                     ),
-                     ButtonSegment(
-                       value: _ConnectionMode.threeHop,
-                       label: Text('3 Hop', style: TextStyle(fontSize: 12)),
-                     ),
-                   ],
-                   selected: {_connectionMode},
-                   onSelectionChanged: _busy || _connected
-                       ? null
-                       : (selection) => _setConnectionMode(selection.first),
-                   style: ButtonStyle(
-                     visualDensity: VisualDensity.compact,
-                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                   ),
-                 ),
+                SegmentedButton<_ConnectionMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: _ConnectionMode.automatic,
+                      label: Text('Automatic', style: TextStyle(fontSize: 12)),
+                    ),
+                    ButtonSegment(
+                      value: _ConnectionMode.manual,
+                      label: Text('Manual', style: TextStyle(fontSize: 12)),
+                    ),
+                    ButtonSegment(
+                      value: _ConnectionMode.threeHop,
+                      label: Text('3 Hop', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                  selected: {_connectionMode},
+                  onSelectionChanged: _busy || _connected
+                      ? null
+                      : (selection) => _setConnectionMode(selection.first),
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(
                   _connectionMode == _ConnectionMode.automatic
                       ? 'Find public configs and build a supported route for you.'
                       : _connectionMode == _ConnectionMode.threeHop
-                      ? 'Build a real 3-hop chain (Entry → Middle → Exit).'
-                      : 'Use your own WireGuard configuration.',
+                          ? 'Build a real 3-hop chain (Entry → Middle → Exit).'
+                          : 'Use your own WireGuard configuration.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11, color: Colors.white38),
                 ),
@@ -3379,8 +3426,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               ? _attemptLog.length - 8
                               : 0)
                           .join('\n'),
-                      style: const TextStyle(
-                          fontSize: 10, color: Colors.white54),
+                      style:
+                          const TextStyle(fontSize: 10, color: Colors.white54),
                     ),
                   ),
                 ],
@@ -3435,8 +3482,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       // session with a ready pool (guarded again inside
                       // _toggleRotation).
                       onPressed: (_connected &&
-                              _connectionMode ==
-                                  _ConnectionMode.automatic &&
+                              _connectionMode == _ConnectionMode.automatic &&
                               _poolConfigs.isNotEmpty)
                           ? _toggleRotation
                           : null,
@@ -3468,8 +3514,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.04),
                       borderRadius: BorderRadius.circular(12),
-                      border:
-                          Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.1)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3497,8 +3543,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               label: Text('All (${_poolConfigs.length})',
                                   style: const TextStyle(fontSize: 10)),
                               selected: _selectedPoolProtocol == null,
-                              onSelected: (_) => setState(() =>
-                                  _selectedPoolProtocol = null),
+                              onSelected: (_) =>
+                                  setState(() => _selectedPoolProtocol = null),
                             ),
                             ..._poolProtocolGroups.entries.map((entry) {
                               final protocol = entry.key;
@@ -3509,8 +3555,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                     '${protocol.toUpperCase()} (${entry.value.length})',
                                     style: const TextStyle(fontSize: 10)),
                                 selected: isSelected,
-                                onSelected: (_) => setState(() =>
-                                    _selectedPoolProtocol = protocol),
+                                onSelected: (_) => setState(
+                                    () => _selectedPoolProtocol = protocol),
                               );
                             }),
                           ],
@@ -3519,13 +3565,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
                         // Show configs filtered by selected protocol
                         ...(_selectedPoolProtocol == null
                                 ? _poolConfigs
-                                : _poolProtocolGroups[
-                                    _selectedPoolProtocol!] ??
+                                : _poolProtocolGroups[_selectedPoolProtocol!] ??
                                     [])
                             .take(20)
                             .map((config) {
-                          final selected =
-                              _selectedPoolConfig?.id == config.id;
+                          final selected = _selectedPoolConfig?.id == config.id;
                           return InkWell(
                             onTap: () async {
                               setState(() => _selectedPoolConfig = config);
@@ -3568,8 +3612,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                             ),
                                             const SizedBox(width: 8),
                                             Container(
-                                              padding: const EdgeInsets.symmetric(
-                                                  horizontal: 6, vertical: 2),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2),
                                               decoration: BoxDecoration(
                                                 color: config.pingMs == 0
                                                     ? Colors.white
@@ -3596,15 +3642,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                                     fontSize: 10,
                                                     color: config.pingMs == 0
                                                         ? Colors.white54
-                                                        : config.pingMs <
-                                                                100
+                                                        : config.pingMs < 100
                                                             ? Colors.green
                                                             : config.pingMs <
                                                                     300
-                                                                ? Colors
-                                                                    .orange
-                                                                : Colors
-                                                                    .red),
+                                                                ? Colors.orange
+                                                                : Colors.red),
                                               ),
                                             ),
                                           ],
@@ -3627,12 +3670,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                         color: Colors.white54, size: 18),
                                     onPressed: () async {
                                       final buildContext = context;
-                                      await Clipboard.setData(
-                                          ClipboardData(text: config.rawConfig));
+                                      await Clipboard.setData(ClipboardData(
+                                          text: config.rawConfig));
                                       if (!mounted) return;
                                       ScaffoldMessenger.of(buildContext)
                                           .showSnackBar(const SnackBar(
-                                        content: Text('Config copied to clipboard'),
+                                        content:
+                                            Text('Config copied to clipboard'),
                                         duration: Duration(seconds: 2),
                                       ));
                                     },
@@ -3682,9 +3726,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    onPressed: _busy && !_pool.isRefreshing
-                        ? null
-                        : _showPoolDebug,
+                    onPressed:
+                        _busy && !_pool.isRefreshing ? null : _showPoolDebug,
                     icon: const Icon(Icons.bug_report, color: kBrandCyan),
                     label: const Text('Pool debug',
                         style: TextStyle(color: Colors.white70)),
@@ -3704,8 +3747,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   ),
                 const SizedBox(height: 24),
-                const Text(
-                    'Android: WireGuard or supported sing-box route',
+                const Text('Android: WireGuard or supported sing-box route',
                     style: TextStyle(fontSize: 11, color: Colors.white24)),
                 const SizedBox(height: 8),
                 const Text(
@@ -3790,9 +3832,8 @@ class LeakTestSheet extends StatelessWidget {
     final dnsBad = badIps.contains(dnsIp);
     final ipUnchanged = !badIps.contains(preConnectIp) && dnsIp == preConnectIp;
     final tunnelNotRouting = dnsBad || ipUnchanged;
-    final dnsThroughTunnel = !tunnelNotRouting &&
-        !badIps.contains(tunnelIp) &&
-        dnsIp == tunnelIp;
+    final dnsThroughTunnel =
+        !tunnelNotRouting && !badIps.contains(tunnelIp) && dnsIp == tunnelIp;
     final dnsLeak = !tunnelNotRouting && !dnsThroughTunnel;
     final anyLeak = dnsLeak || webrtcLeak;
     final allClear = dnsThroughTunnel && !anyLeak;
@@ -3804,12 +3845,16 @@ class LeakTestSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Leak Test',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: kBrandCyan)),
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: kBrandCyan)),
             const SizedBox(height: 12),
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: tunnelNotRouting
                         ? Colors.redAccent.withValues(alpha: 0.2)
@@ -3870,13 +3915,17 @@ class LeakTestSheet extends StatelessWidget {
             const SizedBox(height: 10),
             _LeakRow(
               label: 'WebRTC',
-              value: webrtcAvailable ? (webrtcIps.isNotEmpty ? webrtcIps.join(', ') : 'none detected') : 'N/A (mobile)',
+              value: webrtcAvailable
+                  ? (webrtcIps.isNotEmpty
+                      ? webrtcIps.join(', ')
+                      : 'none detected')
+                  : 'N/A (mobile)',
               leaked: webrtcLeak,
               detail: webrtcAvailable && webrtcLeak
                   ? 'Public WebRTC IP exposed — tunnel bypassed'
                   : webrtcAvailable
-                  ? 'No WebRTC leak detected'
-                  : 'Not Tested',
+                      ? 'No WebRTC leak detected'
+                      : 'Not Tested',
             ),
             const SizedBox(height: 16),
             const Divider(color: Colors.white12),
@@ -3893,7 +3942,8 @@ class LeakTestSheet extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () => Navigator.pop(context),
-                style: OutlinedButton.styleFrom(side: const BorderSide(color: kBrandCyan)),
+                style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: kBrandCyan)),
                 child: const Text('Close'),
               ),
             ),
@@ -3945,21 +3995,23 @@ class _LeakRow extends StatelessWidget {
                   Expanded(
                     child: Text(value,
                         style: const TextStyle(
-                            fontSize: 13, color: Colors.white, fontFamily: 'monospace')),
+                            fontSize: 13,
+                            color: Colors.white,
+                            fontFamily: 'monospace')),
                   ),
                 ],
               ),
               if (detail != null) ...[
                 const SizedBox(height: 2),
                 Text(detail!,
-                    style: const TextStyle(
-                        fontSize: 10, color: Colors.white54)),
-                 ],
-                ],
-              ),
-            ),
-          ],
-        );
+                    style:
+                        const TextStyle(fontSize: 10, color: Colors.white54)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -3980,13 +4032,15 @@ class TrafficGraph extends StatelessWidget {
     if (rxSamples.isEmpty) {
       return const SizedBox.shrink();
     }
-    final max = <int>[...rxSamples, ...txSamples].reduce((a, b) => a > b ? a : b);
+    final max =
+        <int>[...rxSamples, ...txSamples].reduce((a, b) => a > b ? a : b);
     final scale = max > 0 ? 120.0 / max : 1.0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text('Traffic',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: kBrandCyan)),
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.bold, color: kBrandCyan)),
         const SizedBox(height: 8),
         SizedBox(
           height: 100,
@@ -4059,5 +4113,7 @@ class _TrafficPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TrafficPainter old) =>
-      old.rxSamples != rxSamples || old.txSamples != txSamples || old.scale != scale;
+      old.rxSamples != rxSamples ||
+      old.txSamples != txSamples ||
+      old.scale != scale;
 }

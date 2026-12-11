@@ -10,8 +10,10 @@ import 'package:http/http.dart' as http;
 class IpService {
   /// Free IP geolocation without API key (ip-api.com allows unlimited
   /// non-commercial use with rate limiting ~45 requests/minute).
-  static const _ipapiUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
-  static const _dnsLeakUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
+  static const _ipapiUrl =
+      'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
+  static const _dnsLeakUrl =
+      'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
 
   /// Fallback IP endpoints used when the primary is rate-limited or down.
   static const _fallbackIpUrls = [
@@ -89,23 +91,24 @@ class IpService {
     }
 
     // Fallbacks: IP-only endpoints (ipify, icanhazip, ident.me).
-    if (ip == 'Offline') for (final url in _fallbackIpUrls) {
-      try {
-        final res = await http.get(Uri.parse(url)).timeout(timeout);
-        if (res.statusCode == 200) {
-          final body = res.body.trim();
-          if (url.contains('ipify')) {
-            final data = jsonDecode(body);
-            ip = data['ip']?.toString() ?? 'Offline';
-          } else {
-            ip = body;
+    if (ip == 'Offline')
+      for (final url in _fallbackIpUrls) {
+        try {
+          final res = await http.get(Uri.parse(url)).timeout(timeout);
+          if (res.statusCode == 200) {
+            final body = res.body.trim();
+            if (url.contains('ipify')) {
+              final data = jsonDecode(body);
+              ip = data['ip']?.toString() ?? 'Offline';
+            } else {
+              ip = body;
+            }
+            if (ip.isNotEmpty && ip != 'Offline') break;
           }
-          if (ip.isNotEmpty && ip != 'Offline') break;
+        } catch (_) {
+          // Try next fallback.
         }
-      } catch (_) {
-        // Try next fallback.
       }
-    }
 
     if (ip == 'Offline') {
       return {'ip': ip, 'country': '-', 'city': '-'};
@@ -115,9 +118,8 @@ class IpService {
     String country = '-';
     String city = '-';
     try {
-      final apiRes = await http
-          .get(Uri.parse('$_ipapiUrl&query=$ip'))
-          .timeout(timeout);
+      final apiRes =
+          await http.get(Uri.parse('$_ipapiUrl&query=$ip')).timeout(timeout);
       if (apiRes.statusCode == 200) {
         final apiData = jsonDecode(apiRes.body);
         if (apiData['status'] == 'success') {
@@ -145,20 +147,21 @@ class IpService {
         'dns_country': 'Tunnel down — lookup refused',
       };
     }
-     try {
-       final res = await http
-           .get(Uri.parse(_dnsLeakUrl))
-           .timeout(const Duration(seconds: 10));
-       final data = jsonDecode(res.body);
-       final ip = data['query']?.toString() ?? data['ip']?.toString();
-       final country = data['country']?.toString() ?? data['country_name']?.toString();
-       return {
-         'dns_ip': ip ?? 'Unknown',
-         'dns_country': country ?? 'Unknown',
-       };
-     } catch (_) {
-       return {'dns_ip': 'Offline', 'dns_country': '-'};
-     }
+    try {
+      final res = await http
+          .get(Uri.parse(_dnsLeakUrl))
+          .timeout(const Duration(seconds: 10));
+      final data = jsonDecode(res.body);
+      final ip = data['query']?.toString() ?? data['ip']?.toString();
+      final country =
+          data['country']?.toString() ?? data['country_name']?.toString();
+      return {
+        'dns_ip': ip ?? 'Unknown',
+        'dns_country': country ?? 'Unknown',
+      };
+    } catch (_) {
+      return {'dns_ip': 'Offline', 'dns_country': '-'};
+    }
   }
 
   /// WebRTC leak test — checks whether the browser runtime exposes a public

@@ -124,8 +124,7 @@ class SingBoxConfigBuilder {
           'strict_route': true,
           'stack': 'system',
           // Per-app routing (Android keys; ignored elsewhere).
-          if (splitTunnelOnly.isNotEmpty)
-            'include_package': splitTunnelOnly,
+          if (splitTunnelOnly.isNotEmpty) 'include_package': splitTunnelOnly,
           if (splitTunnelOnly.isEmpty && splitTunnelBypass.isNotEmpty)
             'exclude_package': splitTunnelBypass,
         },
@@ -312,8 +311,7 @@ class SingBoxConfigBuilder {
           'strict_route': true,
           'stack': 'system',
           // Per-app routing (Android keys; ignored elsewhere).
-          if (splitTunnelOnly.isNotEmpty)
-            'include_package': splitTunnelOnly,
+          if (splitTunnelOnly.isNotEmpty) 'include_package': splitTunnelOnly,
           if (splitTunnelOnly.isEmpty && splitTunnelBypass.isNotEmpty)
             'exclude_package': splitTunnelBypass,
         },
@@ -435,8 +433,7 @@ class SingBoxConfigBuilder {
         if (security != 'tls' && security != 'reality') {
           throw SingBoxConfigException('VLESS must use TLS or REALITY.');
         }
-        final vlessTransport =
-            query['type'] != null ? _transport(query) : null;
+        final vlessTransport = query['type'] != null ? _transport(query) : null;
         common.addAll({
           'type': 'vless',
           'uuid': uri.userInfo,
