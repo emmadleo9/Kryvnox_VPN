@@ -31,11 +31,14 @@ enum _ConnectionMode { automatic, manual, threeHop }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await StorageService.instance.init();
-  await TrafficStatsStore.instance.init();
-  await AppSettings.instance.load();
-  await CrashLogService.instance.init();
+  // Show UI immediately — heavy init runs after first frame.
   runApp(const KryvnoxApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    await StorageService.instance.init();
+    await TrafficStatsStore.instance.init();
+    await AppSettings.instance.load();
+    await CrashLogService.instance.init();
+  });
 }
 
 class KryvnoxApp extends StatefulWidget {
