@@ -48,6 +48,14 @@ class SingBoxConfigBuilder {
         'strategy': 'prefer_ipv4',
       };
 
+  /// Hijacks DNS traffic entering the TUN into sing-box's own DNS section
+  /// (DoH to 1.1.1.1) instead of forwarding UDP/53 to the exit server,
+  /// which many free proxies cannot relay. Without this, name resolution
+  /// through the tunnel hangs and egress-IP verification always fails.
+  static const _dnsHijackRules = [
+    {'protocol': 'dns', 'action': 'hijack-dns'},
+  ];
+
   /// Builds the gateway config. [splitTunnelBypass] / [splitTunnelOnly]
   /// carry the per-app routing rules: when [splitTunnelOnly] is non-empty
   /// only those Android packages route through the tun; otherwise packages
@@ -119,6 +127,7 @@ class SingBoxConfigBuilder {
       ],
       'outbounds': outbounds,
       'route': {
+        'rules': _dnsHijackRules,
         'auto_detect_interface': true,
         'final': 'hop-3',
       },
@@ -308,6 +317,7 @@ class SingBoxConfigBuilder {
         {'type': 'direct', 'tag': 'direct'},
       ],
       'route': {
+        'rules': _dnsHijackRules,
         'auto_detect_interface': true,
         'final': 'hop-1',
       },

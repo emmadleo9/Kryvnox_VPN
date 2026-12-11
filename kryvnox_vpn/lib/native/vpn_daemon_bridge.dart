@@ -491,23 +491,30 @@ class VpnDaemonBridge {
            return false;
          }
 
-          // Verification: wait up to 15s for IP to change through tunnel.
-          _statusDetail = 'Verifying tunnel…';
-          bool verified = false;
-          for (int attempt = 0; attempt < 5; attempt++) {
-            await Future.delayed(const Duration(seconds: 3));
-            try {
-              final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-              final postIp = ipData['ip'] ?? 'Unknown';
-              if (postIp != 'Offline' &&
-                  postIp != 'Unknown' &&
-                  postIp != preConnectIp) {
-                verified = true;
-                _lastVerifiedEgressIp = postIp;
-                break;
-              }
-            } catch (_) {}
-          }
+           // Verification: wait up to 15s for IP to change through tunnel.
+           // Hard 20s deadline per candidate: a fetch through a dead
+           // tunnel can otherwise burn ~30s per attempt (5 endpoints).
+           _statusDetail = 'Verifying tunnel…';
+           bool verified = false;
+           final verifyDeadline =
+               DateTime.now().add(const Duration(seconds: 20));
+           for (int attempt = 0; attempt < 5; attempt++) {
+             await Future.delayed(const Duration(seconds: 3));
+             if (DateTime.now().isAfter(verifyDeadline)) break;
+             try {
+               final ipData = await IpService.fetchCurrentIP(
+                       allowWhenDisconnected: true)
+                   .timeout(const Duration(seconds: 8));
+               final postIp = ipData['ip'] ?? 'Unknown';
+               if (postIp != 'Offline' &&
+                   postIp != 'Unknown' &&
+                   postIp != preConnectIp) {
+                 verified = true;
+                 _lastVerifiedEgressIp = postIp;
+                 break;
+               }
+             } catch (_) {}
+           }
 
          if (!verified) {
            // Tear down TUN — tunnel did not route traffic.

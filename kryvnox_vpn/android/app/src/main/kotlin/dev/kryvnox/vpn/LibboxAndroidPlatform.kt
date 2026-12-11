@@ -59,8 +59,17 @@ internal class LibboxAndroidPlatform(
         addExcludedRoutes(builder, options.getInet6RouteExcludeAddress())
 
         val dns = options.getDNSServerAddress()
+        var dnsServers = 0
         while (dns.hasNext()) {
             builder.addDnsServer(dns.next())
+            dnsServers++
+        }
+        if (dnsServers == 0) {
+            // No DNS server advertised by libbox: Android apps would fall
+            // back to the pre-tunnel system resolver. Point them at
+            // 1.1.1.1 instead — sing-box hijacks port-53 traffic entering
+            // the TUN and answers it from its own DoH DNS section.
+            builder.addDnsServer("1.1.1.1")
         }
 
         val descriptor = builder.establish()
