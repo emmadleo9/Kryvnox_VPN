@@ -3282,16 +3282,13 @@ class _LeakRow extends StatelessWidget {
                 Text(detail!,
                     style: const TextStyle(
                         fontSize: 10, color: Colors.white54)),
-               ],
-             ), // Column
-           ), // SingleChildScrollView
-         ), // SizedBox
-       ), // Padding
-     ), // SafeArea
-   ), // StatefulBuilder
- ); // showModalBottomSheet
-   }
-}
+                ],
+              ), // Column
+            ), // Expanded
+          ], // Row children
+        ); // Row
+  } // build
+} // _LeakRow
 
 /// Real-time traffic speed graph shown while the tunnel is active.
 /// Displays RX/TX bytes-per-second samples collected every second.
