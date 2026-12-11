@@ -40,7 +40,7 @@ void main() {
     await pumpAt360dp(tester);
     tester.takeException();
 
-    await tester.tap(find.byIcon(Icons.settings));
+    await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
 
     final err = tester.takeException();

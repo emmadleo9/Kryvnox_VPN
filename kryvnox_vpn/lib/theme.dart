@@ -44,13 +44,16 @@ class AppTheme {
 }
 
 /// UI strings for supported languages. `system` resolves at runtime.
+/// Codes must match the generated AppLocalizations supportedLocales
+/// (lib/l10n/app_*.arb): en, ur, hi, ar, es.
 class AppStrings {
   static const supportedLanguages = [
     (code: 'system', label: 'System default'),
     (code: 'en', label: 'English'),
+    (code: 'ur', label: 'اردو'),
+    (code: 'hi', label: 'हिन्दी'),
+    (code: 'ar', label: 'العربية'),
     (code: 'es', label: 'Español'),
-    (code: 'ru', label: 'Русский'),
-    (code: 'de', label: 'Deutsch'),
   ];
 
   static const _en = {
