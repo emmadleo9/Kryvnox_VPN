@@ -146,7 +146,7 @@ class PoolListSection extends StatelessWidget {
               ),
               child: Text(
                 selectedConfigId != null
-                    ? 'Connect selected'
+                    ? 'Connect Selected VPN'
                     : 'Auto-pick best server',
                 style: TextStyle(
                     color: selectedConfigId != null

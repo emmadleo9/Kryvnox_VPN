@@ -2011,14 +2011,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.orange.shade800,
                   ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+                 ),
+                ],
+              ), // Column
+            ), // Expanded
+          ], // Row children
+        ); // Row
+  } // build
+} // _LeakRow
 
   /// Runs a combined DNS + WebRTC leak test and shows the results in a
   /// dedicated leak-test sheet.
@@ -3288,7 +3288,8 @@ class _LeakRow extends StatelessWidget {
          ), // SizedBox
        ), // Padding
      ), // SafeArea
-   ); // StatefulBuilder
+   ), // StatefulBuilder
+ ); // showModalBottomSheet
    }
 }
 
