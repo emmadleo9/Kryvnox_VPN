@@ -205,17 +205,17 @@ class FreePoolScraper {
 
       // Must be a valid OpenVPN config with inline CA cert
       if (!RegExp(
-            r'^remote\s+\S+\s+\d+',
-            caseSensitive: false,
-            multiLine: true,
-          ).hasMatch(rawConfig)) {
+        r'^remote\s+\S+\s+\d+',
+        caseSensitive: false,
+        multiLine: true,
+      ).hasMatch(rawConfig)) {
         continue;
       }
       if (!RegExp(
-            r'^<ca>\s*$',
-            caseSensitive: false,
-            multiLine: true,
-          ).hasMatch(rawConfig)) {
+        r'^<ca>\s*$',
+        caseSensitive: false,
+        multiLine: true,
+      ).hasMatch(rawConfig)) {
         continue;
       }
 
@@ -361,7 +361,12 @@ class FreePoolScraper {
         protocol = 'tuic';
         break;
       case 'amneziawg':
+      case 'awg':
         protocol = 'amneziawg';
+        break;
+      case 'wireguard':
+      case 'wg':
+        protocol = 'wireguard';
         break;
       case 'socks':
       case 'socks5':
@@ -382,11 +387,17 @@ class FreePoolScraper {
         final security = (json['scy'] ?? 'auto').toString().toLowerCase();
         final tls = (json['tls'] ?? '').toString().toLowerCase() == 'tls';
         const supportedSecurity = {
-          'auto', 'none', 'zero', 'aes-128-cfb', 'aes-128-gcm',
+          'auto',
+          'none',
+          'zero',
+          'aes-128-cfb',
+          'aes-128-gcm',
           'chacha20-poly1305',
         };
         if (host.isEmpty ||
-            port == null || port < 1 || port > 65535 ||
+            port == null ||
+            port < 1 ||
+            port > 65535 ||
             uuid.isEmpty ||
             !supportedSecurity.contains(security) ||
             (security == 'none' && !tls)) {
@@ -401,6 +412,54 @@ class FreePoolScraper {
         return null;
       }
       return _make(source, protocol, country, name, uri);
+    }
+
+    // WireGuard-family links: either a key@host:port?params URI (kept
+    // as-is; converted to INI at connect time) or a base64 whole-.conf
+    // blob (decoded now so downstream INI parsers can use it).
+    if (protocol == 'wireguard' || protocol == 'amneziawg') {
+      final fragmentIndex = uri.indexOf('#');
+      final rawName =
+          fragmentIndex >= 0 ? uri.substring(fragmentIndex + 1) : '';
+      String decodedName = rawName;
+      try {
+        decodedName = Uri.decodeComponent(rawName);
+      } catch (_) {}
+      final authority = uri
+          .substring(uri.indexOf('://') + 3,
+              fragmentIndex >= 0 ? fragmentIndex : uri.length)
+          .split('?')
+          .first;
+      if (!authority.contains('@') &&
+          RegExp(r'^[A-Za-z0-9+/=_-]+$').hasMatch(authority)) {
+        final decoded = _decodeBase64Str(authority);
+        if (decoded != null && decoded.toLowerCase().contains('[interface]')) {
+          return _make(source, protocol, _flagToCountry(decodedName),
+              decodedName, decoded.trim());
+        }
+        return null;
+      }
+      final parsedUri = Uri.tryParse(uri);
+      if (parsedUri == null || parsedUri.host.isEmpty) return null;
+      int wgPort;
+      try {
+        wgPort = parsedUri.hasPort ? parsedUri.port : 51820;
+      } on FormatException {
+        return null;
+      }
+      if (wgPort < 1 || wgPort > 65535) return null;
+      final wgQuery = <String, String>{
+        for (final entry in parsedUri.queryParameters.entries)
+          entry.key.toLowerCase(): entry.value,
+      };
+      if ((parsedUri.userInfo.isEmpty &&
+              (wgQuery['privatekey'] ?? '').isEmpty) ||
+          (wgQuery['publickey'] ?? '').isEmpty ||
+          (wgQuery['address'] ?? '').isEmpty) {
+        return null;
+      }
+      return _make(
+          source, protocol, _flagToCountry(decodedName), decodedName, uri);
     }
 
     // All other URI schemes: userinfo@host:port?params#name
@@ -437,9 +496,13 @@ class FreePoolScraper {
         }
         final separator = credentials.indexOf(':');
         const secureMethods = {
-          'aes-128-gcm', 'aes-192-gcm', 'aes-256-gcm',
-          'chacha20-ietf-poly1305', 'xchacha20-ietf-poly1305',
-          '2022-blake3-aes-128-gcm', '2022-blake3-aes-256-gcm',
+          'aes-128-gcm',
+          'aes-192-gcm',
+          'aes-256-gcm',
+          'chacha20-ietf-poly1305',
+          'xchacha20-ietf-poly1305',
+          '2022-blake3-aes-128-gcm',
+          '2022-blake3-aes-256-gcm',
           '2022-blake3-chacha20-poly1305',
         };
         if (separator <= 0 ||
@@ -523,8 +586,7 @@ class FreePoolScraper {
           .trim();
       final normalized = cleaned.length % 4 == 0
           ? cleaned
-          : cleaned.padRight(
-              cleaned.length + (4 - cleaned.length % 4), '=');
+          : cleaned.padRight(cleaned.length + (4 - cleaned.length % 4), '=');
       return utf8.decode(base64.decode(normalized), allowMalformed: true);
     } catch (_) {
       return null;
@@ -560,11 +622,26 @@ class FreePoolScraper {
 
   String _flagToCountry(String text) {
     const flags = {
-      '🇺🇸': 'us', '🇬🇧': 'gb', '🇩🇪': 'de', '🇫🇷': 'fr',
-      '🇯🇵': 'jp', '🇰🇷': 'kr', '🇸🇬': 'sg', '🇭🇰': 'hk',
-      '🇳🇱': 'nl', '🇨🇦': 'ca', '🇦🇪': 'ae', '🇵🇰': 'pk',
-      '🇮🇳': 'in', '🇷🇺': 'ru', '🇧🇷': 'br', '🇦🇺': 'au',
-      '🇹🇷': 'tr', '🇻🇳': 'vn', '🇮🇩': 'id', '🇹🇭': 'th',
+      '🇺🇸': 'us',
+      '🇬🇧': 'gb',
+      '🇩🇪': 'de',
+      '🇫🇷': 'fr',
+      '🇯🇵': 'jp',
+      '🇰🇷': 'kr',
+      '🇸🇬': 'sg',
+      '🇭🇰': 'hk',
+      '🇳🇱': 'nl',
+      '🇨🇦': 'ca',
+      '🇦🇪': 'ae',
+      '🇵🇰': 'pk',
+      '🇮🇳': 'in',
+      '🇷🇺': 'ru',
+      '🇧🇷': 'br',
+      '🇦🇺': 'au',
+      '🇹🇷': 'tr',
+      '🇻🇳': 'vn',
+      '🇮🇩': 'id',
+      '🇹🇭': 'th',
     };
     for (final entry in flags.entries) {
       if (text.contains(entry.key)) return entry.value;
@@ -573,8 +650,10 @@ class FreePoolScraper {
     for (var index = 0; index + 1 < runes.length; index++) {
       final first = runes[index];
       final second = runes[index + 1];
-      if (first >= 0x1f1e6 && first <= 0x1f1ff &&
-          second >= 0x1f1e6 && second <= 0x1f1ff) {
+      if (first >= 0x1f1e6 &&
+          first <= 0x1f1ff &&
+          second >= 0x1f1e6 &&
+          second <= 0x1f1ff) {
         return String.fromCharCodes([
           first - 0x1f1e6 + 0x41,
           second - 0x1f1e6 + 0x41,
@@ -589,8 +668,8 @@ class FreePoolScraper {
     final raw = config.rawConfig.trim();
     final proto = config.protocol.toLowerCase();
     if (proto == 'openvpn') {
-      final m = RegExp(r'^remote\s+(\S+)\s+(\d+)', multiLine: true)
-          .firstMatch(raw);
+      final m =
+          RegExp(r'^remote\s+(\S+)\s+(\d+)', multiLine: true).firstMatch(raw);
       if (m != null) {
         final port = int.tryParse(m.group(2)!);
         if (port != null && port > 0 && port <= 65535) {

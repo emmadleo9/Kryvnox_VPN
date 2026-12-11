@@ -861,6 +861,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   static const _singleHopProtocols = {
+    'wireguard',
+    'amneziawg',
     'trojan',
     'shadowsocks',
     'shadowsocks2022',
@@ -895,29 +897,70 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
-  /// Best reachable sing-box single-hop candidates: latency-tested
-  /// configs first (lowest ping wins), protocol preference as tie-break.
+  /// Automatic single-hop candidates in priority buckets:
+  /// 1. WireGuard/AmneziaWG — native engine, proven on device. UDP configs
+  ///    are never TCP-probed, so their pingMs stays 0 and a pure ping sort
+  ///    buried them below every tested proxy (they never got tried).
+  /// 2. Latency-tested sing-box proxies, lowest ping first.
+  /// 3. OpenVPN (VPNGate) — sing-box endpoint; source-reported ping only.
+  /// 4. Untested sing-box proxies by protocol rank, then reputation.
   List<VpnConfig> _singleHopCandidates() {
-    final candidates = _pool
+    int byReputation(VpnConfig a, VpnConfig b) =>
+        b.reputationScore.compareTo(a.reputationScore);
+    int byPing(VpnConfig a, VpnConfig b) => (a.pingMs == 0 ? 1 << 30 : a.pingMs)
+        .compareTo(b.pingMs == 0 ? 1 << 30 : b.pingMs);
+    int byRankThenReputation(VpnConfig a, VpnConfig b) {
+      final byRank = _singleHopProtocolRank(a.protocol)
+          .compareTo(_singleHopProtocolRank(b.protocol));
+      return byRank != 0 ? byRank : byReputation(a, b);
+    }
+
+    bool isWireGuard(VpnConfig c) {
+      final p = c.protocol.toLowerCase();
+      return p == 'wireguard' || p == 'amneziawg';
+    }
+
+    final all = _pool
         .getAllConfigs()
         .where((c) => _singleHopProtocols.contains(c.protocol.toLowerCase()))
         .toList();
-    candidates.sort((a, b) {
-      final aPing = a.pingMs == 0 ? 1 << 30 : a.pingMs;
-      final bPing = b.pingMs == 0 ? 1 << 30 : b.pingMs;
-      final byPing = aPing.compareTo(bPing);
-      if (byPing != 0) return byPing;
-      final byRank = _singleHopProtocolRank(a.protocol)
-          .compareTo(_singleHopProtocolRank(b.protocol));
-      if (byRank != 0) return byRank;
-      return b.reputationScore.compareTo(a.reputationScore);
-    });
-    return candidates;
+
+    final wireGuards = all.where(isWireGuard).toList()
+      ..sort((a, b) {
+        final byRep = byReputation(a, b);
+        return byRep != 0 ? byRep : byPing(a, b);
+      });
+    final testedSingBox = all
+        .where((c) =>
+            !isWireGuard(c) &&
+            c.protocol.toLowerCase() != 'openvpn' &&
+            c.pingMs > 0)
+        .toList()
+      ..sort((a, b) {
+        final byPingResult = byPing(a, b);
+        return byPingResult != 0 ? byPingResult : byRankThenReputation(a, b);
+      });
+    final openVpns =
+        all.where((c) => c.protocol.toLowerCase() == 'openvpn').toList()
+          ..sort((a, b) {
+            final byRep = byReputation(a, b);
+            return byRep != 0 ? byRep : byPing(a, b);
+          });
+    final untestedSingBox = all
+        .where((c) =>
+            !isWireGuard(c) &&
+            c.protocol.toLowerCase() != 'openvpn' &&
+            c.pingMs == 0)
+        .toList()
+      ..sort(byRankThenReputation);
+
+    return [...wireGuards, ...testedSingBox, ...openVpns, ...untestedSingBox];
   }
 
-  /// Tries up to [maxCandidates] sing-box single-hop configs in order:
-  /// encode outbound JSON -> start TUN via libbox -> bridge verifies the
-  /// egress IP changes within 15s. Failures are logged per config.
+  /// Tries up to [maxCandidates] single-hop configs in order:
+  /// WireGuard/AmneziaWG via the native engine, everything else encoded
+  /// as a sing-box outbound -> start TUN via libbox -> bridge verifies
+  /// the egress IP changes within 12s. Failures are logged per config.
   /// Returns true once connected.
   Future<bool> _trySingleHopConnects(
       {int maxCandidates = 12, bool allowPoolRefreshRetry = true}) async {
@@ -939,7 +982,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         .toList();
     if (candidates.isEmpty) {
       _logAttempt(
-          'No sing-box single-hop candidates in pool (need Trojan/VLESS/VMess/Shadowsocks/Hysteria2/OpenVPN…).');
+          'No single-hop candidates in pool (need WireGuard/OpenVPN/Trojan/VLESS/VMess/Shadowsocks/Hysteria2…).');
     }
     var index = 0;
     for (final config in candidates) {
@@ -950,19 +993,33 @@ class _ConnectScreenState extends State<ConnectScreen> {
           '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
       setState(() => _statusDetail = 'Connecting single-hop via $label…');
 
-      final String json;
-      try {
-        json = _encodeSingleHopFor(config);
-      } catch (error) {
-        _logAttempt('$label: encode failed: $error');
-        continue;
+      final protocol = config.protocol.toLowerCase();
+      final String connectProtocol;
+      final String connectConfig;
+      if (protocol == 'wireguard' || protocol == 'amneziawg') {
+        try {
+          connectConfig =
+              SingBoxConfigBuilder.normalizeWireGuardConfig(config.rawConfig);
+        } catch (error) {
+          _logAttempt('$label: $error');
+          continue;
+        }
+        connectProtocol = 'wireguard';
+      } else {
+        try {
+          connectConfig = _encodeSingleHopFor(config);
+        } catch (error) {
+          _logAttempt('$label: encode failed: $error');
+          continue;
+        }
+        connectProtocol = 'singbox';
       }
 
-      _lastConnectProtocol = 'singbox';
-      _lastConnectConfig = json;
+      _lastConnectProtocol = connectProtocol;
+      _lastConnectConfig = connectConfig;
       bool success;
       try {
-        success = await _daemon.connect('singbox', json);
+        success = await _daemon.connect(connectProtocol, connectConfig);
       } catch (error) {
         _logAttempt('$label: $error');
         continue;
@@ -981,7 +1038,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _country = config.country;
           }
           _statusDetail =
-              '${config.protocol.toUpperCase()} 1-hop connected via sing-box';
+              '${config.protocol.toUpperCase()} 1-hop connected via ${connectProtocol == 'wireguard' ? 'WireGuard' : 'sing-box'}';
         });
         _logAttempt('Connected: $label');
         IpService.tunnelUp = true;
@@ -1052,13 +1109,26 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       final String protocol;
       final String connectConfig;
-      if (config.protocol.toLowerCase() == 'wireguard') {
-        // Native WireGuard engine (manual-grade path, unchanged).
+      final selectedProtocol = config.protocol.toLowerCase();
+      if (selectedProtocol == 'wireguard' || selectedProtocol == 'amneziawg') {
+        // Native WireGuard engine (manual-grade path, unchanged). Pool
+        // entries may be wireguard:// URIs; normalize to INI first.
+        try {
+          connectConfig =
+              SingBoxConfigBuilder.normalizeWireGuardConfig(config.rawConfig);
+        } catch (error) {
+          _logAttempt(
+              'WireGuard normalize failed for ${config.country}: $error');
+          if (mounted) {
+            setState(
+                () => _statusDetail = 'Config error: $error (see log below)');
+          }
+          return;
+        }
         protocol = 'wireguard';
-        connectConfig = config.rawConfig;
       } else {
         // sing-box single-hop through libbox; the bridge verifies the
-        // egress IP changes within 15s before reporting success.
+        // egress IP changes within 12s before reporting success.
         try {
           connectConfig = _encodeSingleHopFor(config);
         } catch (error) {
@@ -1211,14 +1281,19 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return config;
     }).toList();
     final rules = AppSettings.instance.splitTunnel;
-    return MapEntry(
-      gateway,
-      _singBoxConfigBuilder.encodeGateway(
-        hops,
-        splitTunnelBypass: _effectiveBypass,
-        splitTunnelOnly: rules.only,
-      ),
-    );
+    try {
+      return MapEntry(
+        gateway,
+        _singBoxConfigBuilder.encodeGateway(
+          hops,
+          splitTunnelBypass: _effectiveBypass,
+          splitTunnelOnly: rules.only,
+        ),
+      );
+    } on SingBoxConfigException catch (error) {
+      throw GatewayPlanningException(
+          'Route config could not be encoded: $error');
+    }
   }
 
   Future<_ValidatedGateway> _createValidatedGatewayConfig() async {

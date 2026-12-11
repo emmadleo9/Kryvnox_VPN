@@ -79,7 +79,9 @@ class SingBoxConfigBuilder {
     }
 
     final firstProtocol = hops[0].protocol.toLowerCase();
-    if (firstProtocol != 'wireguard' && firstProtocol != 'openvpn') {
+    if (firstProtocol != 'wireguard' &&
+        firstProtocol != 'amneziawg' &&
+        firstProtocol != 'openvpn') {
       throw SingBoxConfigException(
         'Hop 1 currently requires a WireGuard or supported OpenVPN config.',
       );
@@ -95,9 +97,11 @@ class SingBoxConfigBuilder {
       );
     }
 
-    final firstOutbound = firstProtocol == 'wireguard'
-        ? _wireGuardEndpoint(hops[0].rawConfig, 'hop-1')
-        : _openVpnEndpoint(hops[0]);
+    final firstOutbound =
+        (firstProtocol == 'wireguard' || firstProtocol == 'amneziawg')
+            ? _wireGuardEndpoint(
+                normalizeWireGuardConfig(hops[0].rawConfig), 'hop-1')
+            : _openVpnEndpoint(hops[0]);
     final outbounds = <Map<String, dynamic>>[
       firstOutbound,
       _proxyOutbound(hops[1], 'hop-2', 'hop-1'),
@@ -284,8 +288,8 @@ class SingBoxConfigBuilder {
     }
     final proto = config.protocol.toLowerCase();
     final Map<String, dynamic> hopOutbound;
-    if (proto == 'wireguard') {
-      hopOutbound = _wireGuardEndpoint(raw, 'hop-1');
+    if (proto == 'wireguard' || proto == 'amneziawg') {
+      hopOutbound = _wireGuardEndpoint(normalizeWireGuardConfig(raw), 'hop-1');
     } else if (proto == 'openvpn') {
       hopOutbound = _openVpnEndpoint(config);
     } else {
@@ -326,6 +330,196 @@ class SingBoxConfigBuilder {
 
   String encodeSingleHop(VpnConfig config) =>
       const JsonEncoder.withIndent('  ').convert(buildSingleHop(config));
+
+  static const _awgKeys = {
+    'jc',
+    'jmin',
+    'jmax',
+    's1',
+    's2',
+    's3',
+    's4',
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'i1',
+    'i2',
+    'i3',
+    'i4',
+    'i5',
+    'headerprotectionkey',
+    'contentpaddingaddition',
+    'randomtrailers',
+    'disablecookies',
+    'rekeyaftertime',
+    'rekeytimeout',
+    'rejectaftertime',
+    'keepalivetimeout',
+    'maxhandshakeattempts',
+  };
+
+  static String normalizeWireGuardConfig(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) {
+      throw SingBoxConfigException('WireGuard config is empty.');
+    }
+    if (text.toLowerCase().contains('[interface]')) {
+      _rejectAmneziawgKeys(text);
+      return text;
+    }
+    final schemeEnd = text.indexOf('://');
+    if (schemeEnd <= 0) {
+      throw SingBoxConfigException(
+          'WireGuard config must be INI text or a wireguard:// URI.');
+    }
+    var rest = text.substring(schemeEnd + 3);
+    final hashIndex = rest.indexOf('#');
+    if (hashIndex >= 0) rest = rest.substring(0, hashIndex);
+    final queryIndex = rest.indexOf('?');
+    final authority = queryIndex >= 0 ? rest.substring(0, queryIndex) : rest;
+    final queryString = queryIndex >= 0 ? rest.substring(queryIndex + 1) : '';
+    final query = <String, String>{};
+    if (queryString.isNotEmpty) {
+      try {
+        for (final entry in Uri.splitQueryString(queryString).entries) {
+          query[entry.key.toLowerCase()] = entry.value;
+        }
+      } catch (_) {
+        throw SingBoxConfigException('WireGuard URI query is invalid.');
+      }
+    }
+    for (final key in _awgKeys) {
+      if ((query[key] ?? '').isNotEmpty) {
+        throw SingBoxConfigException(
+            'AmneziaWG obfuscation parameter "$key" is not supported by the bundled engine.');
+      }
+    }
+    if ((query['reserved'] ?? '').isNotEmpty) {
+      throw SingBoxConfigException(
+          'WireGuard "reserved" parameter is not supported.');
+    }
+
+    String? privateKey;
+    String hostPort;
+    final atIndex = authority.lastIndexOf('@');
+    if (atIndex >= 0) {
+      privateKey = _decodeComponent(authority.substring(0, atIndex));
+      hostPort = authority.substring(atIndex + 1);
+    } else if ((query['privatekey'] ?? '').isNotEmpty) {
+      privateKey = query['privatekey'];
+      hostPort = authority;
+    } else {
+      final decoded = _tryDecodeBase64Conf(authority);
+      if (decoded == null) {
+        throw SingBoxConfigException(
+            'WireGuard URI is missing the private key.');
+      }
+      _rejectAmneziawgKeys(decoded);
+      return decoded;
+    }
+
+    final endpoint = _parseHostPort(hostPort);
+    final publicKey = query['publickey'] ?? '';
+    final address = query['address'] ?? '';
+    if ((privateKey ?? '').isEmpty || publicKey.isEmpty || address.isEmpty) {
+      throw SingBoxConfigException(
+          'WireGuard URI is missing the private key, public key, or address.');
+    }
+    final allowedIps = (query['allowedips'] ?? '').isNotEmpty
+        ? query['allowedips']!
+        : '0.0.0.0/0, ::/0';
+    final buffer = StringBuffer()
+      ..writeln('[Interface]')
+      ..writeln('PrivateKey = $privateKey')
+      ..writeln('Address = $address');
+    if ((query['dns'] ?? '').isNotEmpty) {
+      buffer.writeln('DNS = ${query['dns']}');
+    }
+    if ((query['mtu'] ?? '').isNotEmpty) {
+      buffer.writeln('MTU = ${query['mtu']}');
+    }
+    buffer
+      ..writeln()
+      ..writeln('[Peer]')
+      ..writeln('PublicKey = $publicKey')
+      ..writeln('Endpoint = $endpoint');
+    if ((query['presharedkey'] ?? '').isNotEmpty) {
+      buffer.writeln('PresharedKey = ${query['presharedkey']}');
+    }
+    buffer.writeln('AllowedIPs = $allowedIps');
+    final keepalive = (query['persistentkeepalive'] ?? query['keepalive'] ?? '')
+        .split('-')
+        .first
+        .trim();
+    if (keepalive.isNotEmpty) {
+      buffer.writeln('PersistentKeepalive = $keepalive');
+    }
+    return buffer.toString().trim();
+  }
+
+  static void _rejectAmneziawgKeys(String ini) {
+    for (final line in const LineSplitter().convert(ini)) {
+      final trimmed = line.split('#').first.split(';').first.trim();
+      final separator = trimmed.indexOf('=');
+      if (separator <= 0) continue;
+      final key = trimmed.substring(0, separator).trim().toLowerCase();
+      if (_awgKeys.contains(key)) {
+        throw SingBoxConfigException(
+            'AmneziaWG obfuscation parameter "$key" is not supported by the bundled engine.');
+      }
+    }
+  }
+
+  static String _parseHostPort(String hostPort) {
+    final value = hostPort.trim();
+    if (value.startsWith('[')) {
+      final close = value.indexOf(']');
+      if (close < 0) {
+        throw SingBoxConfigException('WireGuard URI endpoint is invalid.');
+      }
+      final host = value.substring(1, close);
+      final rest = value.substring(close + 1);
+      final port =
+          rest.startsWith(':') ? int.tryParse(rest.substring(1)) : null;
+      return '[$host]:${port ?? 51820}';
+    }
+    if (value.split(':').length > 2) {
+      throw SingBoxConfigException('WireGuard URI endpoint is invalid.');
+    }
+    final colon = value.lastIndexOf(':');
+    if (colon > 0) {
+      final port = int.tryParse(value.substring(colon + 1));
+      if (port != null && port >= 1 && port <= 65535) {
+        return '${value.substring(0, colon)}:$port';
+      }
+    }
+    if (value.isEmpty) {
+      throw SingBoxConfigException('WireGuard URI endpoint is invalid.');
+    }
+    return '$value:51820';
+  }
+
+  static String _decodeComponent(String value) {
+    try {
+      return Uri.decodeComponent(value);
+    } catch (_) {
+      return value;
+    }
+  }
+
+  static String? _tryDecodeBase64Conf(String authority) {
+    if (!RegExp(r'^[A-Za-z0-9+/=_-]+$').hasMatch(authority)) return null;
+    try {
+      final cleaned = authority.replaceAll('-', '+').replaceAll('_', '/');
+      final padded = cleaned.padRight((cleaned.length + 3) ~/ 4 * 4, '=');
+      final decoded = utf8.decode(base64.decode(padded));
+      if (decoded.toLowerCase().contains('[interface]')) {
+        return decoded.trim();
+      }
+    } catch (_) {}
+    return null;
+  }
 
   Map<String, dynamic> _wireGuardEndpoint(String raw, String tag) {
     final sections = <String, Map<String, String>>{};

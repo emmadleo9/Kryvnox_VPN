@@ -112,7 +112,8 @@ class VpnDaemonBridge {
       _process != null || (_ipcSocket != null && _ipcAuthenticated);
 
   String? _resolveDaemonPath() {
-    final exeName = Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
+    final exeName =
+        Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
     final exeDir = File(Platform.resolvedExecutable).parent.path;
     final candidates = <String>[
       '$exeDir${Platform.pathSeparator}$exeName',
@@ -205,10 +206,10 @@ class VpnDaemonBridge {
       return false;
     }
 
-    final tokenBytes = List<int>.generate(32, (_) => Random.secure().nextInt(256));
-    final token = tokenBytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final tokenBytes =
+        List<int>.generate(32, (_) => Random.secure().nextInt(256));
+    final token =
+        tokenBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     _expectedToken = token;
     _ipcAuthenticated = false;
 
@@ -272,7 +273,8 @@ class VpnDaemonBridge {
     if (!launched) {
       await _ipcServer?.close();
       _ipcServer = null;
-      _statusDetail = 'Administrator permission was declined or failed to launch.';
+      _statusDetail =
+          'Administrator permission was declined or failed to launch.';
       onError?.call(_statusDetail);
       return false;
     }
@@ -439,119 +441,120 @@ class VpnDaemonBridge {
         }
       }
 
-       try {
-         // Validate WireGuard config before connecting.
-         if (effectiveProtocol == 'wireguard') {
-           final lower = effectiveConfig.toLowerCase();
-           if (!lower.contains('allowedips') ||
-               (!lower.contains('0.0.0.0/0') && !lower.contains('::/0'))) {
-             const message =
-                 'WireGuard config must include AllowedIPs = 0.0.0.0/0, ::/0 '
-                 'to route all traffic through the tunnel.';
-             _statusDetail = message;
-             onError?.call(message);
-             return false;
-           }
-         }
+      try {
+        // Validate WireGuard config before connecting.
+        if (effectiveProtocol == 'wireguard') {
+          final lower = effectiveConfig.toLowerCase();
+          if (!lower.contains('allowedips') ||
+              (!lower.contains('0.0.0.0/0') && !lower.contains('::/0'))) {
+            const message =
+                'WireGuard config must include AllowedIPs = 0.0.0.0/0, ::/0 '
+                'to route all traffic through the tunnel.';
+            _statusDetail = message;
+            onError?.call(message);
+            return false;
+          }
+        }
 
-         final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
-         if (!prepared) {
-           const message = 'VPN permission was not granted';
-           _statusDetail = message;
-           onError?.call(message);
-           return false;
-         }
+        final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
+        if (!prepared) {
+          const message = 'VPN permission was not granted';
+          _statusDetail = message;
+          onError?.call(message);
+          return false;
+        }
 
-           // Capture pre-connect IP for verification.
-           String preConnectIp = 'Unknown';
-           try {
-             final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-             preConnectIp = ipData['ip'] ?? 'Unknown';
-           } catch (_) {}
-           if (preConnectIp == 'Offline' || preConnectIp == 'Unknown') {
-             preConnectIp = await IpService.fetchEgressIpLiteral();
-           }
-          _lastPreConnectIp = preConnectIp;
-          _lastVerifiedEgressIp = 'Unknown';
+        // Capture pre-connect IP for verification.
+        String preConnectIp = 'Unknown';
+        try {
+          final ipData =
+              await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+          preConnectIp = ipData['ip'] ?? 'Unknown';
+        } catch (_) {}
+        if (preConnectIp == 'Offline' || preConnectIp == 'Unknown') {
+          preConnectIp = await IpService.fetchEgressIpLiteral();
+        }
+        _lastPreConnectIp = preConnectIp;
+        _lastVerifiedEgressIp = 'Unknown';
 
-         final started = await _channel.invokeMethod<bool>('start', {
-               'config': effectiveConfig,
-               'engine': effectiveProtocol == 'singbox' ? 'singbox' : 'wireguard',
-         'killSwitch': StorageService.instance
-             .getBoolPreference('kill_switch', defaultValue: false),
-               'ipv6Block': StorageService.instance
-                   .getBoolPreference('ipv6_block', defaultValue: true),
-               'doh': StorageService.instance
-                   .getBoolPreference('doh', defaultValue: true),
-             }) ??
-             false;
-         if (!started) {
-           final message = effectiveProtocol == 'singbox'
-               ? 'Unable to start the sing-box tunnel (see logcat KryvnoxVpnService/KryvnoxLibbox)'
-               : 'Unable to start the WireGuard tunnel';
-           _statusDetail = message;
-           onError?.call(message);
-           return false;
-         }
+        final started = await _channel.invokeMethod<bool>('start', {
+              'config': effectiveConfig,
+              'engine':
+                  effectiveProtocol == 'singbox' ? 'singbox' : 'wireguard',
+              'killSwitch': StorageService.instance
+                  .getBoolPreference('kill_switch', defaultValue: false),
+              'ipv6Block': StorageService.instance
+                  .getBoolPreference('ipv6_block', defaultValue: true),
+              'doh': StorageService.instance
+                  .getBoolPreference('doh', defaultValue: true),
+            }) ??
+            false;
+        if (!started) {
+          final message = effectiveProtocol == 'singbox'
+              ? 'Unable to start the sing-box tunnel (see logcat KryvnoxVpnService/KryvnoxLibbox)'
+              : 'Unable to start the WireGuard tunnel';
+          _statusDetail = message;
+          onError?.call(message);
+          return false;
+        }
 
-            // Verification: poll every 1s for the egress IP to change.
-            // Working tunnels verify in ~1-3s; dead candidates (open TCP
-            // port, dead proxy behind it — common in free pools) must fail
-            // fast so the next candidate is tried quickly. Hard 10s
-            // deadline per candidate.
-            _statusDetail = 'Verifying tunnel…';
-            bool verified = false;
-            final verifyDeadline =
-                DateTime.now().add(const Duration(seconds: 12));
-            for (int attempt = 0; attempt < 11; attempt++) {
-              await Future.delayed(const Duration(seconds: 1));
-              if (DateTime.now().isAfter(verifyDeadline)) break;
-              try {
-                // DNS-free literal check only: through a just-started
-                // tunnel, hostname endpoints hang on DNS and burned the
-                // whole verification budget before ever being reached.
-                final postIp = await IpService.fetchEgressIpLiteral();
-                if (postIp != 'Offline' &&
-                    postIp != 'Unknown' &&
-                    postIp != preConnectIp) {
-                  verified = true;
-                  _lastVerifiedEgressIp = postIp;
-                  break;
-                }
-              } catch (_) {}
+        // Verification: poll every 1s for the egress IP to change.
+        // Working tunnels verify in ~1-3s; dead candidates (open TCP
+        // port, dead proxy behind it — common in free pools) must fail
+        // fast so the next candidate is tried quickly. Hard 12s
+        // deadline per candidate.
+        _statusDetail = 'Verifying tunnel…';
+        bool verified = false;
+        final verifyDeadline = DateTime.now().add(const Duration(seconds: 12));
+        for (int attempt = 0; attempt < 11; attempt++) {
+          await Future.delayed(const Duration(seconds: 1));
+          if (DateTime.now().isAfter(verifyDeadline)) break;
+          try {
+            // DNS-free literal check only: through a just-started
+            // tunnel, hostname endpoints hang on DNS and burned the
+            // whole verification budget before ever being reached.
+            final postIp = await IpService.fetchEgressIpLiteral();
+            if (postIp != 'Offline' &&
+                postIp != 'Unknown' &&
+                postIp != preConnectIp) {
+              verified = true;
+              _lastVerifiedEgressIp = postIp;
+              break;
             }
+          } catch (_) {}
+        }
 
-           if (!verified) {
-            // Tear down TUN — tunnel did not route traffic.
-            try {
-              await _channel.invokeMethod<bool>('stop') ?? false;
-            } catch (_) {}
-            // Let the TUN fully die before the next candidate captures its
-            // pre-connect IP / starts, or fetches race the dying tunnel.
-            await Future.delayed(const Duration(milliseconds: 800));
-           _isConnected = false;
-           _currentProtocol = '';
-           final message = effectiveProtocol == 'singbox'
-               ? 'sing-box tunnel failed to route traffic (egress IP unchanged '
-                   'after 12s; pre-connect IP: $preConnectIp). The server may '
-                   'be unreachable or the config may be stale.'
-                : 'Tunnel failed to route traffic (IP unchanged after 12s). '
-                   'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
-                   'DNS must be set, and kill switch may be blocking.';
-           _statusDetail = message;
-           onError?.call(message);
-           onConnectionChanged?.call(false);
-           return false;
-         }
+        if (!verified) {
+          // Tear down TUN — tunnel did not route traffic.
+          try {
+            await _channel.invokeMethod<bool>('stop') ?? false;
+          } catch (_) {}
+          // Let the TUN fully die before the next candidate captures its
+          // pre-connect IP / starts, or fetches race the dying tunnel.
+          await Future.delayed(const Duration(milliseconds: 800));
+          _isConnected = false;
+          _currentProtocol = '';
+          final message = effectiveProtocol == 'singbox'
+              ? 'sing-box tunnel failed to route traffic (egress IP unchanged '
+                  'after 12s; pre-connect IP: $preConnectIp). The server may '
+                  'be unreachable or the config may be stale.'
+              : 'Tunnel failed to route traffic (IP unchanged after 12s). '
+                  'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
+                  'DNS must be set, and kill switch may be blocking.';
+          _statusDetail = message;
+          onError?.call(message);
+          onConnectionChanged?.call(false);
+          return false;
+        }
 
-         _isConnected = true;
-         _currentProtocol = effectiveProtocol;
-         _statusDetail = effectiveProtocol == 'singbox'
-             ? 'sing-box tunnel started; egress IP verified through tunnel'
-             : 'WireGuard tunnel started; IP verified through tunnel';
-         onConnectionChanged?.call(true);
-         return true;
-       } on PlatformException catch (e) {
+        _isConnected = true;
+        _currentProtocol = effectiveProtocol;
+        _statusDetail = effectiveProtocol == 'singbox'
+            ? 'sing-box tunnel started; egress IP verified through tunnel'
+            : 'WireGuard tunnel started; IP verified through tunnel';
+        onConnectionChanged?.call(true);
+        return true;
+      } on PlatformException catch (e) {
         _statusDetail = e.message ?? 'Unable to start VPN';
         onError?.call(_statusDetail);
         return false;
@@ -686,8 +689,8 @@ class VpnDaemonBridge {
 
     if (Platform.isAndroid) {
       try {
-        final rotated = await _channel.invokeMethod<bool>(
-                'rotateGateway', {'config': configText}) ??
+        final rotated = await _channel
+                .invokeMethod<bool>('rotateGateway', {'config': configText}) ??
             false;
         if (!rotated) {
           throw PlatformException(
@@ -787,10 +790,12 @@ class VpnDaemonBridge {
 
   /// Enable or disable kill switch (Android VpnService lockdown or Windows WFP).
   Future<void> setKillSwitch(bool enabled) async {
-    await StorageService.instance.setPreference('kill_switch', enabled.toString());
+    await StorageService.instance
+        .setPreference('kill_switch', enabled.toString());
     if (Platform.isAndroid) {
       try {
-        await _channel.invokeMethod<void>('setKillSwitch', {'enabled': enabled});
+        await _channel
+            .invokeMethod<void>('setKillSwitch', {'enabled': enabled});
       } on PlatformException catch (e) {
         _statusDetail = 'Kill switch failed: ${e.message}';
       }
@@ -902,7 +907,6 @@ class VpnDaemonBridge {
       }
     } catch (_) {}
   }
-
 
 // ---- Feature additions: split tunnel, app list, boot bundle ----
 

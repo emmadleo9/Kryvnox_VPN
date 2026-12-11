@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/models/vpn_config.dart';
 import 'package:kryvnox_vpn/services/singbox_config_builder.dart';
@@ -185,6 +187,68 @@ void main() {
     ));
     final wOut = (ws['outbounds'] as List).first as Map;
     expect((wOut['transport'] as Map)['type'], 'ws');
+  });
+
+  test('normalizes wireguard:// URI links to INI for the native engine', () {
+    final ini = SingBoxConfigBuilder.normalizeWireGuardConfig(
+      'wireguard://privkey@wg.example:51820'
+      '?publickey=pubkey&address=10.0.0.2%2F32&mtu=1280#Test',
+    );
+    expect(ini, contains('[Interface]'));
+    expect(ini, contains('PrivateKey = privkey'));
+    expect(ini, contains('Address = 10.0.0.2/32'));
+    expect(ini, contains('PublicKey = pubkey'));
+    expect(ini, contains('Endpoint = wg.example:51820'));
+    expect(ini, contains('AllowedIPs = 0.0.0.0/0, ::/0'));
+
+    final single = builder.buildSingleHop(_config(
+      'wguri',
+      'wireguard',
+      'amneziawg://privkey@wg.example:51820'
+          '?publickey=pubkey&address=10.0.0.2%2F32#Test',
+    ));
+    final out = (single['outbounds'] as List).first as Map;
+    expect(out['type'], 'wireguard');
+    expect(out['server'], isNull);
+    expect((out['peers'] as List).single['address'], 'wg.example');
+  });
+
+  test('decodes base64 whole-conf wireguard links', () {
+    final blob = base64Encode(utf8.encode(wireGuard));
+    final ini =
+        SingBoxConfigBuilder.normalizeWireGuardConfig('amneziawg://$blob#Test');
+    expect(ini, contains('PrivateKey = private-key'));
+  });
+
+  test('rejects AmneziaWG obfuscation params instead of silently dropping', () {
+    expect(
+      () => SingBoxConfigBuilder.normalizeWireGuardConfig(
+        'amneziawg://privkey@wg.example:51820'
+        '?publickey=pubkey&address=10.0.0.2%2F32&jc=4&jmin=40&jmax=70',
+      ),
+      throwsA(isA<SingBoxConfigException>()),
+    );
+    expect(
+      () =>
+          SingBoxConfigBuilder.normalizeWireGuardConfig('$wireGuard\nJc = 4\n'),
+      throwsA(isA<SingBoxConfigException>()),
+    );
+  });
+
+  test('builds a single-hop OpenVPN outbound from a VPNGate profile', () {
+    final single = builder.buildSingleHop(_config(
+      'vpngate_single',
+      'openvpn',
+      'client\n'
+          'remote vpn.example 1194 udp\n'
+          'auth-user-pass\n'
+          '<ca>\n-----BEGIN CERTIFICATE-----\npublic-ca\n'
+          '-----END CERTIFICATE-----\n</ca>\n',
+    ));
+    final out = (single['outbounds'] as List).first as Map;
+    expect(out['type'], 'openvpn-client');
+    expect(out['server'], 'vpn.example');
+    expect(out['server_port'], 1194);
   });
 }
 
