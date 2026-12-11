@@ -12,7 +12,7 @@ class IpService {
   /// Free IP geolocation without API key (ip-api.com allows unlimited
   /// non-commercial use with rate limiting ~45 requests/minute).
   static const _ipapiUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
-  static const _dnsLeakUrl = 'https://ip-api.com/json';
+  static const _dnsLeakUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
 
   /// Fallback IP endpoints used when the primary is rate-limited or down.
   static const _fallbackIpUrls = [
@@ -112,18 +112,20 @@ class IpService {
         'dns_country': 'Tunnel down — lookup refused',
       };
     }
-    try {
-      final res = await http
-          .get(Uri.parse(_dnsLeakUrl))
-          .timeout(const Duration(seconds: 10));
+     try {
+       final res = await http
+           .get(Uri.parse(_dnsLeakUrl))
+           .timeout(const Duration(seconds: 10));
        final data = jsonDecode(res.body);
+       final ip = data['query']?.toString() ?? data['ip']?.toString();
+       final country = data['country']?.toString() ?? data['country_name']?.toString();
        return {
-         'dns_ip': data['query']?.toString() ?? 'Unknown',
-         'dns_country': data['country']?.toString() ?? 'Unknown',
+         'dns_ip': ip ?? 'Unknown',
+         'dns_country': country ?? 'Unknown',
        };
-    } catch (_) {
-      return {'dns_ip': 'Offline', 'dns_country': '-'};
-    }
+     } catch (_) {
+       return {'dns_ip': 'Offline', 'dns_country': '-'};
+     }
   }
 
   /// WebRTC leak test — checks whether the browser runtime exposes a public
