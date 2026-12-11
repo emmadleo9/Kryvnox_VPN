@@ -91,7 +91,7 @@ class IpService {
     }
 
     // Fallbacks: IP-only endpoints (ipify, icanhazip, ident.me).
-    if (ip == 'Offline')
+    if (ip == 'Offline') {
       for (final url in _fallbackIpUrls) {
         try {
           final res = await http.get(Uri.parse(url)).timeout(timeout);
@@ -109,6 +109,7 @@ class IpService {
           // Try next fallback.
         }
       }
+    }
 
     if (ip == 'Offline') {
       return {'ip': ip, 'country': '-', 'city': '-'};
