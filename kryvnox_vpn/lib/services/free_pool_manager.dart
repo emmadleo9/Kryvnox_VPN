@@ -56,6 +56,14 @@ List<Map<String, dynamic>> _decodeConfigList(String raw) {
   ];
 }
 
+VpnConfig? _tryFromJson(Map<String, dynamic> json) {
+  try {
+    return VpnConfig.fromJson(json);
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Owns the public-config pool.
 ///
 /// All expensive work (HTTP fetch, feed parsing, dedupe, health probes)
@@ -117,12 +125,7 @@ class FreePoolManager {
       if (raw != null && raw.isNotEmpty) {
         final maps = await compute(_decodeConfigList, raw);
         _cache = [
-          for (final map in maps)
-            try {
-              VpnConfig.fromJson(map)
-            } catch (_) {
-              null,
-            },
+          for (final map in maps) _tryFromJson(map),
         ].whereType<VpnConfig>().toList();
         return;
       }
@@ -232,7 +235,7 @@ class FreePoolManager {
 
       final stats = await _awaitIsolateResult(generation, completer);
       if (generation != _generation || stats.cancelled) {
-        return completer.future;
+        return await completer.future;
       }
       return stats;
     } catch (error) {
@@ -291,7 +294,7 @@ class FreePoolManager {
         completer.future,
       ]);
       if (raced is! Map<String, dynamic>) {
-        return completer.future;
+        return await completer.future;
       }
       result = raced;
     } catch (error) {
@@ -308,14 +311,9 @@ class FreePoolManager {
 
     if (generation != _generation) return completer.future;
 
-    final newConfigs = <VpnConfig>[
+    final newConfigs = <VpnConfig?>[
       for (final raw in (result['configs'] as List? ?? const []))
-        if (raw is Map<String, dynamic>)
-          try {
-            VpnConfig.fromJson(raw)
-          } catch (_) {
-            null,
-          },
+        if (raw is Map<String, dynamic>) _tryFromJson(raw),
     ].whereType<VpnConfig>().toList();
     lastSourceDebug = [
       for (final raw in (result['sources'] as List? ?? const []))

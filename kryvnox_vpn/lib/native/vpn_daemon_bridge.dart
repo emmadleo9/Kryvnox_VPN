@@ -18,6 +18,11 @@ class VpnDaemonBridge {
   static const MethodChannel _channel = MethodChannel('dev.kryvnox.vpn/vpn');
   static const _tunAlias = 'kryvnox';
 
+  /// Shared instance for fire-and-forget channel calls (pool-fetch network
+  /// bypass). The connect/disconnect UI keeps its own instance; the Android
+  /// side of the channel is static, so bypass works from either.
+  static final VpnDaemonBridge instance = VpnDaemonBridge();
+
   Process? _process;
   ServerSocket? _ipcServer;
   Socket? _ipcSocket;

@@ -20,6 +20,7 @@ import 'services/traffic_stats_store.dart';
 import 'l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets/qr_import_sheet.dart';
+import 'widgets/pool_debug_sheet.dart';
 import 'widgets/profile_manager_sheet.dart';
 import 'widgets/split_tunnel_sheet.dart';
 import 'widgets/traffic_stats_sheet.dart';
@@ -29,6 +30,12 @@ const kBrandPink = Color(0xFFFF2D95);
 const kDark = Color(0xFF0A0E14);
 
 enum _ConnectionMode { automatic, manual, threeHop }
+
+/// UI state machine for Automatic / 3-Hop pool flows.
+///
+/// Manual WireGuard connect does not use this; it keeps its existing
+/// _busy/_statusDetail behaviour untouched.
+enum _AutoState { idle, fetching, testing, ready, connecting, connected, error }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -134,6 +141,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _connected = false;
   bool _busy = true;
   _ConnectionMode _connectionMode = _ConnectionMode.automatic;
+  _AutoState _autoState = _AutoState.idle;
   String _statusDetail = 'Starting…';
   String _ip = 'Checking...';
   String _country = '-';
