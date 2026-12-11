@@ -462,12 +462,14 @@ class VpnDaemonBridge {
            return false;
          }
 
-         // Capture pre-connect IP for verification.
-         String preConnectIp = 'Unknown';
-         try {
-           final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-           preConnectIp = ipData['ip'] ?? 'Unknown';
-         } catch (_) {}
+          // Capture pre-connect IP for verification.
+          String preConnectIp = 'Unknown';
+          try {
+            final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+            preConnectIp = ipData['ip'] ?? 'Unknown';
+          } catch (_) {}
+          _lastPreConnectIp = preConnectIp;
+          _lastVerifiedEgressIp = 'Unknown';
 
          final started = await _channel.invokeMethod<bool>('start', {
                'config': effectiveConfig,
@@ -489,22 +491,23 @@ class VpnDaemonBridge {
            return false;
          }
 
-         // Verification: wait up to 15s for IP to change through tunnel.
-         _statusDetail = 'Verifying tunnel…';
-         bool verified = false;
-         for (int attempt = 0; attempt < 5; attempt++) {
-           await Future.delayed(const Duration(seconds: 3));
-           try {
-             final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-             final postIp = ipData['ip'] ?? 'Unknown';
-             if (postIp != 'Offline' &&
-                 postIp != 'Unknown' &&
-                 postIp != preConnectIp) {
-               verified = true;
-               break;
-             }
-           } catch (_) {}
-         }
+          // Verification: wait up to 15s for IP to change through tunnel.
+          _statusDetail = 'Verifying tunnel…';
+          bool verified = false;
+          for (int attempt = 0; attempt < 5; attempt++) {
+            await Future.delayed(const Duration(seconds: 3));
+            try {
+              final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+              final postIp = ipData['ip'] ?? 'Unknown';
+              if (postIp != 'Offline' &&
+                  postIp != 'Unknown' &&
+                  postIp != preConnectIp) {
+                verified = true;
+                _lastVerifiedEgressIp = postIp;
+                break;
+              }
+            } catch (_) {}
+          }
 
          if (!verified) {
            // Tear down TUN — tunnel did not route traffic.

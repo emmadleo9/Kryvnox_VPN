@@ -2560,6 +2560,20 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     final dns = await IpService.getDnsLeak();
     final webrtc = await IpService.getWebRTCLeak();
+    // Fresh egress IP through the tunnel, so the sheet can tell whether
+    // the DNS-test egress actually travelled through the tunnel (and
+    // changed versus the real IP captured before connect).
+    Map<String, String> fresh = const {};
+    try {
+      fresh = await IpService.fetchCurrentIP();
+    } catch (_) {}
+    final freshIp = fresh['ip'] ?? '';
+    const badIps = {'Offline', 'Unknown', 'Blocked', '-', ''};
+    final tunnelIp = !badIps.contains(freshIp)
+        ? freshIp
+        : !badIps.contains(_ip)
+            ? _ip
+            : _daemon.verifiedEgressIp;
 
     if (!mounted) return;
     showModalBottomSheet<void>(
@@ -2572,6 +2586,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
       builder: (_) => LeakTestSheet(
         dnsIp: dns['dns_ip'] ?? 'Unknown',
         dnsCountry: dns['dns_country'] ?? 'Unknown',
+        tunnelIp: tunnelIp,
+        preConnectIp: _daemon.preConnectIp,
         webrtcAvailable: webrtc['webrtc_available'] as bool? ?? false,
         webrtcIps: (webrtc['webrtc_ips'] as List? ?? const []).cast<String>(),
         webrtcLeak: webrtc['webrtc_leak'] as bool? ?? false,
@@ -3706,6 +3722,8 @@ class _ValidatedGateway {
 class LeakTestSheet extends StatelessWidget {
   final String dnsIp;
   final String dnsCountry;
+  final String tunnelIp;
+  final String preConnectIp;
   final bool webrtcAvailable;
   final List<String> webrtcIps;
   final bool webrtcLeak;
@@ -3714,6 +3732,8 @@ class LeakTestSheet extends StatelessWidget {
     super.key,
     required this.dnsIp,
     required this.dnsCountry,
+    required this.tunnelIp,
+    required this.preConnectIp,
     required this.webrtcAvailable,
     required this.webrtcIps,
     required this.webrtcLeak,
@@ -3721,11 +3741,23 @@ class LeakTestSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Determine tunnel routing status.
-    final tunnelNotRouting = dnsIp == 'Offline' || dnsIp == 'Unknown' || dnsIp == 'Blocked';
-    final dnsLeak = !tunnelNotRouting && dnsIp != 'Offline' && dnsIp != 'Blocked' && dnsIp != 'Unknown';
+    // Verdict rules:
+    // - FAILED / tunnel not routing: the DNS-test egress is unavailable,
+    //   or it still equals the real IP captured before connect (traffic
+    //   never entered the tunnel).
+    // - LEAK: DNS egress differs from the tunnel's verified egress IP.
+    // - NO LEAKS: DNS egress matches the tunnel IP (and changed vs the
+    //   pre-connect IP when that was captured) and no WebRTC leak.
+    const badIps = {'Offline', 'Unknown', 'Blocked', '-', ''};
+    final dnsBad = badIps.contains(dnsIp);
+    final ipUnchanged = !badIps.contains(preConnectIp) && dnsIp == preConnectIp;
+    final tunnelNotRouting = dnsBad || ipUnchanged;
+    final dnsThroughTunnel = !tunnelNotRouting &&
+        !badIps.contains(tunnelIp) &&
+        dnsIp == tunnelIp;
+    final dnsLeak = !tunnelNotRouting && !dnsThroughTunnel;
     final anyLeak = dnsLeak || webrtcLeak;
-    final allClear = !tunnelNotRouting && !anyLeak;
+    final allClear = dnsThroughTunnel && !anyLeak;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(24),
