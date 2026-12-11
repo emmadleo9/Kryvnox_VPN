@@ -333,6 +333,40 @@ Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Public-pool disk cache (single JSON file)
+  //
+  // The pool used to be materialised as hundreds of individual sealed files,
+  // and reading them all back synchronously on the UI thread (getAllConfigs)
+  // during startup / connect / refresh was a direct ANR source. The cache
+  // file holds only public, untrusted pool entries that were fetched from
+  // public URLs — never manual/user configs, which stay sealed per-file.
+  // ---------------------------------------------------------------------------
+
+  File? get _poolCacheFile =>
+      _dir == null ? null : File('${_dir!.path}/pool_cache.json');
+
+  Future<String?> readPoolCacheRaw() async {
+    final file = _poolCacheFile;
+    if (file == null) return null;
+    try {
+      if (!await file.exists()) return null;
+      return await file.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> writePoolCacheRaw(String raw) async {
+    final file = _poolCacheFile;
+    if (file == null) return;
+    try {
+      await file.writeAsString(raw, flush: true);
+    } catch (_) {
+      // Cache is best-effort; the sealed per-config files remain authoritative.
+    }
+  }
+
   Future<void> deleteConfig(String id) async {
     if (_vaultHandle > 0) {
       KryvnoxCoreFfi.instance.deleteConfig(_vaultHandle, id);
