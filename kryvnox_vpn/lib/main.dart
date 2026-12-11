@@ -319,7 +319,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _preset = StorageService.instance
             .getPreference('preset', defaultValue: 'BROWSE');
         _killSwitch = StorageService.instance
-            .getBoolPreference('kill_switch', defaultValue: true);
+            .getBoolPreference('kill_switch', defaultValue: false);
         _doh =
             StorageService.instance.getBoolPreference('doh', defaultValue: true);
         _ipv6Block = StorageService.instance

@@ -20,7 +20,7 @@ class AppSettings extends ChangeNotifier {
   int get accentIndex => _accentIndex;
 
   // ---- Language ----
-  String _languageCode = 'system'; // 'system' | 'en' | 'es' | 'ru' | 'de'
+  String _languageCode = 'system'; // 'system' | 'en' | 'ur' | 'hi' | 'ar' | 'es'
   String get languageCode => _languageCode;
 
   // ---- Behaviour ----

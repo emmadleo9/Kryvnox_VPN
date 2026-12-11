@@ -578,7 +578,7 @@ class VpnDaemonBridge {
           'protocol': effectiveProtocol,
           'config': effectiveConfig,
           'killSwitch': StorageService.instance
-              .getBoolPreference('kill_switch', defaultValue: true),
+              .getBoolPreference('kill_switch', defaultValue: false),
           'ipv6Block': StorageService.instance
               .getBoolPreference('ipv6_block', defaultValue: true),
           'doh': StorageService.instance

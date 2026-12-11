@@ -68,7 +68,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 subtitle: const Text('Block all traffic if the tunnel drops',
                     style: TextStyle(color: Colors.white38)),
                 value: _storage.getBoolPreference('kill_switch',
-                    defaultValue: true),
+                    defaultValue: false),
                 onChanged: (value) async {
                   await _storage.setBoolPreference('kill_switch', value);
                   await widget.onBootBundleChanged();
