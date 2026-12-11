@@ -2012,16 +2012,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     backgroundColor: Colors.orange.shade800,
                   ),
                  ),
-                ],
-              ), // Column
-            ), // Expanded
-          ], // Row children
-        ); // Row
-  } // build
-} // _LeakRow
-
-  /// Runs a combined DNS + WebRTC leak test and shows the results in a
-  /// dedicated leak-test sheet.
+               ],
+             ), // Column
+           ), // SingleChildScrollView
+         ), // SizedBox
+       ), // Padding
+     ), // SafeArea
+   ), // StatefulBuilder
+ ); // showModalBottomSheet
+   }
+ 
+   /// Runs a combined DNS + WebRTC leak test and shows the results in a
+   /// dedicated leak-test sheet.
   Future<void> _runLeakTest() async {
     if (!_connected) {
       setState(() => _statusDetail =
@@ -3282,13 +3284,14 @@ class _LeakRow extends StatelessWidget {
                 Text(detail!,
                     style: const TextStyle(
                         fontSize: 10, color: Colors.white54)),
+                 ],
                 ],
-              ), // Column
-            ), // Expanded
-          ], // Row children
-        ); // Row
-  } // build
-} // _LeakRow
+              ),
+            ),
+          ],
+        );
+  }
+}
 
 /// Real-time traffic speed graph shown while the tunnel is active.
 /// Displays RX/TX bytes-per-second samples collected every second.
