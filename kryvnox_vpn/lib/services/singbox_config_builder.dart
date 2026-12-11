@@ -31,6 +31,23 @@ class SingBoxConfigBuilder {
   List<String> splitTunnelBypass = const [];
   List<String> splitTunnelOnly = const [];
 
+  /// DNS section for the bundled libbox (sing-box >= 1.12 typed format):
+  /// the `server` of an https DNS server is a bare IP/host — passing a
+  /// full URL makes sing-box treat it as a domain name and fail with
+  /// "missing domain resolver for domain server address".
+  static Map<String, dynamic> _dnsSection() => {
+        'servers': [
+          {
+            'type': 'https',
+            'tag': 'secure-dns',
+            'server': '1.1.1.1',
+            'path': '/dns-query',
+          },
+        ],
+        'final': 'secure-dns',
+        'strategy': 'prefer_ipv4',
+      };
+
   /// Builds the gateway config. [splitTunnelBypass] / [splitTunnelOnly]
   /// carry the per-app routing rules: when [splitTunnelOnly] is non-empty
   /// only those Android packages route through the tun; otherwise packages
@@ -82,17 +99,7 @@ class SingBoxConfigBuilder {
 
     return {
       'log': {'level': 'warn'},
-      'dns': {
-        'servers': [
-          {
-            'type': 'https',
-            'tag': 'secure-dns',
-            'server': 'https://1.1.1.1/dns-query',
-          },
-        ],
-        'final': 'secure-dns',
-        'strategy': 'prefer_ipv4',
-      },
+      'dns': _dnsSection(),
       'inbounds': [
         {
           'type': 'tun',
@@ -278,17 +285,7 @@ class SingBoxConfigBuilder {
 
     return {
       'log': {'level': 'warn'},
-      'dns': {
-        'servers': [
-          {
-            'type': 'https',
-            'tag': 'secure-dns',
-            'server': 'https://1.1.1.1/dns-query',
-          },
-        ],
-        'final': 'secure-dns',
-        'strategy': 'prefer_ipv4',
-      },
+      'dns': _dnsSection(),
       'inbounds': [
         {
           'type': 'tun',
@@ -421,6 +418,8 @@ class SingBoxConfigBuilder {
         if (security != 'tls' && security != 'reality') {
           throw SingBoxConfigException('VLESS must use TLS or REALITY.');
         }
+        final vlessTransport =
+            query['type'] != null ? _transport(query) : null;
         common.addAll({
           'type': 'vless',
           'uuid': uri.userInfo,
@@ -430,7 +429,7 @@ class SingBoxConfigBuilder {
             reality: security == 'reality',
             fallbackServerName: uri.host,
           ),
-          if (query['type'] != null) 'transport': _transport(query),
+          if (vlessTransport != null) 'transport': vlessTransport,
         });
         break;
       case 'vmess':
@@ -464,20 +463,25 @@ class SingBoxConfigBuilder {
           }, fallbackServerName: vmessHost);
         }
         if (network != 'tcp') {
-          common['transport'] = _transport({
+          final vmessTransport = _transport({
             'type': network,
             'path': '${settings['path'] ?? ''}',
             'host': '${settings['host'] ?? ''}',
             'serviceName': '${settings['path'] ?? ''}',
           });
+          if (vmessTransport != null) {
+            common['transport'] = vmessTransport;
+          }
         }
         break;
       case 'trojan':
+        final trojanTransport =
+            query['type'] != null ? _transport(query) : null;
         common.addAll({
           'type': 'trojan',
           'password': uri.userInfo,
           'tls': _tlsOptions(query, fallbackServerName: uri.host),
-          if (query['type'] != null) 'transport': _transport(query),
+          if (trojanTransport != null) 'transport': trojanTransport,
         });
         break;
       case 'ss':
@@ -602,7 +606,9 @@ class SingBoxConfigBuilder {
     return tls;
   }
 
-  Map<String, dynamic> _transport(Map<String, String> query) {
+  /// Returns null for plain TCP (the sing-box default): emitting
+  /// `{'type': 'tcp'}` is rejected with "unknown transport type: tcp".
+  Map<String, dynamic>? _transport(Map<String, String> query) {
     final type = (query['type'] ?? '').toLowerCase();
     switch (type) {
       case 'ws':
@@ -625,7 +631,7 @@ class SingBoxConfigBuilder {
         };
       case 'tcp':
       case '':
-        return {'type': 'tcp'};
+        return null;
       default:
         throw SingBoxConfigException('Unsupported transport "$type".');
     }
