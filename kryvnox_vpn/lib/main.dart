@@ -920,7 +920,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// egress IP changes within 15s. Failures are logged per config.
   /// Returns true once connected.
   Future<bool> _trySingleHopConnects(
-      {int maxCandidates = 5, bool allowPoolRefreshRetry = true}) async {
+      {int maxCandidates = 12, bool allowPoolRefreshRetry = true}) async {
     return _trySingleHopCandidates(
       maxCandidates: maxCandidates,
       allowPoolRefreshRetry: allowPoolRefreshRetry,

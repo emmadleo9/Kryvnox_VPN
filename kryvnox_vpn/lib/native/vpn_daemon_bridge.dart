@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -491,30 +491,32 @@ class VpnDaemonBridge {
            return false;
          }
 
-           // Verification: wait up to 15s for IP to change through tunnel.
-           // Hard 20s deadline per candidate: a fetch through a dead
-           // tunnel can otherwise burn ~30s per attempt (5 endpoints).
-           _statusDetail = 'Verifying tunnel…';
-           bool verified = false;
-           final verifyDeadline =
-               DateTime.now().add(const Duration(seconds: 20));
-           for (int attempt = 0; attempt < 5; attempt++) {
-             await Future.delayed(const Duration(seconds: 3));
-             if (DateTime.now().isAfter(verifyDeadline)) break;
-             try {
-               final ipData = await IpService.fetchCurrentIP(
-                       allowWhenDisconnected: true)
-                   .timeout(const Duration(seconds: 8));
-               final postIp = ipData['ip'] ?? 'Unknown';
-               if (postIp != 'Offline' &&
-                   postIp != 'Unknown' &&
-                   postIp != preConnectIp) {
-                 verified = true;
-                 _lastVerifiedEgressIp = postIp;
-                 break;
-               }
-             } catch (_) {}
-           }
+            // Verification: poll every 1s for the egress IP to change.
+            // Working tunnels verify in ~1-3s; dead candidates (open TCP
+            // port, dead proxy behind it — common in free pools) must fail
+            // fast so the next candidate is tried quickly. Hard 10s
+            // deadline per candidate.
+            _statusDetail = 'Verifying tunnel…';
+            bool verified = false;
+            final verifyDeadline =
+                DateTime.now().add(const Duration(seconds: 10));
+            for (int attempt = 0; attempt < 9; attempt++) {
+              await Future.delayed(const Duration(seconds: 1));
+              if (DateTime.now().isAfter(verifyDeadline)) break;
+              try {
+                final ipData = await IpService.fetchCurrentIP(
+                        allowWhenDisconnected: true)
+                    .timeout(const Duration(seconds: 4));
+                final postIp = ipData['ip'] ?? 'Unknown';
+                if (postIp != 'Offline' &&
+                    postIp != 'Unknown' &&
+                    postIp != preConnectIp) {
+                  verified = true;
+                  _lastVerifiedEgressIp = postIp;
+                  break;
+                }
+              } catch (_) {}
+            }
 
          if (!verified) {
            // Tear down TUN — tunnel did not route traffic.
@@ -527,7 +529,7 @@ class VpnDaemonBridge {
                ? 'sing-box tunnel failed to route traffic (egress IP unchanged '
                    'after 15s; pre-connect IP: $preConnectIp). The server may '
                    'be unreachable or the config may be stale.'
-               : 'Tunnel failed to route traffic (IP unchanged after 15s). '
+               : 'Tunnel failed to route traffic (IP unchanged after 10s). '
                    'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
                    'DNS must be set, and kill switch may be blocking.';
            _statusDetail = message;
@@ -789,7 +791,7 @@ class VpnDaemonBridge {
       return;
     }
     if (Platform.isWindows) {
-      // Windows kill switch via Rust WFP FFI â€” direct native call, no IPC roundtrip.
+      // Windows kill switch via Rust WFP FFI — direct native call, no IPC roundtrip.
       final blockV6 = StorageService.instance
           .getBoolPreference('ipv6_block', defaultValue: true);
       try {
