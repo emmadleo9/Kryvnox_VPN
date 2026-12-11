@@ -243,12 +243,14 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                     }
                     sendResult(receiver, RESULT_STARTED, null);
                 } catch (Exception error) {
-                    Log.e(TAG, "Unable to start WireGuard tunnel", error);
+                    Log.e(TAG, ENGINE_SINGBOX.equals(engine)
+                            ? "Unable to start sing-box tunnel"
+                            : "Unable to start WireGuard tunnel", error);
                     try {
                         stopTunnel();
                     } catch (Exception stopError) {
                         error.addSuppressed(stopError);
-                        Log.e(TAG, "Unable to clean up failed WireGuard tunnel", stopError);
+                        Log.e(TAG, "Unable to clean up failed tunnel", stopError);
                     }
                     stopForeground(true);
                     sendResult(receiver, RESULT_ERROR, error.getMessage());
@@ -531,7 +533,14 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             throw new IllegalStateException("Stop the WireGuard tunnel before starting sing-box");
         }
         if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
-            throw new IllegalStateException("A sing-box tunnel is already active");
+            // A previous candidate may still be stopping (the Dart-side
+            // verification-failure teardown is fire-and-forget). Stop it
+            // synchronously so the next candidate can start instead of
+            // failing with "already active".
+            singBoxRuntime.stop();
+            singBoxUp = false;
+            singBoxBaseRx = singBoxBaseTx = -1;
+            singBoxUidBaseRx = singBoxUidBaseTx = -1;
         }
         LibboxRuntime runtime = new LibboxRuntime(this);
         runtime.start(configText);
