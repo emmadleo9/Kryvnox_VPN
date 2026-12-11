@@ -3791,9 +3791,9 @@ class LeakTestSheet extends StatelessWidget {
                   child: Text(
                     tunnelNotRouting
                         ? 'FAILED - TUNNEL NOT ROUTING'
-                        : anyLeak
-                            ? 'LEAK DETECTED'
-                            : 'NO LEAKS',
+                        : allClear
+                            ? 'NO LEAKS'
+                            : 'LEAK DETECTED',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -3809,14 +3809,25 @@ class LeakTestSheet extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             _LeakRow(
+              label: 'Tunnel',
+              value: tunnelIp,
+              leaked: tunnelNotRouting,
+              detail: 'IP before connect: $preConnectIp',
+            ),
+            const SizedBox(height: 10),
+            _LeakRow(
               label: 'DNS',
               value: '$dnsIp · $dnsCountry',
-              leaked: dnsLeak,
-              detail: dnsIp == 'Offline'
-                  ? 'Tunnel not routing DNS'
-                  : dnsIp == 'Blocked'
-                  ? 'DNS lookup refused'
-                  : null,
+              leaked: tunnelNotRouting || dnsLeak,
+              detail: dnsBad
+                  ? (dnsIp == 'Blocked'
+                      ? 'DNS lookup refused'
+                      : 'Tunnel not routing DNS')
+                  : ipUnchanged
+                      ? 'Exit IP unchanged ($dnsIp) — tunnel not routing'
+                      : dnsLeak
+                          ? 'DNS egress differs from tunnel IP ($tunnelIp)'
+                          : 'DNS egress matches tunnel IP',
             ),
             const SizedBox(height: 10),
             _LeakRow(
