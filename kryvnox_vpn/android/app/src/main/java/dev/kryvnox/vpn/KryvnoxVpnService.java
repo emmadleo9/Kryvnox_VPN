@@ -82,6 +82,8 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     // ---- traffic on the raw interface.
     private android.net.ConnectivityManager.NetworkCallback networkCallback;
 
+    private volatile long lastRebuildMs = 0;
+
     private void registerNetworkWatcher() {
         try {
             ConnectivityManager cm = getSystemService(ConnectivityManager.class);
@@ -89,11 +91,20 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             networkCallback = new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(Network network) {
+                    long now = System.currentTimeMillis();
+                    // Debounce: don't rebuild if we rebuilt within the last 15s.
+                    // The VPN tunnel itself changes the default network, which
+                    // would otherwise trigger an infinite rebuild loop.
+                    if (now - lastRebuildMs < 15000) {
+                        Log.d(TAG, "Network change ignored (debounce)");
+                        return;
+                    }
                     Log.d(TAG, "Default network changed; rebuilding tunnel");
                     KryvnoxVpnService service = instance;
                     if (service != null && service.state == Tunnel.State.UP) {
                         try {
                             service.rebuildVpnInterface();
+                            lastRebuildMs = System.currentTimeMillis();
                         } catch (Exception error) {
                             Log.w(TAG, "Network-change rebuild failed: "
                                     + error.getMessage());
@@ -338,6 +349,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     private void rebuildVpnInterface() throws Exception {
+        lastRebuildMs = System.currentTimeMillis();
         // WireGuard path: tearing down and re-establishing the backend
         // tunnel re-derives the VpnService.Builder with current rules.
         if (!singBoxUp && backend != null) {
