@@ -17,7 +17,7 @@ import 'services/singbox_config_builder.dart';
 import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 import 'services/traffic_stats_store.dart';
-import 'theme.dart';
+import 'l10n/app_localizations.dart';
 import 'widgets/qr_import_sheet.dart';
 import 'widgets/profile_manager_sheet.dart';
 import 'widgets/split_tunnel_sheet.dart';
@@ -67,6 +67,8 @@ class _KryvnoxAppState extends State<KryvnoxApp> {
       title: 'KRYVNOX VPN',
       debugShowCheckedModeBanner: false,
       locale: locale,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: AppTheme.light(settings.accentIndex),
       darkTheme: AppTheme.dark(settings.accentIndex),
       themeMode:
