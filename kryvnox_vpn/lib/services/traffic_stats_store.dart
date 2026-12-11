@@ -18,6 +18,27 @@ class TrafficStatsStore {
   int? _lastRx;
   int? _lastTx;
 
+  /// Deltas accumulated in memory; flushed to disk at most every 30s so the
+  /// 1-second sampling loop does not rewrite the JSON file every sample.
+  int _pendingRx = 0;
+  int _pendingTx = 0;
+  String? _pendingDayKey;
+  DateTime? _lastFlushAt;
+  static const _flushInterval = Duration(seconds: 30);
+
+  /// In-memory mirror of today's persisted totals (+ [_pendingRx]/[tx]) so
+  /// the dashboard can read them synchronously without re-reading the file
+  /// on every rebuild.
+  String _todayKey = '';
+  int _todayRx = 0;
+  int _todayTx = 0;
+  ({int rx, int tx}) get todayCached => _todayKey == _dayKey(DateTime.now())
+      ? (rx: _todayRx + _pendingRx, tx: _todayTx + _pendingTx)
+      : (rx: _pendingRx, tx: _pendingTx);
+
+  static String _dayKey(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
   /// Keep this many month files; older ones are deleted at init.
   static const _maxMonthFiles = 12;
 
@@ -27,6 +48,13 @@ class TrafficStatsStore {
     if (!dir.existsSync()) dir.createSync(recursive: true);
     _dir = dir;
     _pruneOldMonths(dir);
+    final now = DateTime.now();
+    _todayKey = _dayKey(now);
+    try {
+      final t = await _totalsFor(now);
+      _todayRx = t.$1;
+      _todayTx = t.$2;
+    } catch (_) {}
   }
 
   /// Keeps only the newest [_maxMonthFiles] traffic_*.json files.
@@ -50,8 +78,8 @@ class TrafficStatsStore {
   }
 
   /// Feeds a cumulative counter sample; records the delta into today's
-  /// bucket. Safe to call frequently (writes are debounced to minute
-  /// boundaries via [flush] being called by the sampling loop).
+  /// bucket. Safe to call frequently: deltas accumulate in memory and are
+  /// flushed to disk at most every [_flushInterval].
   Future<void> record(int cumulativeRx, int cumulativeTx) async {
     final lastRx = _lastRx;
     final lastTx = _lastTx;
@@ -60,19 +88,52 @@ class TrafficStatsStore {
     if (lastRx == null || lastTx == null) return; // first sample: baseline
     final dRx = cumulativeRx - lastRx;
     final dTx = cumulativeTx - lastTx;
-    if (dRx <= 0 && dTx <= 0) return;
-    if (dRx < 0 || dTx < 0) return; // counter reset (reboot) — skip
-    await _add(dRx, dTx);
+    if (dRx < 0 || dTx < 0) return; // counter reset (reboot/new tunnel) — skip
+    if (dRx == 0 && dTx == 0) return;
+    final now = DateTime.now();
+    final dayKey = _dayKey(now);
+    if (_todayKey != dayKey) {
+      await _flushPending();
+      _todayKey = dayKey;
+      _todayRx = 0;
+      _todayTx = 0;
+      try {
+        final t = await _totalsFor(now);
+        _todayRx = t.$1;
+        _todayTx = t.$2;
+      } catch (_) {}
+    }
+    _pendingRx += dRx;
+    _pendingTx += dTx;
+    _pendingDayKey ??= dayKey;
+    final lastFlush = _lastFlushAt;
+    if (lastFlush == null || now.difference(lastFlush) >= _flushInterval) {
+      await _flushPending();
+    }
   }
 
-  Future<void> _add(int rx, int tx) async {
+  Future<void> _flushPending() async {
+    if (_pendingRx == 0 && _pendingTx == 0) return;
+    final rx = _pendingRx;
+    final tx = _pendingTx;
+    final dayKey = _pendingDayKey ?? _dayKey(DateTime.now());
+    _pendingRx = 0;
+    _pendingTx = 0;
+    _pendingDayKey = null;
+    _lastFlushAt = DateTime.now();
+    await _add(rx, tx, dayKey: dayKey);
+    if (dayKey == _todayKey) {
+      _todayRx += rx;
+      _todayTx += tx;
+    }
+  }
+
+  Future<void> _add(int rx, int tx, {String? dayKey}) async {
     final dir = _dir;
     if (dir == null) return;
     final now = DateTime.now();
-    final monthKey =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}';
-    final dayKey =
-        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    dayKey ??= _dayKey(now);
+    final monthKey = dayKey.substring(0, 7);
     final file = File('${dir.path}/traffic_$monthKey.json');
     try {
       Map<String, dynamic> data = {};
@@ -89,10 +150,14 @@ class TrafficStatsStore {
   }
 
   /// Totals for the current calendar day.
-  Future<(int, int)> todayTotals() => _totalsFor(DateTime.now());
+  Future<(int, int)> todayTotals() async {
+    await _flushPending();
+    return _totalsFor(DateTime.now());
+  }
 
   /// Totals for the current calendar month.
   Future<(int, int)> monthTotals() async {
+    await _flushPending();
     final dir = _dir;
     if (dir == null) return (0, 0);
     final now = DateTime.now();

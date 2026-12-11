@@ -3242,26 +3242,17 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        FutureBuilder<(int, int)>(
-                          future: TrafficStatsStore.instance.todayTotals(),
-                          builder: (context, snap) {
-                            final (rx, tx) = snap.data ?? (0, 0);
-                            return Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Text('Today',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        color: Colors.white38)),
-                                Text(
-                                    '${_fmtBytes(rx)} ↓ / ${_fmtBytes(tx)} ↑',
-                                    style: const TextStyle(
-                                        fontSize: 13,
-                                        color: Colors.white70)),
-                              ],
-                            );
-                          },
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Today',
+                                style: TextStyle(
+                                    fontSize: 11, color: Colors.white38)),
+                            Text(
+                                '${_fmtBytes(TrafficStatsStore.instance.todayCached.rx)} ↓ / ${_fmtBytes(TrafficStatsStore.instance.todayCached.tx)} ↑',
+                                style: const TextStyle(
+                                    fontSize: 13, color: Colors.white70)),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         TrafficGraph(rxSamples: _rxSamples, txSamples: _txSamples),

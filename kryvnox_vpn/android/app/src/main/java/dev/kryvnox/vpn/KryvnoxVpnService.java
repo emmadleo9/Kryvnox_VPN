@@ -57,6 +57,14 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private Backend backend;
     private LibboxRuntime singBoxRuntime;
     private volatile boolean singBoxUp;
+    // Session bases for sing-box traffic accounting: libbox exposes no
+    // per-tunnel counters in this AAR, so cumulative device totals (or, as
+    // a fallback, this app's UID counters) minus the value at tunnel start
+    // approximate the tunnel throughput.
+    private volatile long singBoxBaseRx = -1;
+    private volatile long singBoxBaseTx = -1;
+    private volatile long singBoxUidBaseRx = -1;
+    private volatile long singBoxUidBaseTx = -1;
     private volatile Tunnel.State state = Tunnel.State.DOWN;
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
     private static KryvnoxVpnService instance;
@@ -442,10 +450,25 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             throw new IllegalStateException("VPN tunnel is not connected");
         }
         if (service.singBoxUp) {
-            long rx = TrafficStats.getUidRxBytes(service.getApplicationInfo().uid);
-            long tx = TrafficStats.getUidTxBytes(service.getApplicationInfo().uid);
-            if (rx == TrafficStats.UNSUPPORTED || tx == TrafficStats.UNSUPPORTED) {
-                throw new IllegalStateException("Android traffic statistics are unavailable");
+            long rx;
+            long tx;
+            long totalRx = TrafficStats.getTotalRxBytes();
+            long totalTx = TrafficStats.getTotalTxBytes();
+            if (totalRx != TrafficStats.UNSUPPORTED
+                    && totalTx != TrafficStats.UNSUPPORTED
+                    && service.singBoxBaseRx >= 0 && service.singBoxBaseTx >= 0) {
+                rx = Math.max(0, totalRx - service.singBoxBaseRx);
+                tx = Math.max(0, totalTx - service.singBoxBaseTx);
+            } else {
+                long uidRx = TrafficStats.getUidRxBytes(service.getApplicationInfo().uid);
+                long uidTx = TrafficStats.getUidTxBytes(service.getApplicationInfo().uid);
+                if (uidRx == TrafficStats.UNSUPPORTED || uidTx == TrafficStats.UNSUPPORTED) {
+                    throw new IllegalStateException("Android traffic statistics are unavailable");
+                }
+                rx = service.singBoxUidBaseRx >= 0
+                        ? Math.max(0, uidRx - service.singBoxUidBaseRx) : uidRx;
+                tx = service.singBoxUidBaseTx >= 0
+                        ? Math.max(0, uidTx - service.singBoxUidBaseTx) : uidTx;
             }
             Map<String, Long> result = new HashMap<>();
             result.put("rxBytes", rx);
@@ -494,6 +517,8 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
             singBoxRuntime.stop();
             singBoxUp = false;
+            singBoxBaseRx = singBoxBaseTx = -1;
+            singBoxUidBaseRx = singBoxUidBaseTx = -1;
         }
         if (backend != null && state != Tunnel.State.DOWN) {
             backend.setState(this, Tunnel.State.DOWN, null);
@@ -512,6 +537,14 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         runtime.start(configText);
         singBoxRuntime = runtime;
         singBoxUp = true;
+        long totalRx = TrafficStats.getTotalRxBytes();
+        long totalTx = TrafficStats.getTotalTxBytes();
+        singBoxBaseRx = totalRx == TrafficStats.UNSUPPORTED ? -1 : totalRx;
+        singBoxBaseTx = totalTx == TrafficStats.UNSUPPORTED ? -1 : totalTx;
+        long uidRx = TrafficStats.getUidRxBytes(getApplicationInfo().uid);
+        long uidTx = TrafficStats.getUidTxBytes(getApplicationInfo().uid);
+        singBoxUidBaseRx = uidRx == TrafficStats.UNSUPPORTED ? -1 : uidRx;
+        singBoxUidBaseTx = uidTx == TrafficStats.UNSUPPORTED ? -1 : uidTx;
     }
 
     /**

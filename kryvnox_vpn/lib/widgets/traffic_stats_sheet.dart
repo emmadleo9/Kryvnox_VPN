@@ -25,6 +25,7 @@ class _TrafficStatsSheetState extends State<TrafficStatsSheet> {
   double _rxRate = 0;
   double _txRate = 0;
   String? _error;
+  bool _hasData = false;
   bool _sampling = false;
   final List<double> _rxHistory = [];
   final List<double> _txHistory = [];
@@ -67,11 +68,18 @@ class _TrafficStatsSheetState extends State<TrafficStatsSheet> {
         _rxRate = rxRate;
         _txRate = txRate;
         _error = null;
+        _hasData = true;
         _append(_rxHistory, rxRate);
         _append(_txHistory, txRate);
       });
      } catch (error) {
-       if (mounted) setState(() => _error = 'Connect first to see traffic.');
+       // Keep the last good values on screen for transient failures; the
+       // error text is only a status line, never a raw exception dump.
+       if (mounted) {
+         setState(() => _error = _hasData
+             ? 'Stats temporarily unavailable — retrying…'
+             : 'No traffic data yet. Connect the tunnel, then reopen this sheet.');
+       }
      } finally {
       _sampling = false;
     }
@@ -116,11 +124,11 @@ class _TrafficStatsSheetState extends State<TrafficStatsSheet> {
             ),
             const SizedBox(height: 4),
             const Text(
-              'WireGuard tunnel totals · payloads are not captured',
+              'Active tunnel totals · payloads are not captured',
               style: TextStyle(color: Colors.white38, fontSize: 12),
             ),
             const SizedBox(height: 18),
-            if (_error != null)
+            if (_error != null && !_hasData)
               Text(_error!, style: const TextStyle(color: Colors.redAccent))
             else ...[
               Row(
@@ -155,8 +163,11 @@ class _TrafficStatsSheetState extends State<TrafficStatsSheet> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (_error != null)
+                Text(_error!,
+                    style: const TextStyle(color: Colors.orangeAccent, fontSize: 11)),
               const Text(
-                'Stats are for the active WireGuard tunnel only. Other gateway hops are not implemented yet.',
+                'Totals cover the current tunnel session. On sing-box routes they are device-wide since connect, so split-tunnel bypass apps may add a little.',
                 style: TextStyle(color: Colors.white38, fontSize: 11),
               ),
             ],
