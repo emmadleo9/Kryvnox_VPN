@@ -42,11 +42,6 @@ class SingBoxConfigBuilder {
             'tag': 'secure-dns',
             'server': '1.1.1.1',
             'path': '/dns-query',
-            // Resolve via the direct outbound, never through the proxy
-            // hop itself: resolving a domain-named exit server through
-            // that same exit is a chicken-and-egg loop that leaves the
-            // tunnel up but routing nothing.
-            'detour': 'direct',
           },
         ],
         'final': 'secure-dns',
