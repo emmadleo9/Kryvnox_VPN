@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/vpn_config.dart';
+import '../services/ip_service.dart';
 import '../services/singbox_config_builder.dart';
 import '../services/storage_service.dart';
 import '../services/traffic_stats_store.dart';
