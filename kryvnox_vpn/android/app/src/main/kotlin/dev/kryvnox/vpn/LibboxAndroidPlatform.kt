@@ -111,10 +111,12 @@ internal class LibboxAndroidPlatform(
         while (interfaces.hasMoreElements()) {
             val networkInterface = interfaces.nextElement()
             if (!networkInterface.isUp) continue
-            val addresses = networkInterface.inetAddresses
-            val addressList = mutableListOf<String>()
-            while (addresses.hasMoreElements()) {
-                addressList.add(addresses.nextElement().hostAddress.substringBefore('%'))
+            // sing-box >= 1.12 parses these with netip.MustParsePrefix, so
+            // each entry must be a CIDR prefix ("10.0.0.2/24"), not a bare
+            // IP — a bare IPv6 link-local address panics the Go runtime.
+            val addressList = networkInterface.interfaceAddresses.map { ia ->
+                val host = ia.address.hostAddress.substringBefore('%')
+                "$host/${ia.networkPrefixLength}"
             }
             val item = NetworkInterface().apply {
                 setName(networkInterface.name)
