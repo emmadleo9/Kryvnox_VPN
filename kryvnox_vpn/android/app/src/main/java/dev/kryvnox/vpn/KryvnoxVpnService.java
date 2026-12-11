@@ -459,14 +459,23 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         lastDoh = doh;
         Config config = Config.parse(
                 new BufferedReader(new StringReader(configText)));
-        Log.d(TAG, "Tunnel settings: killSwitch=" + killSwitch
-                + ", ipv6Block=" + ipv6Block + ", doh=" + doh
-                + ", bypass=" + sBypassPackages.size()
-                + ", only=" + sOnlyPackages.size());
+        Log.d("KRYVNOX_TUN", "startTunnel called, engine=wireguard");
+        Log.d("KRYVNOX_WG", "Config parsed");
+        Log.d("KRYVNOX_WG", "Interface addresses: " + config.getInterface().getAddresses());
+        Log.d("KRYVNOX_WG", "Interface DNS: " + config.getInterface().getDnsServers());
+        Log.d("KRYVNOX_WG", "Interface MTU: " + config.getInterface().getMtu());
+        for (com.wireguard.config.Peer peer : config.getPeers()) {
+            Log.d("KRYVNOX_WG", "Peer endpoint: " + peer.getEndpoint());
+            Log.d("KRYVNOX_WG", "Peer allowed IPs: " + peer.getAllowedIps());
+            Log.d("KRYVNOX_WG", "Peer keepalive: " + peer.getPersistentKeepalive());
+        }
         backend.setState(this, Tunnel.State.UP, config);
+        Log.d("KRYVNOX_TUN", "backend.setState returned, state=" + state);
         if (state != Tunnel.State.UP) {
+            Log.e("KRYVNOX_TUN", "WireGuard did not enter connected state");
             throw new IllegalStateException("WireGuard did not enter the connected state");
         }
+        Log.d("KRYVNOX_TUN", "TUN established successfully");
     }
 
     private void stopTunnel() throws Exception {
@@ -530,7 +539,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     @Override
     public void onStateChange(Tunnel.State newState) {
         state = newState;
-        Log.d(TAG, "WireGuard state: " + newState);
+        Log.d("KRYVNOX_TUN", "WireGuard state: " + newState);
     }
 
     private void createNotificationChannel() {

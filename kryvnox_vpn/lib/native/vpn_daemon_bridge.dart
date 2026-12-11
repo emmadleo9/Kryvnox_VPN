@@ -394,41 +394,82 @@ class VpnDaemonBridge {
         return false;
       }
 
-      try {
-        final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
-        if (!prepared) {
-          const message = 'VPN permission was not granted';
-          _statusDetail = message;
-          onError?.call(message);
-          return false;
-        }
+       try {
+         final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
+         if (!prepared) {
+           const message = 'VPN permission was not granted';
+           _statusDetail = message;
+           onError?.call(message);
+           return false;
+         }
 
-        final started = await _channel.invokeMethod<bool>('start', {
-              'config': configText,
-              'engine': protocol == 'singbox' ? 'singbox' : 'wireguard',
-              'killSwitch': StorageService.instance
-                  .getBoolPreference('kill_switch', defaultValue: true),
-              'ipv6Block': StorageService.instance
-                  .getBoolPreference('ipv6_block', defaultValue: true),
-              'doh': StorageService.instance
-                  .getBoolPreference('doh', defaultValue: true),
-            }) ??
-            false;
-        if (!started) {
-          const message = 'Unable to start the WireGuard tunnel';
-          _statusDetail = message;
-          onError?.call(message);
-          return false;
-        }
+         // Capture pre-connect IP for verification.
+         String preConnectIp = 'Unknown';
+         try {
+           final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+           preConnectIp = ipData['ip'] ?? 'Unknown';
+         } catch (_) {}
 
-        _isConnected = true;
-        _currentProtocol = protocol;
-        _statusDetail = protocol == 'singbox'
-            ? 'sing-box tunnel started; verifying peer reachabilityâ€¦'
-            : 'WireGuard tunnel started; peer reachability is not confirmed';
-        onConnectionChanged?.call(true);
-        return true;
-      } on PlatformException catch (e) {
+         final started = await _channel.invokeMethod<bool>('start', {
+               'config': configText,
+               'engine': protocol == 'singbox' ? 'singbox' : 'wireguard',
+               'killSwitch': StorageService.instance
+                   .getBoolPreference('kill_switch', defaultValue: true),
+               'ipv6Block': StorageService.instance
+                   .getBoolPreference('ipv6_block', defaultValue: true),
+               'doh': StorageService.instance
+                   .getBoolPreference('doh', defaultValue: true),
+             }) ??
+             false;
+         if (!started) {
+           const message = 'Unable to start the WireGuard tunnel';
+           _statusDetail = message;
+           onError?.call(message);
+           return false;
+         }
+
+         // Verification: wait up to 15s for IP to change through tunnel.
+         _statusDetail = 'Verifying tunnel…';
+         bool verified = false;
+         for (int attempt = 0; attempt < 5; attempt++) {
+           await Future.delayed(const Duration(seconds: 3));
+           try {
+             final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+             final postIp = ipData['ip'] ?? 'Unknown';
+             if (postIp != 'Offline' &&
+                 postIp != 'Unknown' &&
+                 postIp != preConnectIp) {
+               verified = true;
+               break;
+             }
+           } catch (_) {}
+         }
+
+         if (!verified) {
+           // Tear down TUN — tunnel did not route traffic.
+           try {
+             await _channel.invokeMethod<bool>('stop') ?? false;
+           } catch (_) {}
+           _isConnected = false;
+           _currentProtocol = '';
+           const message =
+               'Tunnel failed to route traffic (IP unchanged after 15s). '
+               'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
+               'DNS must be set, and kill switch may be blocking.';
+           _statusDetail = message;
+           onError?.call(message);
+           onConnectionChanged?.call(false);
+           return false;
+         }
+
+         _isConnected = true;
+         _currentProtocol = protocol;
+         _statusDetail = protocol == 'singbox'
+             ? 'sing-box tunnel started; peer reachability verified'
+             : 'WireGuard tunnel started; IP verified through tunnel';
+         onConnectionChanged?.call(true);
+         return true;
+       } on PlatformException catch (e) {
         _statusDetail = e.message ?? 'Unable to start VPN';
         onError?.call(_statusDetail);
         return false;
