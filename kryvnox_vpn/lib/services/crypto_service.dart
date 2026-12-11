@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cipherlib/cipherlib.dart' as pq;
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pointycastle/export.dart';
 
 /// At-rest encryption for sensitive config files.
@@ -71,12 +74,46 @@ class CryptoService {
     _kemMode = mode.toLowerCase() == _kemModeP384 ? _kemModeP384 : _kemModePq;
   }
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage(
-    aOptions: AndroidOptions(
-      keyCipherAlgorithm: KeyCipherAlgorithm.RSA_ECB_OAEPwithSHA_256andMGF1Padding,
-      storageCipherAlgorithm: StorageCipherAlgorithm.AES_GCM_NoPadding,
-    ),
-  );
+  bool get _isWindows => !kIsWeb && Platform.isWindows;
+
+  Future<String?> _readKey(String key) async {
+    if (_isWindows) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/kryvnox_$key.txt');
+        if (await file.exists()) return await file.readAsString();
+      } catch (_) {}
+      return null;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(key);
+  }
+
+  Future<void> _writeKey(String key, String value) async {
+    if (_isWindows) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/kryvnox_$key.txt');
+        await file.writeAsString(value);
+      } catch (_) {}
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(key, value);
+  }
+
+  Future<void> _deleteKey(String key) async {
+    if (_isWindows) {
+      try {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/kryvnox_$key.txt');
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+  }
 
   final Random _random = Random.secure();
 
@@ -104,15 +141,15 @@ class CryptoService {
   /// Loads (or lazily creates) the master key. Safe to call repeatedly.
   Future<void> init() async {
     if (_initialized && _masterKey != null) return;
-    var encoded = await _storage.read(key: _masterKeyName);
+    var encoded = await _readKey(_masterKeyName);
     if (encoded == null || encoded.isEmpty) {
       // Migration: v1 (AES-only) installs reuse their key material so legacy
       // data stays readable, then we rewrite it under the v2 name.
-      encoded = await _storage.read(key: _masterKeyNameV1);
+      encoded = await _readKey(_masterKeyNameV1);
     }
     if (encoded == null || encoded.isEmpty) {
       encoded = base64Encode(_randomBytes(_keyBytes));
-      await _storage.write(key: _masterKeyName, value: encoded);
+      await _writeKey(_masterKeyName, encoded);
     }
     try {
       final keyBytes = base64Decode(encoded);
@@ -124,7 +161,7 @@ class CryptoService {
       // Previously sealed payloads will fail to open (integrity check) and
       // callers treat them as unreadable, which is the correct fallback.
       final fresh = base64Encode(_randomBytes(_keyBytes));
-      await _storage.write(key: _masterKeyName, value: fresh);
+      await _writeKey(_masterKeyName, fresh);
       _masterKey = Uint8List.fromList(base64Decode(fresh));
       _initialized = true;
     }
@@ -420,8 +457,8 @@ class CryptoService {
   /// Callers should delete the sealed files themselves right after.
   Future<void> wipe() async {
     try {
-      await _storage.delete(key: _masterKeyName);
-      await _storage.delete(key: _masterKeyNameV1);
+      await _deleteKey(_masterKeyName);
+      await _deleteKey(_masterKeyNameV1);
     } catch (_) {
       // Storage may be unavailable; still drop the in-memory key below so a
       // subsequent process cannot use what this instance holds.
@@ -439,7 +476,7 @@ class CryptoService {
   /// re-encrypted by the storage layer.
   Future<void> rotateMasterKey() async {
     final fresh = base64Encode(_randomBytes(_keyBytes));
-    await _storage.write(key: _masterKeyName, value: fresh);
+    await _writeKey(_masterKeyName, fresh);
     zero(_masterKey);
     _masterKey = Uint8List.fromList(base64Decode(fresh));
     _initialized = true;
