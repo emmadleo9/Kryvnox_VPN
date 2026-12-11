@@ -47,7 +47,10 @@ void main() {
     expect((config['inbounds'] as List).single['type'], 'tun');
     final dnsServers =
         ((config['dns'] as Map)['servers'] as List).single as Map;
-    expect(dnsServers['server'], 'https://1.1.1.1/dns-query');
+    // sing-box >= 1.12: https DNS server is a bare IP/host, path separate.
+    // A full URL here fails at runtime with "missing domain resolver".
+    expect(dnsServers['server'], '1.1.1.1');
+    expect(dnsServers['path'], '/dns-query');
   });
 
   test('builds a TUIC middle hop with a detour through hop 1', () {
@@ -151,6 +154,35 @@ void main() {
       ]),
       throwsA(isA<SingBoxConfigException>()),
     );
+  });
+
+  test('omits transport for plain-TCP links (sing-box rejects type tcp)', () {
+    final vless = builder.buildSingleHop(_config(
+      'v',
+      'vless',
+      'vless://11111111-1111-4111-8111-111111111111@host.example:443'
+          '?type=tcp&security=tls&sni=host.example',
+    ));
+    final vOut = (vless['outbounds'] as List).first as Map;
+    expect(vOut.containsKey('transport'), isFalse);
+
+    final trojan = builder.buildSingleHop(_config(
+      't',
+      'trojan',
+      'trojan://secret@host.example:443?type=tcp&sni=host.example',
+    ));
+    final tOut = (trojan['outbounds'] as List).first as Map;
+    expect(tOut.containsKey('transport'), isFalse);
+
+    // Non-TCP transports are still emitted.
+    final ws = builder.buildSingleHop(_config(
+      'w',
+      'vless',
+      'vless://11111111-1111-4111-8111-111111111111@host.example:443'
+          '?type=ws&path=%2Fws&host=cdn.example&security=tls',
+    ));
+    final wOut = (ws['outbounds'] as List).first as Map;
+    expect((wOut['transport'] as Map)['type'], 'ws');
   });
 }
 
