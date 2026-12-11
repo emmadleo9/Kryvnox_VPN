@@ -64,21 +64,21 @@ class PoolListSection extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (final p in protocols)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(p.toUpperCase()),
-                    selected: selectedProtocol == p,
-                    selectedColor: _cyan.withValues(alpha: 0.3),
-                    labelStyle: TextStyle(
-                        color: selectedProtocol == p
-                            ? _cyan
-                            : Colors.white70,
-                        fontSize: 12),
-                    onSelected: (_) => onSelectProtocol(p),
-                  ),
-                ),
+               for (final p in protocols)
+                 Padding(
+                   padding: const EdgeInsets.only(right: 8),
+                   child: ChoiceChip(
+                     label: Text('${p.toUpperCase()} (${groups[p]?.length ?? 0})'),
+                     selected: selectedProtocol == p,
+                     selectedColor: _cyan.withValues(alpha: 0.3),
+                     labelStyle: TextStyle(
+                         color: selectedProtocol == p
+                             ? _cyan
+                             : Colors.white70,
+                         fontSize: 12),
+                     onSelected: (_) => onSelectProtocol(p),
+                   ),
+                 ),
             ],
           ),
         ),
