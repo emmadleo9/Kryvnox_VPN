@@ -18,6 +18,7 @@ import 'services/storage_service.dart';
 import 'services/ip_service.dart';
 import 'services/traffic_stats_store.dart';
 import 'l10n/app_localizations.dart';
+import 'theme.dart';
 import 'widgets/qr_import_sheet.dart';
 import 'widgets/profile_manager_sheet.dart';
 import 'widgets/split_tunnel_sheet.dart';
