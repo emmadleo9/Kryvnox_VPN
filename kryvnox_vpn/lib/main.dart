@@ -644,15 +644,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// Groups by protocol type with up to 20 configs per type.
   Future<void> _loadPoolConfigs() async {
     final allConfigs = _pool.getAllConfigs();
-    // Only show configs with ping < 500ms or unknown ping (0).
-    final liveConfigs = allConfigs.where((c) => c.pingMs == 0 || c.pingMs < 500).toList();
+    // Show all configs regardless of ping status.
+    final liveConfigs = allConfigs.toList();
     liveConfigs.sort((a, b) {
       final byScore = b.reputationScore.compareTo(a.reputationScore);
       if (byScore != 0) return byScore;
       return a.pingMs.compareTo(b.pingMs);
     });
 
-    // Group by protocol, up to 20 per type.
+    // Group by protocol.
     final byProtocol = <String, List<VpnConfig>>{};
     for (final c in liveConfigs) {
       byProtocol.putIfAbsent(c.protocol, () => []).add(c);
@@ -660,7 +660,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     final selected = <VpnConfig>[];
     for (final entries in byProtocol.entries) {
-      selected.addAll(entries.value.take(20));
+      selected.addAll(entries.value.take(50));
     }
     selected.sort((a, b) {
       final byScore = b.reputationScore.compareTo(a.reputationScore);
@@ -669,9 +669,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     });
 
     if (!mounted) return;
-    setState(() => _poolConfigs = selected.take(100).toList());
+    setState(() => _poolConfigs = selected.take(200).toList());
     _poolProtocolGroups = Map.fromEntries(
-      byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(20).toList())),
+      byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(50).toList())),
     );
   }
 
@@ -2185,6 +2185,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _showTrafficStats() {
+    if (!_connected) {
+      setState(() => _statusDetail = 'Connect first to see traffic.');
+      return;
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -3122,8 +3126,11 @@ class LeakTestSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dnsLeak = dnsIp != 'Offline' && dnsIp != 'Blocked' && dnsIp != 'Unknown';
+    // Determine tunnel routing status.
+    final tunnelNotRouting = dnsIp == 'Offline' || dnsIp == 'Unknown' || dnsIp == 'Blocked';
+    final dnsLeak = !tunnelNotRouting && dnsIp != 'Offline' && dnsIp != 'Blocked' && dnsIp != 'Unknown';
     final anyLeak = dnsLeak || webrtcLeak;
+    final allClear = !tunnelNotRouting && !anyLeak;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -3139,19 +3146,35 @@ class LeakTestSheet extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: anyLeak ? Colors.redAccent.withValues(alpha: 0.2) : kBrandCyan.withValues(alpha: 0.2),
+                    color: tunnelNotRouting
+                        ? Colors.redAccent.withValues(alpha: 0.2)
+                        : anyLeak
+                            ? Colors.redAccent.withValues(alpha: 0.2)
+                            : kBrandCyan.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: anyLeak ? Colors.redAccent : kBrandCyan,
+                      color: tunnelNotRouting
+                          ? Colors.redAccent
+                          : anyLeak
+                              ? Colors.redAccent
+                              : kBrandCyan,
                       width: 1,
                     ),
                   ),
                   child: Text(
-                    anyLeak ? 'LEAK DETECTED' : 'NO LEAKS',
+                    tunnelNotRouting
+                        ? 'FAILED - TUNNEL NOT ROUTING'
+                        : anyLeak
+                            ? 'LEAK DETECTED'
+                            : 'NO LEAKS',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
-                      color: anyLeak ? Colors.redAccent : kBrandCyan,
+                      color: tunnelNotRouting
+                          ? Colors.redAccent
+                          : anyLeak
+                              ? Colors.redAccent
+                              : kBrandCyan,
                     ),
                   ),
                 ),
@@ -3177,7 +3200,7 @@ class LeakTestSheet extends StatelessWidget {
                   ? 'Public WebRTC IP exposed — tunnel bypassed'
                   : webrtcAvailable
                   ? 'No WebRTC leak detected'
-                  : 'No WebRTC support in this build',
+                  : 'Not Tested',
             ),
             const SizedBox(height: 16),
             const Divider(color: Colors.white12),

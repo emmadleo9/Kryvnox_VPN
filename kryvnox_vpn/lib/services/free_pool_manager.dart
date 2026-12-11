@@ -118,19 +118,19 @@ class FreePoolManager {
           );
           if (pings.isNotEmpty) {
             final filtered = <VpnConfig>[];
-            for (final c in toStore) {
-              final measured = pings[c.id];
-              if (measured == null) {
-                filtered.add(c);
-              } else if (measured > 0) {
-                c.pingMs = measured;
-                if (measured < 250) {
-                  c.reputationScore = (c.reputationScore + 15).clamp(0, 100);
-                }
-                filtered.add(c);
-              }
-              // Dead endpoints (measured < 0) are dropped before storing.
-            }
+             for (final c in toStore) {
+               final measured = pings[c.id];
+               if (measured == null || measured == 0) {
+                 filtered.add(c); // kept — not probed or unknown
+               } else if (measured > 0) {
+                 c.pingMs = measured;
+                 if (measured < 250) {
+                   c.reputationScore = (c.reputationScore + 15).clamp(0, 100);
+                 }
+                 filtered.add(c);
+               }
+               // Dead endpoints (measured < 0) are dropped before storing.
+             }
             if (filtered.isNotEmpty) {
               toStore = filtered;
             }

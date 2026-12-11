@@ -30,7 +30,7 @@ class ScrapeResult {
 /// Each protocol has its own dedicated parser. Subscription bodies are
 /// Base64-decoded as a whole before being split into individual URIs.
 class FreePoolScraper {
-  static const _timeout = Duration(seconds: 8);
+  static const _timeout = Duration(seconds: 15);
   final http.Client _client;
 
   final Future<bool> Function(VpnConfig config)? onConfig;
