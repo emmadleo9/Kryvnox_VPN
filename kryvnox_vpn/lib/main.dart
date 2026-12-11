@@ -739,34 +739,48 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final allConfigs = _pool.getAllConfigs();
     // Show all configs regardless of ping status.
     final liveConfigs = allConfigs.toList();
-    liveConfigs.sort((a, b) {
+    // Untested configs (pingMs == 0) sort last, not first.
+    int pingRank(int p) => p == 0 ? 1 << 30 : p;
+    int byRepThenPing(VpnConfig a, VpnConfig b) {
       final byScore = b.reputationScore.compareTo(a.reputationScore);
       if (byScore != 0) return byScore;
-      return a.pingMs.compareTo(b.pingMs);
-    });
+      return pingRank(a.pingMs).compareTo(pingRank(b.pingMs));
+    }
 
-    // Group by protocol.
+    liveConfigs.sort(byRepThenPing);
+
+    // Group by protocol (normalized so 'Trojan'/'trojan' share one chip).
     final byProtocol = <String, List<VpnConfig>>{};
     for (final c in liveConfigs) {
-      byProtocol.putIfAbsent(c.protocol, () => []).add(c);
+      byProtocol
+          .putIfAbsent(c.protocol.toLowerCase(), () => [])
+          .add(c);
     }
 
     final selected = <VpnConfig>[];
     for (final entries in byProtocol.entries) {
       selected.addAll(entries.value.take(50));
     }
-    selected.sort((a, b) {
-      final byScore = b.reputationScore.compareTo(a.reputationScore);
-      if (byScore != 0) return byScore;
-      return a.pingMs.compareTo(b.pingMs);
-    });
+    selected.sort(byRepThenPing);
+
+    // Deterministic chip order: largest groups first, then name.
+    final groupEntries = byProtocol.entries.toList()
+      ..sort((a, b) {
+        final byCount = b.value.length.compareTo(a.value.length);
+        return byCount != 0 ? byCount : a.key.compareTo(b.key);
+      });
 
     if (!mounted) return;
     setState(() {
       _poolConfigs = selected.take(200).toList();
       _poolProtocolGroups = Map.fromEntries(
-        byProtocol.entries.map((e) => MapEntry(e.key, e.value.take(50).toList())),
+        groupEntries.map((e) => MapEntry(e.key, e.value.take(50).toList())),
       );
+      // A refresh may have removed the filtered protocol entirely.
+      if (_selectedPoolProtocol != null &&
+          (_poolProtocolGroups[_selectedPoolProtocol] ?? const []).isEmpty) {
+        _selectedPoolProtocol = null;
+      }
     });
   }
 
@@ -3456,8 +3470,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
                           runSpacing: 6,
                           children: [
                             FilterChip(
-                              label: const Text('All',
-                                  style: TextStyle(fontSize: 10)),
+                              label: Text('All (${_poolConfigs.length})',
+                                  style: const TextStyle(fontSize: 10)),
                               selected: _selectedPoolProtocol == null,
                               onSelected: (_) => setState(() =>
                                   _selectedPoolProtocol = null),
