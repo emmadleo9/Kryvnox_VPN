@@ -1680,10 +1680,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
         builder: (_, setSheetState) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height * 0.85,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                 const Text('Settings',
                     style: TextStyle(
                         fontSize: 20,
@@ -2727,29 +2730,30 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 16),
-                SegmentedButton<_ConnectionMode>(
-                  segments: const [
-                    ButtonSegment(
-                      value: _ConnectionMode.automatic,
-                      icon: Icon(Icons.auto_awesome),
-                      label: Text('Automatic'),
-                    ),
-                    ButtonSegment(
-                      value: _ConnectionMode.manual,
-                      icon: Icon(Icons.tune),
-                      label: Text('Manual'),
-                    ),
-                    ButtonSegment(
-                      value: _ConnectionMode.threeHop,
-                      icon: Icon(Icons.router),
-                      label: Text('3 Hop'),
-                    ),
-                  ],
-                  selected: {_connectionMode},
-                  onSelectionChanged: _busy || _connected
-                      ? null
-                      : (selection) => _setConnectionMode(selection.first),
-                ),
+                 SegmentedButton<_ConnectionMode>(
+                   segments: const [
+                     ButtonSegment(
+                       value: _ConnectionMode.automatic,
+                       label: Text('Automatic', style: TextStyle(fontSize: 12)),
+                     ),
+                     ButtonSegment(
+                       value: _ConnectionMode.manual,
+                       label: Text('Manual', style: TextStyle(fontSize: 12)),
+                     ),
+                     ButtonSegment(
+                       value: _ConnectionMode.threeHop,
+                       label: Text('3 Hop', style: TextStyle(fontSize: 12)),
+                     ),
+                   ],
+                   selected: {_connectionMode},
+                   onSelectionChanged: _busy || _connected
+                       ? null
+                       : (selection) => _setConnectionMode(selection.first),
+                   style: ButtonStyle(
+                     visualDensity: VisualDensity.compact,
+                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                   ),
+                 ),
                 const SizedBox(height: 8),
                 Text(
                   _connectionMode == _ConnectionMode.automatic

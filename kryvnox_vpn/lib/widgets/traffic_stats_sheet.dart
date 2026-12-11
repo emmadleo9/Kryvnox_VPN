@@ -70,9 +70,9 @@ class _TrafficStatsSheetState extends State<TrafficStatsSheet> {
         _append(_rxHistory, rxRate);
         _append(_txHistory, txRate);
       });
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
+     } catch (error) {
+       if (mounted) setState(() => _error = 'Connect first to see traffic.');
+     } finally {
       _sampling = false;
     }
   }
