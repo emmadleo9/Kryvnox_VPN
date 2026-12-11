@@ -191,8 +191,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
   @override
   void initState() {
     super.initState();
-    _init();
-    _consumeShortcutAction();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _init();
+      _consumeShortcutAction();
+    });
   }
 
   Future<void> _init() async {

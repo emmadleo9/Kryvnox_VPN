@@ -396,6 +396,20 @@ class VpnDaemonBridge {
       }
 
        try {
+         // Validate WireGuard config before connecting.
+         if (protocol.toLowerCase().trim() == 'wireguard') {
+           final lower = configText.toLowerCase();
+           if (!lower.contains('allowedips') ||
+               (!lower.contains('0.0.0.0/0') && !lower.contains('::/0'))) {
+             const message =
+                 'WireGuard config must include AllowedIPs = 0.0.0.0/0, ::/0 '
+                 'to route all traffic through the tunnel.';
+             _statusDetail = message;
+             onError?.call(message);
+             return false;
+           }
+         }
+
          final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
          if (!prepared) {
            const message = 'VPN permission was not granted';
@@ -414,8 +428,8 @@ class VpnDaemonBridge {
          final started = await _channel.invokeMethod<bool>('start', {
                'config': configText,
                'engine': protocol == 'singbox' ? 'singbox' : 'wireguard',
-               'killSwitch': StorageService.instance
-                   .getBoolPreference('kill_switch', defaultValue: true),
+         'killSwitch': StorageService.instance
+             .getBoolPreference('kill_switch', defaultValue: false),
                'ipv6Block': StorageService.instance
                    .getBoolPreference('ipv6_block', defaultValue: true),
                'doh': StorageService.instance
