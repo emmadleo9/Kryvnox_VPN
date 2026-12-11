@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- Allow cleartext for IP/geo lookup endpoints used for tunnel verification. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">ip-api.com</domain>
+        <domain includeSubdomains="true">icanhazip.com</domain>
+        <domain includeSubdomains="true">ident.me</domain>
+    </domain-config>
     <!-- Block all cleartext traffic by default. -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
-            <!-- Only system CAs: user-installed CAs (common MITM tooling)
-                 are not trusted for app traffic. -->
             <certificates src="system"/>
         </trust-anchors>
     </base-config>
