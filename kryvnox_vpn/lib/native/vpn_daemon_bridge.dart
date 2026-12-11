@@ -462,12 +462,15 @@ class VpnDaemonBridge {
            return false;
          }
 
-          // Capture pre-connect IP for verification.
-          String preConnectIp = 'Unknown';
-          try {
-            final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-            preConnectIp = ipData['ip'] ?? 'Unknown';
-          } catch (_) {}
+           // Capture pre-connect IP for verification.
+           String preConnectIp = 'Unknown';
+           try {
+             final ipData = await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+             preConnectIp = ipData['ip'] ?? 'Unknown';
+           } catch (_) {}
+           if (preConnectIp == 'Offline' || preConnectIp == 'Unknown') {
+             preConnectIp = await IpService.fetchEgressIpLiteral();
+           }
           _lastPreConnectIp = preConnectIp;
           _lastVerifiedEgressIp = 'Unknown';
 
@@ -499,15 +502,15 @@ class VpnDaemonBridge {
             _statusDetail = 'Verifying tunnel…';
             bool verified = false;
             final verifyDeadline =
-                DateTime.now().add(const Duration(seconds: 10));
-            for (int attempt = 0; attempt < 9; attempt++) {
+                DateTime.now().add(const Duration(seconds: 12));
+            for (int attempt = 0; attempt < 11; attempt++) {
               await Future.delayed(const Duration(seconds: 1));
               if (DateTime.now().isAfter(verifyDeadline)) break;
               try {
-                final ipData = await IpService.fetchCurrentIP(
-                        allowWhenDisconnected: true)
-                    .timeout(const Duration(seconds: 4));
-                final postIp = ipData['ip'] ?? 'Unknown';
+                // DNS-free literal check only: through a just-started
+                // tunnel, hostname endpoints hang on DNS and burned the
+                // whole verification budget before ever being reached.
+                final postIp = await IpService.fetchEgressIpLiteral();
                 if (postIp != 'Offline' &&
                     postIp != 'Unknown' &&
                     postIp != preConnectIp) {
@@ -518,18 +521,21 @@ class VpnDaemonBridge {
               } catch (_) {}
             }
 
-         if (!verified) {
-           // Tear down TUN — tunnel did not route traffic.
-           try {
-             await _channel.invokeMethod<bool>('stop') ?? false;
-           } catch (_) {}
+           if (!verified) {
+            // Tear down TUN — tunnel did not route traffic.
+            try {
+              await _channel.invokeMethod<bool>('stop') ?? false;
+            } catch (_) {}
+            // Let the TUN fully die before the next candidate captures its
+            // pre-connect IP / starts, or fetches race the dying tunnel.
+            await Future.delayed(const Duration(milliseconds: 800));
            _isConnected = false;
            _currentProtocol = '';
            final message = effectiveProtocol == 'singbox'
                ? 'sing-box tunnel failed to route traffic (egress IP unchanged '
-                   'after 15s; pre-connect IP: $preConnectIp). The server may '
+                   'after 12s; pre-connect IP: $preConnectIp). The server may '
                    'be unreachable or the config may be stale.'
-               : 'Tunnel failed to route traffic (IP unchanged after 10s). '
+                : 'Tunnel failed to route traffic (IP unchanged after 12s). '
                    'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
                    'DNS must be set, and kill switch may be blocking.';
            _statusDetail = message;

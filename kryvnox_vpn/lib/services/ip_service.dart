@@ -35,6 +35,30 @@ class IpService {
     return false;
   }
 
+  /// Egress IP by IP-literal URL only — no DNS involved. Used for tunnel
+  /// verification right after connect, when DNS through the brand-new
+  /// tunnel may not be ready: hostname lookups there hang for the full
+  /// timeout and produced false "IP unchanged" failures. Returns
+  /// 'Offline' on any failure.
+  static Future<String> fetchEgressIpLiteral({
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    try {
+      final res = await http
+          .get(Uri.parse('https://1.1.1.1/cdn-cgi/trace'))
+          .timeout(timeout);
+      if (res.statusCode == 200) {
+        for (final line in res.body.split('\n')) {
+          if (line.startsWith('ip=')) {
+            final ip = line.substring(3).trim();
+            if (ip.isNotEmpty) return ip;
+          }
+        }
+      }
+    } catch (_) {}
+    return 'Offline';
+  }
+
   /// Single source of truth for current public IP + country.
   ///
   /// Uses ipify.org for IP and ip-api.com for country/city. Both are free
