@@ -8,7 +8,6 @@ import 'package:http/http.dart' as http;
 /// services. Set [allowWhenDisconnected] explicitly (e.g. from a button the
 /// user taps) to permit a raw-IP lookup — it is never done silently.
 class IpService {
-  static const _ipifyUrl = 'https://api.ipify.org?format=json';
   /// Free IP geolocation without API key (ip-api.com allows unlimited
   /// non-commercial use with rate limiting ~45 requests/minute).
   static const _ipapiUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
@@ -48,14 +47,31 @@ class IpService {
       return {'ip': 'Offline', 'country': '-', 'city': '-'};
     }
 
-    String ip = 'Offline';
+    const timeout = Duration(seconds: 5);
 
-    // Try primary IP endpoint, then fallbacks.
+    // Fast path: ip-api.com returns IP + geo in a single response.
+    try {
+      final res = await http.get(Uri.parse(_ipapiUrl)).timeout(timeout);
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final ip = data['query']?.toString() ?? '';
+        if (data['status'] == 'success' && ip.isNotEmpty) {
+          return {
+            'ip': ip,
+            'country': data['country']?.toString() ?? '-',
+            'city': data['city']?.toString() ?? '-',
+          };
+        }
+      }
+    } catch (_) {
+      // Fall through to the IP-only endpoints below.
+    }
+
+    // Fallbacks: IP-only endpoints (ipify, icanhazip, ident.me).
+    String ip = 'Offline';
     for (final url in _fallbackIpUrls) {
       try {
-        final res = await http
-            .get(Uri.parse(url))
-            .timeout(const Duration(seconds: 8));
+        final res = await http.get(Uri.parse(url)).timeout(timeout);
         if (res.statusCode == 200) {
           final body = res.body.trim();
           if (url.contains('ipify')) {
@@ -71,30 +87,27 @@ class IpService {
       }
     }
 
-    if (ip == 'Offline' && !allowWhenDisconnected) {
+    if (ip == 'Offline') {
       return {'ip': ip, 'country': '-', 'city': '-'};
     }
 
+    // Geolocation for the fallback IP (best effort).
     String country = '-';
     String city = '-';
-
-    if (ip != 'Offline') {
-      // Try ip-api.com for geolocation; fall back to just the IP.
-      try {
-        final apiRes = await http
-            .get(Uri.parse('$_ipapiUrl&query=$ip'))
-            .timeout(const Duration(seconds: 8));
-        if (apiRes.statusCode == 200) {
-          final apiData = jsonDecode(apiRes.body);
-          if (apiData['status'] == 'success') {
-            country = apiData['country']?.toString() ?? '-';
-            city = apiData['city']?.toString() ?? '-';
-          }
+    try {
+      final apiRes = await http
+          .get(Uri.parse('$_ipapiUrl&query=$ip'))
+          .timeout(timeout);
+      if (apiRes.statusCode == 200) {
+        final apiData = jsonDecode(apiRes.body);
+        if (apiData['status'] == 'success') {
+          country = apiData['country']?.toString() ?? '-';
+          city = apiData['city']?.toString() ?? '-';
         }
-      } catch (_) {
-        country = '-';
-        city = '-';
       }
+    } catch (_) {
+      country = '-';
+      city = '-';
     }
 
     return {'ip': ip, 'country': country, 'city': city};

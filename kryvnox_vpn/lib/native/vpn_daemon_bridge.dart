@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../models/vpn_config.dart';
+import '../services/app_settings.dart';
 import '../services/ip_service.dart';
 import '../services/singbox_config_builder.dart';
 import '../services/storage_service.dart';
@@ -43,6 +44,8 @@ class VpnDaemonBridge {
   bool _isConnected = false;
   String _currentProtocol = '';
   String _statusDetail = '';
+  String _lastPreConnectIp = 'Unknown';
+  String _lastVerifiedEgressIp = 'Unknown';
 
   // Callbacks
   Function(bool connected)? onConnectionChanged;
@@ -52,6 +55,14 @@ class VpnDaemonBridge {
   bool get isConnected => _isConnected;
   String get currentProtocol => _currentProtocol;
   String get statusDetail => _statusDetail;
+
+  /// Real (non-tunnel) IP captured immediately before the current tunnel
+  /// started; 'Unknown' when disconnected or never captured (desktop path).
+  String get preConnectIp => _isConnected ? _lastPreConnectIp : 'Unknown';
+
+  /// Egress IP verified through the tunnel at connect time.
+  String get verifiedEgressIp =>
+      _isConnected ? _lastVerifiedEgressIp : 'Unknown';
 
   Future<Map<String, int>> getTrafficStats() async {
     if (Platform.isAndroid) {
@@ -392,18 +403,46 @@ class VpnDaemonBridge {
   /// Connect to a tunnel engine (Android VpnService or Windows sing-box daemon).
   Future<bool> connect(String protocol, String configText) async {
     if (Platform.isAndroid) {
-      if (protocol != 'wireguard' && protocol != 'singbox') {
-        const message =
-            'Android supports manual WireGuard or a compiled sing-box gateway';
-        _statusDetail = message;
-        onError?.call(message);
-        return false;
+      var effectiveProtocol = protocol.toLowerCase().trim();
+      var effectiveConfig = configText;
+      if (effectiveProtocol != 'wireguard' && effectiveProtocol != 'singbox') {
+        // Proxy protocols (trojan/vless/vmess/shadowsocks/...) have no
+        // native Android engine of their own: encode them as a sing-box
+        // single-hop JSON and run them through the libbox VpnService,
+        // exactly like the desktop path below. Truly unsupported
+        // protocols fail here with the real encode error.
+        try {
+          final builder = SingBoxConfigBuilder();
+          final rules = AppSettings.instance.splitTunnel;
+          builder.splitTunnelBypass = [
+            for (final pkg in rules.bypass)
+              if (pkg != 'dev.kryvnox.vpn') pkg,
+          ];
+          builder.splitTunnelOnly = rules.only;
+          effectiveConfig = builder.encodeSingleHop(
+            VpnConfig(
+              id: 'single_$effectiveProtocol',
+              name: 'Single Hop',
+              protocol: effectiveProtocol,
+              country: 'Unknown',
+              rawConfig: configText,
+              lastSeen: DateTime.now(),
+            ),
+          );
+          effectiveProtocol = 'singbox';
+        } catch (error) {
+          final message =
+              'Protocol "$protocol" is not supported on Android: $error';
+          _statusDetail = message;
+          onError?.call(message);
+          return false;
+        }
       }
 
        try {
          // Validate WireGuard config before connecting.
-         if (protocol.toLowerCase().trim() == 'wireguard') {
-           final lower = configText.toLowerCase();
+         if (effectiveProtocol == 'wireguard') {
+           final lower = effectiveConfig.toLowerCase();
            if (!lower.contains('allowedips') ||
                (!lower.contains('0.0.0.0/0') && !lower.contains('::/0'))) {
              const message =
@@ -431,8 +470,8 @@ class VpnDaemonBridge {
          } catch (_) {}
 
          final started = await _channel.invokeMethod<bool>('start', {
-               'config': configText,
-               'engine': protocol == 'singbox' ? 'singbox' : 'wireguard',
+               'config': effectiveConfig,
+               'engine': effectiveProtocol == 'singbox' ? 'singbox' : 'wireguard',
          'killSwitch': StorageService.instance
              .getBoolPreference('kill_switch', defaultValue: false),
                'ipv6Block': StorageService.instance
@@ -442,7 +481,9 @@ class VpnDaemonBridge {
              }) ??
              false;
          if (!started) {
-           const message = 'Unable to start the WireGuard tunnel';
+           final message = effectiveProtocol == 'singbox'
+               ? 'Unable to start the sing-box tunnel (see logcat KryvnoxVpnService/KryvnoxLibbox)'
+               : 'Unable to start the WireGuard tunnel';
            _statusDetail = message;
            onError?.call(message);
            return false;
@@ -472,10 +513,13 @@ class VpnDaemonBridge {
            } catch (_) {}
            _isConnected = false;
            _currentProtocol = '';
-           const message =
-               'Tunnel failed to route traffic (IP unchanged after 15s). '
-               'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
-               'DNS must be set, and kill switch may be blocking.';
+           final message = effectiveProtocol == 'singbox'
+               ? 'sing-box tunnel failed to route traffic (egress IP unchanged '
+                   'after 15s; pre-connect IP: $preConnectIp). The server may '
+                   'be unreachable or the config may be stale.'
+               : 'Tunnel failed to route traffic (IP unchanged after 15s). '
+                   'Check WireGuard config: AllowedIPs must include 0.0.0.0/0, '
+                   'DNS must be set, and kill switch may be blocking.';
            _statusDetail = message;
            onError?.call(message);
            onConnectionChanged?.call(false);
@@ -483,9 +527,9 @@ class VpnDaemonBridge {
          }
 
          _isConnected = true;
-         _currentProtocol = protocol;
-         _statusDetail = protocol == 'singbox'
-             ? 'sing-box tunnel started; peer reachability verified'
+         _currentProtocol = effectiveProtocol;
+         _statusDetail = effectiveProtocol == 'singbox'
+             ? 'sing-box tunnel started; egress IP verified through tunnel'
              : 'WireGuard tunnel started; IP verified through tunnel';
          onConnectionChanged?.call(true);
          return true;

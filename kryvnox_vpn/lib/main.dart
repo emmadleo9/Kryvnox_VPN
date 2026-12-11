@@ -147,6 +147,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   String _country = '-';
   String _city = '-';
   String _poolStatus = '';
+
+  /// Per-config connect attempt log (real encode/tunnel errors), shown
+  /// under the status text. Cleared on new attempts, disconnect, and
+  /// mode switches.
+  final List<String> _attemptLog = [];
   String _preset = 'BROWSE';
   bool _killSwitch = true;
   bool _doh = true;
@@ -246,6 +251,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
               _autoState = _poolReadyState;
             }
           });
+          // Show the real IP again now that the tunnel is down.
+          unawaited(_fetchCurrentIp());
         }
       });
     };
@@ -387,6 +394,20 @@ class _ConnectScreenState extends State<ConnectScreen> {
       await _loadPoolConfigs();
       if (mounted) {
         setState(() => _autoState = _poolReadyState);
+      }
+      // Seed the IP card with the last fetched result so it never shows
+      // "Checking…/Offline" while the fresh lookup runs.
+      final cachedIp = StorageService.instance.getPreference('ip_cache_ip');
+      if (cachedIp.isNotEmpty && mounted) {
+        final cachedCountry =
+            StorageService.instance.getPreference('ip_cache_country');
+        final cachedCity =
+            StorageService.instance.getPreference('ip_cache_city');
+        setState(() {
+          _ip = cachedIp;
+          if (cachedCountry.isNotEmpty) _country = cachedCountry;
+          if (cachedCity.isNotEmpty) _city = cachedCity;
+        });
       }
       if (_connectionMode == _ConnectionMode.automatic && _pool.isStale) {
         unawaited(_fetchFreePool(background: true));
@@ -610,6 +631,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _ip = 'Offline';
       _country = '--';
       _city = '--';
+      unawaited(_fetchCurrentIp());
       return;
     }
 
@@ -645,40 +667,51 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _city = '--';
       });
     }
+    // Show the real IP on the card if reconnect did not happen.
+    if (!_connected) unawaited(_fetchCurrentIp());
   }
 
+  /// Refreshes the IP card. Works connected (shows tunnel egress) and
+  /// disconnected (shows the real IP — the card is user-visible, so the
+  /// explicit allowWhenDisconnected opt-in applies). Successful results
+  /// are cached to preferences and survive restarts; failures keep the
+  /// last known/cached values instead of blanking to Offline.
   Future<void> _fetchCurrentIp() async {
-    if (!_connected) return;
     try {
-      final data = await IpService.fetchCurrentIP();
+      final data =
+          await IpService.fetchCurrentIP(allowWhenDisconnected: true);
       if (!mounted) return;
-      final ip = data['ip'] ?? 'Offline';
-      if (ip == 'Offline') {
+      final ip = (data['ip'] ?? '').trim();
+      if (ip.isEmpty || ip == 'Offline' || ip == 'Unknown') {
         _ipFetchFailures++;
-        if (_ipFetchFailures >= 2) {
+        if (_ip == 'Checking…' && _ipFetchFailures >= 2) {
           setState(() {
-            _ip = 'IP: Fetching…';
+            _ip = 'Unknown';
             _country = '--';
             _city = '--';
-          });
-        } else {
-          setState(() {
-            _ip = 'Offline';
-            _country = '-';
-            _city = '-';
           });
         }
         return;
       }
       _ipFetchFailures = 0;
+      final country = data['country'] ?? '-';
+      final city = data['city'] ?? '-';
+      unawaited(StorageService.instance.setPreference('ip_cache_ip', ip));
+      if (country != '-' && country.isNotEmpty) {
+        unawaited(
+            StorageService.instance.setPreference('ip_cache_country', country));
+      }
+      if (city != '-' && city.isNotEmpty) {
+        unawaited(StorageService.instance.setPreference('ip_cache_city', city));
+      }
       setState(() {
         _ip = ip;
-        _country = data['country'] ?? '-';
-        _city = data['city'] ?? '-';
+        _country = country;
+        _city = city;
       });
       // Sticky IP: remember the egress IP and its 30-minute expiry so the
       // same IP/gateway is reused on rotation/reconnect while active.
-      if (_stickyIp) {
+      if (_stickyIp && _connected) {
         final expiry = DateTime.now().add(_stickyIpTtl);
         _stickyIpLastIp = ip;
         _stickyIpExpiry = expiry;
@@ -690,9 +723,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (_) {
       _ipFetchFailures++;
       if (!mounted) return;
-      if (_ipFetchFailures >= 2) {
+      if (_ip == 'Checking…' && _ipFetchFailures >= 2) {
         setState(() {
-          _ip = 'IP: Fetching…';
+          _ip = 'Unknown';
           _country = '--';
           _city = '--';
         });
@@ -745,6 +778,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// the next one (the v1.5.0 repro). Manual connect flow is untouched.
   void _resetConnectionUi({String status = ''}) {
     _statusDetail = status;
+    _attemptLog.clear();
     _ip = 'Offline';
     _country = '--';
     _city = '--';
@@ -784,6 +818,146 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   void _showPoolDebug() => PoolDebugSheet.show(context, _pool);
 
+  void _logAttempt(String line) {
+    if (!mounted) return;
+    setState(() {
+      _attemptLog.add(line);
+      if (_attemptLog.length > 40) _attemptLog.removeAt(0);
+    });
+  }
+
+  /// Split-tunnel bypass for sing-box builders, minus our own package:
+  /// the app's own IP-verification lookups must travel through the TUN
+  /// or the egress-IP check can never pass.
+  List<String> get _singBoxBypass => [
+        for (final pkg in _effectiveBypass)
+          if (pkg != 'dev.kryvnox.vpn') pkg,
+      ];
+
+  String _encodeSingleHopFor(VpnConfig config) {
+    _singBoxConfigBuilder.splitTunnelBypass = _singBoxBypass;
+    _singBoxConfigBuilder.splitTunnelOnly =
+        AppSettings.instance.splitTunnel.only;
+    return _singBoxConfigBuilder.encodeSingleHop(config);
+  }
+
+  static const _singleHopProtocols = {
+    'trojan',
+    'shadowsocks',
+    'shadowsocks2022',
+    'shadowsocks_2022',
+    'vless',
+    'vmess',
+    'hysteria2',
+    'hy2',
+    'tuic',
+    'anytls',
+    'shadowtls',
+    'openvpn',
+  };
+
+  static int _singleHopProtocolRank(String protocol) {
+    switch (protocol.toLowerCase()) {
+      case 'trojan':
+        return 0;
+      case 'shadowsocks':
+      case 'shadowsocks2022':
+      case 'shadowsocks_2022':
+        return 1;
+      case 'vless':
+        return 2;
+      case 'vmess':
+        return 3;
+      case 'hysteria2':
+      case 'hy2':
+        return 4;
+      default:
+        return 5;
+    }
+  }
+
+  /// Best reachable sing-box single-hop candidates: latency-tested
+  /// configs first (lowest ping wins), protocol preference as tie-break.
+  List<VpnConfig> _singleHopCandidates() {
+    final candidates = _pool
+        .getAllConfigs()
+        .where((c) => _singleHopProtocols.contains(c.protocol.toLowerCase()))
+        .toList();
+    candidates.sort((a, b) {
+      final aPing = a.pingMs == 0 ? 1 << 30 : a.pingMs;
+      final bPing = b.pingMs == 0 ? 1 << 30 : b.pingMs;
+      final byPing = aPing.compareTo(bPing);
+      if (byPing != 0) return byPing;
+      final byRank = _singleHopProtocolRank(a.protocol)
+          .compareTo(_singleHopProtocolRank(b.protocol));
+      if (byRank != 0) return byRank;
+      return b.reputationScore.compareTo(a.reputationScore);
+    });
+    return candidates;
+  }
+
+  /// Tries up to [maxCandidates] sing-box single-hop configs in order:
+  /// encode outbound JSON -> start TUN via libbox -> bridge verifies the
+  /// egress IP changes within 15s. Failures are logged per config.
+  /// Returns true once connected.
+  Future<bool> _trySingleHopConnects({int maxCandidates = 5}) async {
+    final candidates = _singleHopCandidates().take(maxCandidates).toList();
+    if (candidates.isEmpty) {
+      _logAttempt(
+          'No sing-box single-hop candidates in pool (need Trojan/VLESS/VMess/Shadowsocks/Hysteria2/OpenVPN…).');
+      return false;
+    }
+    var index = 0;
+    for (final config in candidates) {
+      index++;
+      if (!mounted) return false;
+      final label =
+          '${config.protocol.toUpperCase()} ${config.country}'
+          '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
+      setState(() => _statusDetail = 'Connecting single-hop via $label…');
+
+      final String json;
+      try {
+        json = _encodeSingleHopFor(config);
+      } catch (error) {
+        _logAttempt('$label: encode failed: $error');
+        continue;
+      }
+
+      _lastConnectProtocol = 'singbox';
+      _lastConnectConfig = json;
+      bool success;
+      try {
+        success = await _daemon.connect('singbox', json);
+      } catch (error) {
+        _logAttempt('$label: $error');
+        continue;
+      }
+      if (!mounted) return false;
+      if (success) {
+        await _fetchCurrentIp();
+        if (!mounted) return true;
+        setState(() {
+          _autoState = _AutoState.connected;
+          _stateText = 'Connected';
+          if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
+            _ip = 'Connected';
+          }
+          if (_country == '--' || _country == '-') {
+            _country = config.country;
+          }
+          _statusDetail = '${config.protocol.toUpperCase()} 1-hop connected via sing-box';
+        });
+        _logAttempt('Connected: $label');
+        IpService.tunnelUp = true;
+        return true;
+      }
+      _logAttempt(
+          '$label: ${_daemon.statusDetail.isNotEmpty ? _daemon.statusDetail : 'tunnel failed'}');
+    }
+    return false;
+  }
+
   String _countryFlag(String country) {
     const flags = {
       'pk': '🇵🇰', 'ae': '🇦🇪', 'sg': '🇸🇬', 'us': '🇺🇸', 'gb': '🇬🇧',
@@ -805,31 +979,68 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final config = _selectedPoolConfig!;
     setState(() {
       _busy = true;
+      _attemptLog.clear();
       _statusDetail = 'Connecting via ${config.protocol.toUpperCase()}…';
     });
     try {
-      final success = await _daemon.connect(
-          config.protocol, config.rawConfig);
+      final String protocol;
+      final String connectConfig;
+      if (config.protocol.toLowerCase() == 'wireguard') {
+        // Native WireGuard engine (manual-grade path, unchanged).
+        protocol = 'wireguard';
+        connectConfig = config.rawConfig;
+      } else {
+        // sing-box single-hop through libbox; the bridge verifies the
+        // egress IP changes within 15s before reporting success.
+        try {
+          connectConfig = _encodeSingleHopFor(config);
+        } catch (error) {
+          _logAttempt(
+              'Encode failed for ${config.protocol.toUpperCase()} ${config.country}: $error');
+          if (mounted) {
+            setState(() => _statusDetail =
+                'Config error: $error (see log below)');
+          }
+          return;
+        }
+        protocol = 'singbox';
+      }
+      _lastConnectProtocol = protocol;
+      _lastConnectConfig = connectConfig;
+      final success = await _daemon.connect(protocol, connectConfig);
       if (success && mounted) {
         await Future.delayed(const Duration(seconds: 3));
         await _fetchCurrentIp();
         if (!mounted) return;
         setState(() {
-          _ip = 'Connected';
-          _country = config.country;
+          _autoState = _AutoState.connected;
+          _stateText = 'Connected';
+          if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
+            _ip = 'Connected';
+          }
+          if (_country == '--' || _country == '-') {
+            _country = config.country;
+          }
           _statusDetail = '${config.protocol.toUpperCase()} connected';
         });
+        IpService.tunnelUp = true;
       } else {
+        _logAttempt(
+            '${config.protocol.toUpperCase()} ${config.country}: ${_daemon.statusDetail.isNotEmpty ? _daemon.statusDetail : 'tunnel failed'}');
         if (mounted) {
           setState(() => _statusDetail =
-              'Connect failed: ${_daemon.statusDetail}');
+              'Connect failed: ${_daemon.statusDetail} (see log below)');
         }
       }
     } catch (e) {
+      _logAttempt('${config.protocol.toUpperCase()} ${config.country}: $e');
       if (!mounted) return;
       setState(() => _statusDetail = 'Connect failed: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        if (!_connected) unawaited(_fetchCurrentIp());
+      }
     }
   }
 
@@ -981,6 +1192,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final stopwatch = Stopwatch()..start();
     setState(() {
       _busy = true;
+      _attemptLog.clear();
       _ip = 'Offline';
       _country = '--';
       _city = '--';
@@ -1062,11 +1274,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
 
       if (!threeHopPossible && _preset != 'WATCH') {
+        // No 3-hop route can be planned (e.g. pool has no WireGuard/
+        // OpenVPN entry). Automatic mode still connects: sing-box
+        // single-hop over the best Trojan/VLESS/VMess/Shadowsocks config.
         if (mounted) {
           setState(() => _statusDetail =
-              '3-hop unavailable, using 1-hop fallback');
+              'No 3-hop route available — connecting single-hop via sing-box…');
         }
-        // Try 1-hop WireGuard if available
+        if (await _trySingleHopConnects()) return;
+
+        // Native WireGuard 1-hop as a last resort when the pool has any.
         final wgConfigs = configsAfterRefresh
             .where((c) => c.protocol == 'wireguard')
             .toList();
@@ -1089,10 +1306,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
             });
             return;
           }
+          _logAttempt(
+              'WireGuard ${wgConfig.country}: ${_daemon.statusDetail}');
         }
         if (mounted) {
-          setState(() => _statusDetail =
-              '3-hop unavailable, no 1-hop WireGuard available either');
+          setState(() => _setAutoState(_AutoState.error,
+              status:
+                  'Could not connect — no single-hop sing-box config worked. See log below.'));
         }
         return;
       }
@@ -1104,8 +1324,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (refreshed) {
           if (mounted) {
             setState(() => _statusDetail =
-                '3-hop unavailable after refresh, using 1-hop');
+                'Connecting single-hop via sing-box…');
           }
+          if (await _trySingleHopConnects()) return;
           final wgConfigs = configsAfterRefresh
               .where((c) => c.protocol == 'wireguard')
               .toList();
@@ -1125,15 +1346,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _ip = 'Connected';
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
-              _autoState = _AutoState.connected;
-              _stateText = 'Connected';
+                _autoState = _AutoState.connected;
+                _stateText = 'Connected';
               });
               return;
             }
+            _logAttempt(
+                'WireGuard ${wgConfig.country}: ${_daemon.statusDetail}');
           }
           if (mounted) {
-            setState(() => _statusDetail =
-                '3-hop unavailable, no WireGuard fallback');
+            setState(() => _setAutoState(_AutoState.error,
+                status:
+                    'Could not connect — no single-hop sing-box config worked. See log below.'));
           }
           return;
         }
@@ -1147,8 +1371,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
         } on GatewayPlanningException {
           if (mounted) {
             setState(() => _statusDetail =
-                '3-hop unavailable, using 1-hop fallback');
+                'Connecting single-hop via sing-box…');
           }
+          if (await _trySingleHopConnects()) return;
           final wgConfigs = _pool.getAllConfigs()
               .where((c) => c.protocol == 'wireguard')
               .toList();
@@ -1168,15 +1393,18 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _ip = 'Connected';
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
-              _autoState = _AutoState.connected;
-              _stateText = 'Connected';
+                _autoState = _AutoState.connected;
+                _stateText = 'Connected';
               });
               return;
             }
+            _logAttempt(
+                'WireGuard ${wgConfig.country}: ${_daemon.statusDetail}');
           }
           if (mounted) {
-            setState(() => _statusDetail =
-                '3-hop unavailable, no WireGuard fallback');
+            setState(() => _setAutoState(_AutoState.error,
+                status:
+                    'Could not connect — no single-hop sing-box config worked. See log below.'));
           }
           return;
         }
@@ -1203,6 +1431,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 );
         } on GatewayPlanningException catch (error) {
           lastFailure = error.message;
+          _logAttempt('Route planning: ${error.message}');
           if (mounted) {
             setState(() => _statusDetail = lastFailure);
           }
@@ -1223,6 +1452,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           lastFailure = _daemon.statusDetail.isEmpty
               ? 'Android did not start the tunnel.'
               : _daemon.statusDetail;
+          _logAttempt('Route $attempt: $lastFailure');
           continue;
         }
 
@@ -1273,6 +1503,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
       }
 
+      // Gateway attempts exhausted: fall back to sing-box single-hop
+      // (skipped for the explicit multi-hop WATCH/GHOST presets).
+      if (_preset != 'WATCH' && _preset != 'GHOST') {
+        if (await _trySingleHopConnects()) return;
+      }
+
       if (mounted) {
         setState(() => _setAutoState(_AutoState.error,
             status:
@@ -1295,6 +1531,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
             if (!_connected) _stateText = 'Disconnected';
           }
         });
+        // Restore the real IP on the card when not connected.
+        if (!_connected) unawaited(_fetchCurrentIp());
       }
     }
   }
@@ -2507,6 +2745,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
           // "Connecting…" text or IP from the finished session.
           if (!_connected) _resetConnectionUi();
         });
+        // Show the real (non-tunnel) IP on the card again.
+        if (!_connected) unawaited(_fetchCurrentIp());
       }
     }
   }
@@ -3069,6 +3309,27 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       style:
                           const TextStyle(fontSize: 12, color: Colors.white38)),
                 ],
+                if (_attemptLog.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D1319),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white12),
+                    ),
+                    child: Text(
+                      _attemptLog
+                          .skip(_attemptLog.length > 8
+                              ? _attemptLog.length - 8
+                              : 0)
+                          .join('\n'),
+                      style: const TextStyle(
+                          fontSize: 10, color: Colors.white54),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 24),
                 GestureDetector(
                   onTap: _busy
@@ -3343,14 +3604,38 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   ),
                 ],
                 if (_connectionMode == _ConnectionMode.automatic ||
-                    _connectionMode == _ConnectionMode.threeHop)
+                    _connectionMode == _ConnectionMode.threeHop) ...[
                   OutlinedButton.icon(
-                    onPressed: _busy ? null : _fetchFreePool,
-                    icon: const Icon(Icons.cloud_download, color: kBrandCyan),
-                    label: const Text('Refresh public configs',
+                    // While fetching, the button becomes Cancel (spinner +
+                    // tap-to-cancel kills the pool isolate); otherwise it
+                    // is disabled whenever the UI is busy.
+                    onPressed: _pool.isRefreshing
+                        ? _cancelPoolRefresh
+                        : (_busy ? null : () => _fetchFreePool()),
+                    icon: _pool.isRefreshing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: kBrandCyan),
+                          )
+                        : const Icon(Icons.cloud_download, color: kBrandCyan),
+                    label: Text(
+                        _pool.isRefreshing
+                            ? 'Cancel refresh'
+                            : 'Refresh public configs',
+                        style: const TextStyle(color: Colors.white70)),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _busy && !_pool.isRefreshing
+                        ? null
+                        : _showPoolDebug,
+                    icon: const Icon(Icons.bug_report, color: kBrandCyan),
+                    label: const Text('Pool debug',
                         style: TextStyle(color: Colors.white70)),
-                  )
-                else
+                  ),
+                ] else
                   OutlinedButton.icon(
                     onPressed: _busy ? null : _showPasteSheet,
                     icon: const Icon(Icons.edit_note, color: kBrandCyan),
