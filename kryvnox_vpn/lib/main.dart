@@ -2457,10 +2457,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() => _statusDetail = 'All data cleared.');
 
     // Reset local state after clearing
+    _pool.invalidateCache();
     setState(() {
       _ip = 'Offline';
       _country = '--';
       _city = '--';
+      _autoState = _AutoState.idle;
       _poolConfigs = [];
       _poolProtocolGroups = {};
       _selectedPoolConfig = null;
@@ -2498,7 +2500,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (e) {
       if (mounted) setState(() => _statusDetail = 'Disconnect failed: $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          // Always land on a clean Disconnected state: no stale
+          // "Connecting…" text or IP from the finished session.
+          if (!_connected) _resetConnectionUi();
+        });
+      }
     }
   }
 
@@ -3107,7 +3116,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       label: const Text('Leak test'),
                     ),
                     OutlinedButton.icon(
-                      onPressed: _toggleRotation,
+                      // Rotation is only enabled for a live Automatic
+                      // session with a ready pool (guarded again inside
+                      // _toggleRotation).
+                      onPressed: (_connected &&
+                              _connectionMode ==
+                                  _ConnectionMode.automatic &&
+                              _poolConfigs.isNotEmpty)
+                          ? _toggleRotation
+                          : null,
                       icon: Icon(
                         _rotationPaused ? Icons.play_arrow : Icons.pause,
                         color: kBrandPink,
