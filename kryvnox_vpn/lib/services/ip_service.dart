@@ -12,7 +12,7 @@ class IpService {
   /// Free IP geolocation without API key (ip-api.com allows unlimited
   /// non-commercial use with rate limiting ~45 requests/minute).
   static const _ipapiUrl = 'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
-  static const _dnsLeakUrl = 'https://dnsleaktest.com/json';
+  static const _dnsLeakUrl = 'https://ip-api.com/json';
 
   /// Fallback IP endpoints used when the primary is rate-limited or down.
   static const _fallbackIpUrls = [
@@ -116,11 +116,11 @@ class IpService {
       final res = await http
           .get(Uri.parse(_dnsLeakUrl))
           .timeout(const Duration(seconds: 10));
-      final data = jsonDecode(res.body);
-      return {
-        'dns_ip': data['ip']?.toString() ?? 'Unknown',
-        'dns_country': data['country_name']?.toString() ?? 'Unknown',
-      };
+       final data = jsonDecode(res.body);
+       return {
+         'dns_ip': data['query']?.toString() ?? 'Unknown',
+         'dns_country': data['country']?.toString() ?? 'Unknown',
+       };
     } catch (_) {
       return {'dns_ip': 'Offline', 'dns_country': '-'};
     }
