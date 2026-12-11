@@ -67,9 +67,29 @@ class IpService {
       // Fall through to the IP-only endpoints below.
     }
 
-    // Fallbacks: IP-only endpoints (ipify, icanhazip, ident.me).
+    // IP-literal fallback (no DNS required): Cloudflare's trace endpoint
+    // by address. Egress verification right after a tunnel starts must
+    // not depend on DNS through the brand-new tunnel being ready yet —
+    // hostname lookups there were the false "IP unchanged" failures.
     String ip = 'Offline';
-    for (final url in _fallbackIpUrls) {
+    try {
+      final res = await http
+          .get(Uri.parse('https://1.1.1.1/cdn-cgi/trace'))
+          .timeout(timeout);
+      if (res.statusCode == 200) {
+        for (final line in res.body.split('\n')) {
+          if (line.startsWith('ip=')) {
+            ip = line.substring(3).trim();
+            break;
+          }
+        }
+      }
+    } catch (_) {
+      // Fall through to the hostname endpoints below.
+    }
+
+    // Fallbacks: IP-only endpoints (ipify, icanhazip, ident.me).
+    if (ip == 'Offline') for (final url in _fallbackIpUrls) {
       try {
         final res = await http.get(Uri.parse(url)).timeout(timeout);
         if (res.statusCode == 200) {

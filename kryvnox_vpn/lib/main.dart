@@ -914,16 +914,32 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// encode outbound JSON -> start TUN via libbox -> bridge verifies the
   /// egress IP changes within 15s. Failures are logged per config.
   /// Returns true once connected.
-  Future<bool> _trySingleHopConnects({int maxCandidates = 5}) async {
-    final candidates = _singleHopCandidates().take(maxCandidates).toList();
+  Future<bool> _trySingleHopConnects(
+      {int maxCandidates = 5, bool allowPoolRefreshRetry = true}) async {
+    return _trySingleHopCandidates(
+      maxCandidates: maxCandidates,
+      allowPoolRefreshRetry: allowPoolRefreshRetry,
+      attemptedIds: <String>{},
+    );
+  }
+
+  Future<bool> _trySingleHopCandidates({
+    required int maxCandidates,
+    required bool allowPoolRefreshRetry,
+    required Set<String> attemptedIds,
+  }) async {
+    final candidates = _singleHopCandidates()
+        .where((c) => !attemptedIds.contains(c.id))
+        .take(maxCandidates)
+        .toList();
     if (candidates.isEmpty) {
       _logAttempt(
           'No sing-box single-hop candidates in pool (need Trojan/VLESS/VMess/Shadowsocks/Hysteria2/OpenVPN…).');
-      return false;
     }
     var index = 0;
     for (final config in candidates) {
       index++;
+      attemptedIds.add(config.id);
       if (!mounted) return false;
       final label =
           '${config.protocol.toUpperCase()} ${config.country}'
@@ -968,6 +984,23 @@ class _ConnectScreenState extends State<ConnectScreen> {
       }
       _logAttempt(
           '$label: ${_daemon.statusDetail.isNotEmpty ? _daemon.statusDetail : 'tunnel failed'}');
+    }
+    if (!mounted) return false;
+    // Free-pool servers churn fast: a cached candidate that TCP-probed
+    // alive an hour ago is often dead now. Refresh once and try the next
+    // fresh batch instead of giving up on a stale cache.
+    if (allowPoolRefreshRetry) {
+      _logAttempt(
+          'All single-hop candidates failed — refreshing pool and retrying with fresh configs…');
+      setState(() =>
+          _statusDetail = 'Refreshing public configs and retrying…');
+      await _fetchFreePool(background: true);
+      if (!mounted) return false;
+      return _trySingleHopCandidates(
+        maxCandidates: maxCandidates,
+        allowPoolRefreshRetry: false,
+        attemptedIds: attemptedIds,
+      );
     }
     return false;
   }
