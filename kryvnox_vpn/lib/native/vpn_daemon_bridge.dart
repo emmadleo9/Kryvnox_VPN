@@ -464,15 +464,37 @@ class VpnDaemonBridge {
           return false;
         }
 
-        // Capture pre-connect IP for verification.
+        // Capture pre-connect IP for verification. Literal-IP first
+        // (fast, DNS-free, retrying while a previous candidate's TUN
+        // dies); the hostname multi-fallback path is only a last resort
+        // — on a flaky link it burned 5s timeouts for ~30s and left the
+        // baseline 'Offline', which also risks accepting a leaked real
+        // IP as "verified" when no baseline is known.
         String preConnectIp = 'Unknown';
-        try {
-          final ipData =
-              await IpService.fetchCurrentIP(allowWhenDisconnected: true);
-          preConnectIp = ipData['ip'] ?? 'Unknown';
-        } catch (_) {}
+        for (int attempt = 0; attempt < 3; attempt++) {
+          preConnectIp = await IpService.fetchEgressIpLiteral(
+              timeout: const Duration(seconds: 3));
+          if (preConnectIp != 'Offline' && preConnectIp != 'Unknown') {
+            break;
+          }
+          await Future.delayed(const Duration(seconds: 1));
+        }
         if (preConnectIp == 'Offline' || preConnectIp == 'Unknown') {
-          preConnectIp = await IpService.fetchEgressIpLiteral();
+          try {
+            final ipData =
+                await IpService.fetchCurrentIP(allowWhenDisconnected: true);
+            preConnectIp = ipData['ip'] ?? 'Unknown';
+          } catch (_) {}
+        }
+        String? baselineIp =
+            (preConnectIp != 'Offline' && preConnectIp != 'Unknown')
+                ? preConnectIp
+                : null;
+        if (baselineIp == null) {
+          final cached = StorageService.instance.getPreference('ip_cache_ip');
+          if (cached.isNotEmpty && cached != 'Offline') {
+            baselineIp = cached;
+          }
         }
         _lastPreConnectIp = preConnectIp;
         _lastVerifiedEgressIp = 'Unknown';
@@ -516,7 +538,7 @@ class VpnDaemonBridge {
             final postIp = await IpService.fetchEgressIpLiteral();
             if (postIp != 'Offline' &&
                 postIp != 'Unknown' &&
-                postIp != preConnectIp) {
+                (baselineIp == null || postIp != baselineIp)) {
               verified = true;
               _lastVerifiedEgressIp = postIp;
               break;

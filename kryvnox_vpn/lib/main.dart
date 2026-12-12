@@ -954,7 +954,22 @@ class _ConnectScreenState extends State<ConnectScreen> {
         .toList()
       ..sort(byRankThenReputation);
 
-    return [...wireGuards, ...testedSingBox, ...openVpns, ...untestedSingBox];
+    // Front-load a guaranteed mix (WireGuard + tested proxies + OpenVPN)
+    // so the buckets behind a large tested-proxy list are still tried
+    // within the first round; remainders follow in bucket order and are
+    // reached by the refresh-retry round.
+    final front = [
+      ...wireGuards.take(4),
+      ...testedSingBox.take(5),
+      ...openVpns.take(3),
+    ];
+    final rest = [
+      ...wireGuards.skip(4),
+      ...testedSingBox.skip(5),
+      ...openVpns.skip(3),
+      ...untestedSingBox,
+    ];
+    return [...front, ...rest];
   }
 
   /// Tries up to [maxCandidates] single-hop configs in order:
