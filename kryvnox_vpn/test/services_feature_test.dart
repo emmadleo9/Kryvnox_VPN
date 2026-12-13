@@ -85,7 +85,10 @@ void main() {
     test('lastUsed defaults to createdAt', () {
       final now = DateTime.now();
       final p = AppProfile(
-          id: 'a', name: 'a', protocol: 'wireguard', rawConfig: 'x',
+          id: 'a',
+          name: 'a',
+          protocol: 'wireguard',
+          rawConfig: 'x',
           createdAt: now);
       expect(p.lastUsed, now);
     });
@@ -103,8 +106,13 @@ void main() {
 
   test('VpnConfig ping/speed fields survive JSON', () {
     final c = VpnConfig(
-      id: 'x', name: 'X', protocol: 'wireguard', country: 'DE',
-      rawConfig: '[Interface]', pingMs: 42, speedMbps: 12.5,
+      id: 'x',
+      name: 'X',
+      protocol: 'wireguard',
+      country: 'DE',
+      rawConfig: '[Interface]',
+      pingMs: 42,
+      speedMbps: 12.5,
       lastSeen: DateTime.now(),
     );
     final back = VpnConfig.fromJson(c.toJson());
