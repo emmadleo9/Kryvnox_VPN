@@ -44,7 +44,7 @@ class LibboxRuntime(private val service: VpnService) {
                 setCommandServerListenPort(0)
                 setCommandServerSecret(generateSecret())
                 setLogMaxLines(300)
-                setDebug(false)
+                setDebug(true)
                 setCrashReportSource("kryvnox")
                 setAppVersion("1.0.1")
                 setAppMarketingVersion("1.0.1")

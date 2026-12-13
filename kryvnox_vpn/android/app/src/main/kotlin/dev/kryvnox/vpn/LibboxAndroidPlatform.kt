@@ -122,6 +122,12 @@ internal class LibboxAndroidPlatform(
             ) = publishNetwork(listener, network, capabilities)
 
             override fun onLost(network: Network) {
+                val lostCaps = connectivity.getNetworkCapabilities(network)
+                if (lostCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                    return
+                }
+                val lostName = connectivity.getLinkProperties(network)?.interfaceName.orEmpty()
+                if (lostName.startsWith("tun")) return
                 listener.updateDefaultInterface("", -1, false, false)
                 listener.updateNetworkPath("disconnected")
             }
@@ -145,6 +151,14 @@ internal class LibboxAndroidPlatform(
 
     override fun getInterfaces(): NetworkInterfaceIterator {
         val entries = mutableListOf<NetworkInterface>()
+        val linkPropsByName = mutableMapOf<String, android.net.LinkProperties>()
+        try {
+            for (network in connectivity.allNetworks) {
+                val lp = connectivity.getLinkProperties(network) ?: continue
+                lp.interfaceName?.let { linkPropsByName[it] = lp }
+            }
+        } catch (_: Exception) {
+        }
         val interfaces = java.net.NetworkInterface.getNetworkInterfaces()
         while (interfaces.hasMoreElements()) {
             val networkInterface = interfaces.nextElement()
@@ -156,15 +170,26 @@ internal class LibboxAndroidPlatform(
                 val host = ia.address.hostAddress.substringBefore('%')
                 "$host/${ia.networkPrefixLength}"
             }
+            val linkProps = linkPropsByName[networkInterface.name]
+            val dnsServers = linkProps?.dnsServers?.mapNotNull { it.hostAddress }
+                ?: emptyList()
+            val gateways = linkProps?.routes?.mapNotNull { route ->
+                route.gateway?.hostAddress?.takeIf { it != "0.0.0.0" && it != "::" }
+            } ?: emptyList()
             val item = NetworkInterface().apply {
                 setName(networkInterface.name)
                 setIndex(networkInterface.index)
                 setMTU(networkInterface.mtu)
                 setAddresses(stringIterator(addressList))
-                setDNSServer(stringIterator(emptyList()))
-                setGateway(stringIterator(emptyList()))
+                setDNSServer(stringIterator(dnsServers))
+                setGateway(stringIterator(gateways))
             }
             entries.add(item)
+            android.util.Log.d(
+                "KryvnoxLibbox",
+                "getInterfaces: ${networkInterface.name} idx=${networkInterface.index}" +
+                    " addrs=$addressList mtu=${networkInterface.mtu}",
+            )
         }
         return object : NetworkInterfaceIterator {
             private var index = 0
@@ -219,6 +244,14 @@ internal class LibboxAndroidPlatform(
             -1
         }
         val capabilities = knownCapabilities ?: connectivity.getNetworkCapabilities(network)
+        android.util.Log.d(
+            "KryvnoxLibbox",
+            "publishNetwork name=$interfaceName index=$interfaceIndex" +
+                " caps=$capabilities lp=${connectivity.getLinkProperties(network)?.interfaceName}",
+        )
+        if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            return
+        }
         val metered = capabilities?.hasCapability(
             NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
         ) == false
