@@ -56,6 +56,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
 
     private Backend backend;
     private static volatile boolean wgBackendBroken = false;
+    private static volatile boolean singBoxEverStarted = false;
     private LibboxRuntime singBoxRuntime;
     private volatile boolean singBoxUp;
     // Session bases for sing-box traffic accounting: libbox exposes no
@@ -542,6 +543,10 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             throw new IllegalStateException(
                     "WireGuard backend unavailable for this session");
         }
+        if (singBoxEverStarted) {
+            throw new IllegalStateException(
+                    "Native WireGuard cannot start after sing-box has run in this process; restart the app");
+        }
         lastWireGuardConfig = configText;
         lastKillSwitch = killSwitch;
         lastIpv6Block = ipv6Block;
@@ -627,6 +632,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     private void startSingBoxLocked(String configText) throws Exception {
+        singBoxEverStarted = true;
         if (wireGuardEngaged) {
             stopWireGuardLocked();
         } else {

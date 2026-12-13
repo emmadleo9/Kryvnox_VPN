@@ -1008,27 +1008,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
           '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
       setState(() => _statusDetail = 'Connecting single-hop via $label…');
 
-      final protocol = config.protocol.toLowerCase();
       final String connectProtocol;
       final String connectConfig;
-      if (protocol == 'wireguard' || protocol == 'amneziawg') {
-        try {
-          connectConfig =
-              SingBoxConfigBuilder.normalizeWireGuardConfig(config.rawConfig);
-        } catch (error) {
-          _logAttempt('$label: $error');
-          continue;
-        }
-        connectProtocol = 'wireguard';
-      } else {
-        try {
-          connectConfig = _encodeSingleHopFor(config);
-        } catch (error) {
-          _logAttempt('$label: encode failed: $error');
-          continue;
-        }
-        connectProtocol = 'singbox';
+      try {
+        connectConfig = _encodeSingleHopFor(config);
+      } catch (error) {
+        _logAttempt('$label: encode failed: $error');
+        continue;
       }
+      connectProtocol = 'singbox';
 
       _lastConnectProtocol = connectProtocol;
       _lastConnectConfig = connectConfig;
@@ -1124,39 +1112,24 @@ class _ConnectScreenState extends State<ConnectScreen> {
     try {
       final String protocol;
       final String connectConfig;
-      final selectedProtocol = config.protocol.toLowerCase();
-      if (selectedProtocol == 'wireguard' || selectedProtocol == 'amneziawg') {
-        // Native WireGuard engine (manual-grade path, unchanged). Pool
-        // entries may be wireguard:// URIs; normalize to INI first.
-        try {
-          connectConfig =
-              SingBoxConfigBuilder.normalizeWireGuardConfig(config.rawConfig);
-        } catch (error) {
-          _logAttempt(
-              'WireGuard normalize failed for ${config.country}: $error');
-          if (mounted) {
-            setState(
-                () => _statusDetail = 'Config error: $error (see log below)');
-          }
-          return;
+      // sing-box single-hop through libbox for every pool protocol
+      // (WireGuard included, as a sing-box endpoint); the bridge
+      // verifies the egress IP changes within 12s before reporting
+      // success. The native WireGuard engine is reserved for Manual
+      // configs: starting it after libbox has run in this process
+      // crashes libwg-go.so.
+      try {
+        connectConfig = _encodeSingleHopFor(config);
+      } catch (error) {
+        _logAttempt(
+            'Encode failed for ${config.protocol.toUpperCase()} ${config.country}: $error');
+        if (mounted) {
+          setState(
+              () => _statusDetail = 'Config error: $error (see log below)');
         }
-        protocol = 'wireguard';
-      } else {
-        // sing-box single-hop through libbox; the bridge verifies the
-        // egress IP changes within 12s before reporting success.
-        try {
-          connectConfig = _encodeSingleHopFor(config);
-        } catch (error) {
-          _logAttempt(
-              'Encode failed for ${config.protocol.toUpperCase()} ${config.country}: $error');
-          if (mounted) {
-            setState(
-                () => _statusDetail = 'Config error: $error (see log below)');
-          }
-          return;
-        }
-        protocol = 'singbox';
+        return;
       }
+      protocol = 'singbox';
       _lastConnectProtocol = protocol;
       _lastConnectConfig = connectConfig;
       final success = await _daemon.connect(protocol, connectConfig);
@@ -1451,7 +1424,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             setState(() => _statusDetail = 'Connecting via WireGuard (1-hop)…');
           }
           final success =
-              await _daemon.connect('wireguard', wgConfig.rawConfig);
+              await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
           if (success && mounted) {
             await Future.delayed(const Duration(seconds: 3));
             await _fetchCurrentIp();
@@ -1495,7 +1468,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
             final success =
-                await _daemon.connect('wireguard', wgConfig.rawConfig);
+                await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
             if (success && mounted) {
               await Future.delayed(const Duration(seconds: 3));
               await _fetchCurrentIp();
@@ -1543,7 +1516,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
             final success =
-                await _daemon.connect('wireguard', wgConfig.rawConfig);
+                await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
             if (success && mounted) {
               await Future.delayed(const Duration(seconds: 3));
               await _fetchCurrentIp();
