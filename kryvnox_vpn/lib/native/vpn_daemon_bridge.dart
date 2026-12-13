@@ -46,6 +46,11 @@ class VpnDaemonBridge {
   String _statusDetail = '';
   String _lastPreConnectIp = 'Unknown';
   String _lastVerifiedEgressIp = 'Unknown';
+  // Last real pre-connect IP seen this process. After a failed candidate
+  // the dying TUN blackholes direct fetches for a while, so later
+  // candidates in the same round reuse this baseline instead of
+  // capturing 'Offline' again.
+  String? _cachedBaselineIp;
 
   // Callbacks
   Function(bool connected)? onConnectionChanged;
@@ -486,10 +491,13 @@ class VpnDaemonBridge {
             preConnectIp = ipData['ip'] ?? 'Unknown';
           } catch (_) {}
         }
-        String? baselineIp =
-            (preConnectIp != 'Offline' && preConnectIp != 'Unknown')
-                ? preConnectIp
-                : null;
+        final capturedReal =
+            preConnectIp != 'Offline' && preConnectIp != 'Unknown';
+        if (capturedReal) _cachedBaselineIp = preConnectIp;
+        String? baselineIp = capturedReal ? preConnectIp : _cachedBaselineIp;
+        if (baselineIp != null && !capturedReal) {
+          preConnectIp = baselineIp;
+        }
         if (baselineIp == null) {
           final cached = StorageService.instance.getPreference('ip_cache_ip');
           if (cached.isNotEmpty && cached != 'Offline') {
