@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/models/app_profile.dart';
 import 'package:kryvnox_vpn/services/qr_config_import.dart';
 import 'package:kryvnox_vpn/models/vpn_config.dart';
+import 'package:kryvnox_vpn/services/free_pool_scraper.dart';
+import 'package:kryvnox_vpn/services/sources.dart';
 
 void main() {
   group('QrConfigImport', () {
@@ -108,5 +110,31 @@ void main() {
     final back = VpnConfig.fromJson(c.toJson());
     expect(back.pingMs, 42);
     expect(back.speedMbps, 12.5);
+  });
+
+  group('FreePoolScraper wireguard links', () {
+    final scraper = FreePoolScraper();
+
+    test('parses WARP wireguard:// links with reserved/wnoise params', () {
+      const body =
+          'wireguard://privkey@162.159.195.8:8854?address=172.16.0.2%2F32'
+          '&reserved=255,156,187'
+          '&publickey=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='
+          '&mtu=1280&keepalive=5&wnoise=random#WARP\n'
+          'wireguard://privkey@162.159.192.17:4500?address=172.16.0.2%2F32'
+          '&publickey=bmXOC%2BF1FxEMF9dyiK2H5%2F1SUtzH0JuVo51h2wPfgyo%3D#WARP2\n';
+      final configs =
+          scraper.parse(VpnSources.warpWireguard, body, maxConfigs: 10);
+      expect(configs, hasLength(2));
+      expect(configs.every((c) => c.protocol == 'wireguard'), isTrue);
+    });
+
+    test('rejects bare wireguard links without key material', () {
+      const body = 'wireguard://cIq+3tcHVT7gRMl4kIv0WE68ERiTmDtA7rhyHhLJ/mg='
+          '@162.159.192.11:3581\n';
+      final configs =
+          scraper.parse(VpnSources.warpWireguard, body, maxConfigs: 10);
+      expect(configs, isEmpty);
+    });
   });
 }
