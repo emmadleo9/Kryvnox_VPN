@@ -66,7 +66,12 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private volatile long singBoxUidBaseRx = -1;
     private volatile long singBoxUidBaseTx = -1;
     private volatile Tunnel.State state = Tunnel.State.DOWN;
+    private volatile boolean wireGuardEngaged = false;
     private final ExecutorService commandExecutor = Executors.newSingleThreadExecutor();
+    // Serializes every tunnel transition (start/stop/rebuild) regardless of
+    // caller thread. wg-go crashes (SIGSEGV in libwg-go.so worker threads)
+    // when setState UP/DOWN calls race across threads.
+    private final Object tunnelLock = new Object();
     private static KryvnoxVpnService instance;
     private static Network defaultNetwork;
     // Last-seen tunnel parameters so split-tunnel edits can rebuild.
@@ -110,12 +115,20 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                     Log.d(TAG, "Default network changed; rebuilding tunnel");
                     KryvnoxVpnService service = instance;
                     if (service != null && service.state == Tunnel.State.UP) {
+                        lastRebuildMs = System.currentTimeMillis();
+                        // Post to the command executor: calling the rebuild
+                        // directly here raced executor start/stop tasks.
                         try {
-                            service.rebuildVpnInterface();
-                            lastRebuildMs = System.currentTimeMillis();
-                        } catch (Exception error) {
-                            Log.w(TAG, "Network-change rebuild failed: "
-                                    + error.getMessage());
+                            service.commandExecutor.execute(() -> {
+                                try {
+                                    service.rebuildVpnInterface();
+                                } catch (Exception error) {
+                                    Log.w(TAG, "Network-change rebuild failed: "
+                                            + error.getMessage());
+                                }
+                            });
+                        } catch (Exception ignored) {
+                            // Executor already shut down (service dying).
                         }
                     }
                 }
@@ -137,7 +150,13 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             }
         } catch (Exception ignored) {}
         try {
-            stopTunnel();
+            // Stop on the executor (serialized with any in-flight start/stop)
+            // and wait briefly so wg-go workers exit before we proceed.
+            commandExecutor.submit(() -> {
+                try {
+                    stopTunnel();
+                } catch (Exception ignored) {}
+            }).get(3, java.util.concurrent.TimeUnit.SECONDS);
         } catch (Exception error) {
             Log.e(TAG, "Unable to stop VPN during service destruction", error);
         }
@@ -351,23 +370,35 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         KryvnoxVpnService service = instance;
         if (service != null && service.state == Tunnel.State.UP) {
             try {
-                service.rebuildVpnInterface();
-            } catch (Exception error) {
-                Log.w(TAG, "Split tunnel rebuild failed: " + error.getMessage());
+                service.commandExecutor.execute(() -> {
+                    try {
+                        service.rebuildVpnInterface();
+                    } catch (Exception error) {
+                        Log.w(TAG, "Split tunnel rebuild failed: "
+                                + error.getMessage());
+                    }
+                });
+            } catch (Exception ignored) {
+                // Executor already shut down (service dying).
             }
         }
     }
 
     private void rebuildVpnInterface() throws Exception {
+        synchronized (tunnelLock) {
+            rebuildVpnInterfaceLocked();
+        }
+    }
+
+    private void rebuildVpnInterfaceLocked() throws Exception {
         lastRebuildMs = System.currentTimeMillis();
         // WireGuard path: tearing down and re-establishing the backend
         // tunnel re-derives the VpnService.Builder with current rules.
-        if (!singBoxUp && backend != null) {
-            backend.setState(this, Tunnel.State.DOWN, null);
+        if (!singBoxUp && wireGuardEngaged) {
+            stopWireGuardLocked();
             state = Tunnel.State.DOWN;
-            // Rebuild with the last-seen config; startTunnel re-applies rules.
             if (lastWireGuardConfig != null) {
-                startTunnel(lastWireGuardConfig, lastKillSwitch,
+                startTunnelLocked(lastWireGuardConfig, lastKillSwitch,
                         lastIpv6Block, lastDoh);
             }
         }
@@ -448,7 +479,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static Map<String, Long> readTrafficStats() throws Exception {
         KryvnoxVpnService service = instance;
         if (service == null || (!service.singBoxUp
-                && (service.backend == null || service.state != Tunnel.State.UP))) {
+                && (service.backend == null || !service.wireGuardEngaged))) {
             throw new IllegalStateException("VPN tunnel is not connected");
         }
         if (service.singBoxUp) {
@@ -487,8 +518,24 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     private void startTunnel(
             String configText, boolean killSwitch, boolean ipv6Block, boolean doh)
             throws Exception {
+        synchronized (tunnelLock) {
+            startTunnelLocked(configText, killSwitch, ipv6Block, doh);
+        }
+    }
+
+    private void startTunnelLocked(
+            String configText, boolean killSwitch, boolean ipv6Block, boolean doh)
+            throws Exception {
         if (singBoxUp) {
-            throw new IllegalStateException("Stop the sing-box tunnel before starting WireGuard");
+            stopSingBoxLocked();
+            sleepQuietly(500);
+        }
+        if (state == Tunnel.State.UP && configText.equals(lastWireGuardConfig)) {
+            Log.d("KRYVNOX_TUN", "WireGuard already UP with same config; ignoring duplicate start");
+            return;
+        }
+        if (wireGuardEngaged) {
+            stopWireGuardLocked();
         }
         lastWireGuardConfig = configText;
         lastKillSwitch = killSwitch;
@@ -512,35 +559,71 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             Log.e("KRYVNOX_TUN", "WireGuard did not enter connected state");
             throw new IllegalStateException("WireGuard did not enter the connected state");
         }
+        wireGuardEngaged = true;
         Log.d("KRYVNOX_TUN", "TUN established successfully");
+        // Debounce network-change rebuilds from tunnel birth: the VPN
+        // becoming the default network fires onAvailable immediately.
+        lastRebuildMs = System.currentTimeMillis();
     }
 
     private void stopTunnel() throws Exception {
-        if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
-            singBoxRuntime.stop();
-            singBoxUp = false;
-            singBoxBaseRx = singBoxBaseTx = -1;
-            singBoxUidBaseRx = singBoxUidBaseTx = -1;
+        synchronized (tunnelLock) {
+            stopTunnelLocked();
         }
-        if (backend != null && state != Tunnel.State.DOWN) {
-            backend.setState(this, Tunnel.State.DOWN, null);
-        }
+    }
+
+    private void stopTunnelLocked() throws Exception {
+        stopSingBoxLocked();
+        stopWireGuardLocked();
         state = Tunnel.State.DOWN;
     }
 
+    private void stopSingBoxLocked() {
+        if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
+            singBoxRuntime.stop();
+        }
+        singBoxRuntime = null;
+        singBoxUp = false;
+        singBoxBaseRx = singBoxBaseTx = -1;
+        singBoxUidBaseRx = singBoxUidBaseTx = -1;
+    }
+
+    private void stopWireGuardLocked() throws Exception {
+        if (backend == null || !wireGuardEngaged) {
+            wireGuardEngaged = false;
+            return;
+        }
+        try {
+            backend.setState(this, Tunnel.State.DOWN, null);
+        } finally {
+            wireGuardEngaged = false;
+        }
+        sleepQuietly(300);
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void startSingBox(String configText) throws Exception {
-        if (state == Tunnel.State.UP) {
-            throw new IllegalStateException("Stop the WireGuard tunnel before starting sing-box");
+        synchronized (tunnelLock) {
+            startSingBoxLocked(configText);
+        }
+    }
+
+    private void startSingBoxLocked(String configText) throws Exception {
+        if (wireGuardEngaged) {
+            stopWireGuardLocked();
+        } else {
+            state = Tunnel.State.DOWN;
         }
         if (singBoxRuntime != null && singBoxRuntime.isRunning()) {
-            // A previous candidate may still be stopping (the Dart-side
-            // verification-failure teardown is fire-and-forget). Stop it
-            // synchronously so the next candidate can start instead of
-            // failing with "already active".
-            singBoxRuntime.stop();
-            singBoxUp = false;
-            singBoxBaseRx = singBoxBaseTx = -1;
-            singBoxUidBaseRx = singBoxUidBaseTx = -1;
+            stopSingBoxLocked();
+            sleepQuietly(300);
         }
         LibboxRuntime runtime = new LibboxRuntime(this);
         runtime.start(configText);
