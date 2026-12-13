@@ -97,13 +97,14 @@ class SingBoxConfigBuilder {
       );
     }
 
-    final firstOutbound =
-        (firstProtocol == 'wireguard' || firstProtocol == 'amneziawg')
-            ? _wireGuardEndpoint(
-                normalizeWireGuardConfig(hops[0].rawConfig), 'hop-1')
-            : _openVpnEndpoint(hops[0]);
+    final isWireGuardHop =
+        firstProtocol == 'wireguard' || firstProtocol == 'amneziawg';
+    final firstOutbound = isWireGuardHop
+        ? _wireGuardEndpoint(
+            normalizeWireGuardConfig(hops[0].rawConfig), 'hop-1')
+        : _openVpnEndpoint(hops[0]);
     final outbounds = <Map<String, dynamic>>[
-      firstOutbound,
+      if (!isWireGuardHop) firstOutbound,
       _proxyOutbound(hops[1], 'hop-2', 'hop-1'),
       _proxyOutbound(hops[2], 'hop-3', 'hop-2'),
       {'type': 'direct', 'tag': 'direct'},
@@ -112,6 +113,9 @@ class SingBoxConfigBuilder {
     return {
       'log': {'level': 'warn'},
       'dns': _dnsSection(),
+      // sing-box >= 1.11: WireGuard is an endpoint, not an outbound
+      // (outbounds[].address is rejected as an unknown field).
+      if (isWireGuardHop) 'endpoints': [firstOutbound],
       'inbounds': [
         {
           'type': 'tun',
@@ -287,8 +291,9 @@ class SingBoxConfigBuilder {
       throw SingBoxConfigException('Config "${config.name}" is empty.');
     }
     final proto = config.protocol.toLowerCase();
+    final isWireGuard = proto == 'wireguard' || proto == 'amneziawg';
     final Map<String, dynamic> hopOutbound;
-    if (proto == 'wireguard' || proto == 'amneziawg') {
+    if (isWireGuard) {
       hopOutbound = _wireGuardEndpoint(normalizeWireGuardConfig(raw), 'hop-1');
     } else if (proto == 'openvpn') {
       hopOutbound = _openVpnEndpoint(config);
@@ -315,8 +320,9 @@ class SingBoxConfigBuilder {
             'exclude_package': splitTunnelBypass,
         },
       ],
+      if (isWireGuard) 'endpoints': [hopOutbound],
       'outbounds': <Map<String, dynamic>>[
-        hopOutbound,
+        if (!isWireGuard) hopOutbound,
         {'type': 'direct', 'tag': 'direct'},
       ],
       'route': {
@@ -381,12 +387,13 @@ class SingBoxConfigBuilder {
     final queryString = queryIndex >= 0 ? rest.substring(queryIndex + 1) : '';
     final query = <String, String>{};
     if (queryString.isNotEmpty) {
-      try {
-        for (final entry in Uri.splitQueryString(queryString).entries) {
-          query[entry.key.toLowerCase()] = entry.value;
-        }
-      } catch (_) {
-        throw SingBoxConfigException('WireGuard URI query is invalid.');
+      // Manual split + decodeComponent: Uri.splitQueryString decodes '+'
+      // as a space, which corrupts base64 keys containing a literal '+'.
+      for (final pair in queryString.split('&')) {
+        final eq = pair.indexOf('=');
+        if (eq <= 0) continue;
+        query[_decodeComponent(pair.substring(0, eq)).toLowerCase()] =
+            _decodeComponent(pair.substring(eq + 1));
       }
     }
     for (final key in _awgKeys) {
@@ -395,10 +402,10 @@ class SingBoxConfigBuilder {
             'AmneziaWG obfuscation parameter "$key" is not supported by the bundled engine.');
       }
     }
-    if ((query['reserved'] ?? '').isNotEmpty) {
-      throw SingBoxConfigException(
-          'WireGuard "reserved" parameter is not supported.');
-    }
+    // 'reserved' (WARP) and 'wnoise*' params are intentionally dropped:
+    // desktop sing-box tests showed plain handshakes succeed without
+    // them, while stale reserved values from scraped lists break the
+    // handshake when sent.
 
     String? privateKey;
     String hostPort;

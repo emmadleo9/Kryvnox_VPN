@@ -84,6 +84,18 @@ class VpnSources {
     share: 5,
   );
 
+  /// Public WireGuard links (mostly Cloudflare WARP), one wireguard://
+  /// URI per line. Desktop sing-box verified plain (reserved/wnoise
+  /// stripped) handshakes against these endpoints.
+  static const warpWireguard = VpnSource(
+    id: 'warp_wireguard',
+    name: 'WireGuard WARP pool',
+    url:
+        'https://raw.githubusercontent.com/ndsphonemy/proxy-sub/refs/heads/main/wg.txt',
+    format: 'plain_links',
+    share: 10,
+  );
+
   /// Backup VPNGate endpoint; disabled unless the primary source is unavailable.
   static const vpngateMirror1 = VpnSource(
     id: 'vpngate_mirror1',
@@ -119,6 +131,7 @@ class VpnSources {
     soliSpiritVmess,
     soliSpiritTrojan,
     soliSpiritShadowsocks,
+    warpWireguard,
     vpngateMirror1,
     freeVpnOrg,
     vpnbook,

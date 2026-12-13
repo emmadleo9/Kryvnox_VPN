@@ -159,7 +159,28 @@ Future<void> _runPoolFetch(Map<String, dynamic> message) async {
       return b.reputationScore.compareTo(a.reputationScore);
     });
 
-    final kept = [...reachable, ...untested].take(maxTotal).toList();
+    // Reachable (TCP-verified) first; the untested tail is interleaved
+    // round-robin across protocols so high-volume feeds cannot crowd
+    // low-volume ones (e.g. WireGuard) out of the kept pool.
+    final untestedByProtocol = <String, List<VpnConfig>>{};
+    for (final c in untested) {
+      untestedByProtocol
+          .putIfAbsent(c.protocol.toLowerCase(), () => [])
+          .add(c);
+    }
+    final queues = untestedByProtocol.values.toList();
+    final positions = List<int>.filled(queues.length, 0);
+    final interleavedUntested = <VpnConfig>[];
+    var progressed = true;
+    while (progressed) {
+      progressed = false;
+      for (var i = 0; i < queues.length; i++) {
+        if (positions[i] >= queues[i].length) continue;
+        interleavedUntested.add(queues[i][positions[i]++]);
+        progressed = true;
+      }
+    }
+    final kept = [...reachable, ...interleavedUntested].take(maxTotal).toList();
 
     port.send({
       'type': 'done',
