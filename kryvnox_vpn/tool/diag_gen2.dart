@@ -76,7 +76,7 @@ Future<void> main(List<String> args) async {
     final proto = c.protocol.toLowerCase();
     final cap = caps[proto];
     if (cap == null) continue;
-    final name = proto.startsWith('shadowsocks') ? 'ss' : proto;
+    final name = proto;
     final count = written[proto] ?? 0;
     if (count >= cap) continue;
     try {
