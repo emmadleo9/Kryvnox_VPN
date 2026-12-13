@@ -232,7 +232,8 @@ void main() {
       '&publickey=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='
       '&mtu=1280&keepalive=5&wnoise=random&wnoisecount=5',
     );
-    expect(ini, contains('PublicKey = bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='));
+    expect(ini,
+        contains('PublicKey = bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='));
     expect(ini, contains('Endpoint = 162.159.195.8:8854'));
     expect(ini.toLowerCase(), isNot(contains('reserved')));
     expect(ini.toLowerCase(), isNot(contains('wnoise')));

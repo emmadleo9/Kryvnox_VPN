@@ -74,8 +74,7 @@ Future<void> _runPoolFetch(Map<String, dynamic> message) async {
     final forceHttps = message['forceHttps'] == true;
     final maxPerSource = (message['maxPerSource'] as num?)?.toInt() ?? 150;
     final maxTest = (message['maxTest'] as num?)?.toInt() ?? 30;
-    final probeTimeoutMs =
-        (message['probeTimeoutMs'] as num?)?.toInt() ?? 3000;
+    final probeTimeoutMs = (message['probeTimeoutMs'] as num?)?.toInt() ?? 3000;
     final maxTotal = (message['maxTotal'] as num?)?.toInt() ?? 300;
     final existingIds = <String>{
       for (final id in (message['existingIds'] as List? ?? const []))
@@ -101,7 +100,8 @@ Future<void> _runPoolFetch(Map<String, dynamic> message) async {
     // ---- Fetch + parse all sources concurrently (15s timeout per source,
     // enforced inside FreePoolScraper.scrapeSource). ----
     final results = await Future.wait([
-      for (final source in specs) _fetchSource(source, forceHttps, maxPerSource),
+      for (final source in specs)
+        _fetchSource(source, forceHttps, maxPerSource),
     ]);
 
     // ---- Dedupe against the existing pool and within the new batch. ----
@@ -164,9 +164,7 @@ Future<void> _runPoolFetch(Map<String, dynamic> message) async {
     // low-volume ones (e.g. WireGuard) out of the kept pool.
     final untestedByProtocol = <String, List<VpnConfig>>{};
     for (final c in untested) {
-      untestedByProtocol
-          .putIfAbsent(c.protocol.toLowerCase(), () => [])
-          .add(c);
+      untestedByProtocol.putIfAbsent(c.protocol.toLowerCase(), () => []).add(c);
     }
     final queues = untestedByProtocol.values.toList();
     final positions = List<int>.filled(queues.length, 0);
@@ -206,7 +204,8 @@ Future<_SourceResult> _fetchSource(
   }
   final scraper = FreePoolScraper();
   try {
-    final result = await scraper.scrapeSource(source, maxPerSource: maxPerSource);
+    final result =
+        await scraper.scrapeSource(source, maxPerSource: maxPerSource);
     return _SourceResult(source, result.configs, result.error);
   } catch (error) {
     return _SourceResult(source, const [], error.toString());
@@ -281,8 +280,8 @@ Future<MapEntry<String, int>?> _probeOne(
   final stopwatch = Stopwatch()..start();
   Socket? socket;
   try {
-    socket = await Socket.connect(endpoint.host, endpoint.port)
-        .timeout(timeout);
+    socket =
+        await Socket.connect(endpoint.host, endpoint.port).timeout(timeout);
     return MapEntry(config.id, stopwatch.elapsedMilliseconds.clamp(1, 60000));
   } catch (_) {
     return MapEntry(config.id, -1);
@@ -312,7 +311,8 @@ _Endpoint? _endpointFor(VpnConfig config) {
       if (trimmed.toLowerCase().startsWith('endpoint')) {
         endpoint = trimmed.substring(trimmed.indexOf('=') + 1).trim();
       } else if (trimmed.toLowerCase().startsWith('proto')) {
-        proto = trimmed.substring(trimmed.indexOf('=') + 1).trim().toLowerCase();
+        proto =
+            trimmed.substring(trimmed.indexOf('=') + 1).trim().toLowerCase();
       }
     }
     if (endpoint == null) return null;

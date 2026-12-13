@@ -118,7 +118,8 @@ class VpnSources {
   static const vpnbook = VpnSource(
     id: 'vpnbook',
     name: 'VPNBook',
-    url: 'https://www.vpnbook.com/free-openvpn-account/VPNBook.com-OpenVPN-Euro1.txt',
+    url:
+        'https://www.vpnbook.com/free-openvpn-account/VPNBook.com-OpenVPN-Euro1.txt',
     format: 'plain_links',
     enabled: false,
   );
@@ -137,5 +138,6 @@ class VpnSources {
     vpnbook,
   ];
 
-  static List<VpnSource> get enabled => all.where((source) => source.enabled).toList();
+  static List<VpnSource> get enabled =>
+      all.where((source) => source.enabled).toList();
 }
