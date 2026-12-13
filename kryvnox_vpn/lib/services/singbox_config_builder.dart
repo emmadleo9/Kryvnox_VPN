@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import '../models/app_profile.dart';
 import '../models/vpn_config.dart';
@@ -463,6 +464,61 @@ class SingBoxConfigBuilder {
       buffer.writeln('PersistentKeepalive = $keepalive');
     }
     return buffer.toString().trim();
+  }
+
+  static Future<String> resolveWireGuardEndpoint(
+    String ini, {
+    Future<List<InternetAddress>> Function(String host)? lookup,
+  }) async {
+    final resolve = lookup ?? InternetAddress.lookup;
+    final endpointPattern =
+        RegExp(r'^(\s*Endpoint\s*=\s*)(\S+)(.*)$', caseSensitive: false);
+    final lines = ini.split('\n');
+    var changed = false;
+    for (var i = 0; i < lines.length; i++) {
+      final match = endpointPattern.firstMatch(lines[i]);
+      if (match == null) continue;
+      final raw = match.group(2)!;
+      final String host;
+      final String portSuffix;
+      if (raw.startsWith('[')) {
+        final close = raw.indexOf(']');
+        if (close < 0) continue;
+        host = raw.substring(1, close);
+        portSuffix = raw.substring(close + 1);
+      } else {
+        final colon = raw.lastIndexOf(':');
+        if (colon > 0 && raw.indexOf(':') == colon) {
+          host = raw.substring(0, colon);
+          portSuffix = raw.substring(colon);
+        } else {
+          host = raw;
+          portSuffix = '';
+        }
+      }
+      if (InternetAddress.tryParse(host) != null) continue;
+      final List<InternetAddress> results;
+      try {
+        results = await resolve(host);
+      } catch (error) {
+        throw SingBoxConfigException(
+            'Cannot resolve WireGuard endpoint host "$host": $error');
+      }
+      if (results.isEmpty) {
+        throw SingBoxConfigException(
+            'Cannot resolve WireGuard endpoint host "$host".');
+      }
+      final chosen = results.firstWhere(
+        (address) => address.type == InternetAddressType.IPv4,
+        orElse: () => results.first,
+      );
+      final formatted = chosen.type == InternetAddressType.IPv6
+          ? '[${chosen.address}]'
+          : chosen.address;
+      lines[i] = '${match.group(1)}$formatted$portSuffix${match.group(3)}';
+      changed = true;
+    }
+    return changed ? lines.join('\n') : ini;
   }
 
   static void _rejectAmneziawgKeys(String ini) {

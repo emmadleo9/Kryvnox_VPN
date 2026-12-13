@@ -55,6 +55,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     private Backend backend;
+    private static volatile boolean wgBackendBroken = false;
     private LibboxRuntime singBoxRuntime;
     private volatile boolean singBoxUp;
     // Session bases for sing-box traffic accounting: libbox exposes no
@@ -537,6 +538,10 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         if (wireGuardEngaged) {
             stopWireGuardLocked();
         }
+        if (wgBackendBroken) {
+            throw new IllegalStateException(
+                    "WireGuard backend unavailable for this session");
+        }
         lastWireGuardConfig = configText;
         lastKillSwitch = killSwitch;
         lastIpv6Block = ipv6Block;
@@ -553,9 +558,15 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
             Log.d("KRYVNOX_WG", "Peer allowed IPs: " + peer.getAllowedIps());
             Log.d("KRYVNOX_WG", "Peer keepalive: " + peer.getPersistentKeepalive());
         }
-        backend.setState(this, Tunnel.State.UP, config);
+        try {
+            backend.setState(this, Tunnel.State.UP, config);
+        } catch (Exception error) {
+            wgBackendBroken = true;
+            throw error;
+        }
         Log.d("KRYVNOX_TUN", "backend.setState returned, state=" + state);
         if (state != Tunnel.State.UP) {
+            wgBackendBroken = true;
             Log.e("KRYVNOX_TUN", "WireGuard did not enter connected state");
             throw new IllegalStateException("WireGuard did not enter the connected state");
         }

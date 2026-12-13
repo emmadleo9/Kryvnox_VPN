@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/models/vpn_config.dart';
@@ -275,6 +276,41 @@ void main() {
     expect(out['type'], 'openvpn-client');
     expect(out['server'], 'vpn.example');
     expect(out['server_port'], 1194);
+  });
+
+  test('resolver leaves IP-literal endpoints untouched', () async {
+    const ini = '[Peer]\nEndpoint = 162.159.195.8:8854\n';
+    final resolved = await SingBoxConfigBuilder.resolveWireGuardEndpoint(
+      ini,
+      lookup: (host) async =>
+          throw StateError('lookup must not be called for IP literals'),
+    );
+    expect(resolved, ini);
+  });
+
+  test('resolver replaces hostname endpoints with the first IPv4', () async {
+    final resolved = await SingBoxConfigBuilder.resolveWireGuardEndpoint(
+      wireGuard,
+      lookup: (host) async {
+        expect(host, 'entry.example');
+        return [
+          InternetAddress('2001:db8::1'),
+          InternetAddress('203.0.113.7'),
+        ];
+      },
+    );
+    expect(resolved, contains('Endpoint = 203.0.113.7:51820'));
+  });
+
+  test('resolver fails fast when the endpoint host cannot be resolved',
+      () async {
+    await expectLater(
+      SingBoxConfigBuilder.resolveWireGuardEndpoint(
+        wireGuard,
+        lookup: (host) async => throw Exception('no dns'),
+      ),
+      throwsA(isA<SingBoxConfigException>()),
+    );
   });
 }
 

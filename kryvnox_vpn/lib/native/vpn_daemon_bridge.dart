@@ -459,6 +459,8 @@ class VpnDaemonBridge {
             onError?.call(message);
             return false;
           }
+          effectiveConfig = await SingBoxConfigBuilder.resolveWireGuardEndpoint(
+              effectiveConfig);
         }
 
         final prepared = await _channel.invokeMethod<bool>('prepare') ?? false;
