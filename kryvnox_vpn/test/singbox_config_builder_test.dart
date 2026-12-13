@@ -33,10 +33,13 @@ void main() {
       ),
     ]);
 
+    // sing-box >= 1.11: WireGuard lives in endpoints[], not outbounds[]
+    // (outbounds[].address is rejected as an unknown field at runtime).
+    final endpoints = config['endpoints'] as List;
+    final entry = endpoints.single as Map;
     final outbounds = config['outbounds'] as List;
-    final entry = outbounds[0] as Map;
-    final middle = outbounds[1] as Map;
-    final exit = outbounds[2] as Map;
+    final middle = outbounds[0] as Map;
+    final exit = outbounds[1] as Map;
     final route = config['route'] as Map;
 
     expect(entry['type'], 'wireguard');
@@ -73,7 +76,7 @@ void main() {
       ),
     ]);
 
-    final middle = (config['outbounds'] as List)[1] as Map;
+    final middle = (config['outbounds'] as List)[0] as Map;
     expect(middle['type'], 'tuic');
     expect(middle['detour'], 'hop-1');
   });
@@ -207,10 +210,32 @@ void main() {
       'amneziawg://privkey@wg.example:51820'
           '?publickey=pubkey&address=10.0.0.2%2F32#Test',
     ));
-    final out = (single['outbounds'] as List).first as Map;
+    final out = (single['endpoints'] as List).single as Map;
     expect(out['type'], 'wireguard');
     expect(out['server'], isNull);
     expect((out['peers'] as List).single['address'], 'wg.example');
+    // No wireguard entry may remain in outbounds (sing-box rejects it).
+    expect(
+      (single['outbounds'] as List).map((o) => (o as Map)['type']),
+      isNot(contains('wireguard')),
+    );
+  });
+
+  test('strips WARP reserved/wnoise params and preserves raw + in keys', () {
+    // Real-world WARP link shape: percent-encoded address, raw '+' inside
+    // an unencoded base64 public key, plus reserved/wnoise params that
+    // must be dropped (desktop sing-box handshakes succeed plain, and
+    // stale reserved values break them when sent).
+    final ini = SingBoxConfigBuilder.normalizeWireGuardConfig(
+      'wireguard://privkey@162.159.195.8:8854'
+      '?address=172.16.0.2%2F32&reserved=255,156,187'
+      '&publickey=bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='
+      '&mtu=1280&keepalive=5&wnoise=random&wnoisecount=5',
+    );
+    expect(ini, contains('PublicKey = bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo='));
+    expect(ini, contains('Endpoint = 162.159.195.8:8854'));
+    expect(ini.toLowerCase(), isNot(contains('reserved')));
+    expect(ini.toLowerCase(), isNot(contains('wnoise')));
   });
 
   test('decodes base64 whole-conf wireguard links', () {
