@@ -10,7 +10,6 @@ import android.os.ResultReceiver
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
-import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -30,56 +29,6 @@ class MainActivity : FlutterActivity() {
         val action = pendingShortcutAction
         pendingShortcutAction = null
         return action
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        handlePoolImport(intent)
-        super.onCreate(savedInstanceState)
-    }
-
-    // TEMP-DIAG: injects one pool config from an intent extra for the
-    // desktop-proven-config device test. Remove after the test.
-    private fun handlePoolImport(intent: Intent?) {
-        val raw = intent?.getStringExtra("kryvnox_pool_import") ?: return
-        try {
-            val dir = File(filesDir.parentFile, "app_flutter")
-            val file = File(dir, "pool_cache.json")
-            val array = if (file.exists()) {
-                try {
-                    org.json.JSONArray(file.readText())
-                } catch (e: Exception) {
-                    org.json.JSONArray()
-                }
-            } else {
-                org.json.JSONArray()
-            }
-            val entry = org.json.JSONObject()
-                .put("id", "diag_proven_ss")
-                .put("name", "PROVEN-SS-TEST")
-                .put("protocol", "shadowsocks")
-                .put("country", "TEST")
-                .put("rawConfig", raw)
-                .put("pingMs", 1)
-                .put("speedMbps", 0.0)
-                .put("uptimeMinutes", 0)
-                .put("failCount", 0)
-                .put("reputationScore", 99)
-                .put("lastSeen", java.time.Instant.now().toString())
-                .put("isWarmPool", false)
-            var replaced = false
-            for (i in 0 until array.length()) {
-                if (array.optJSONObject(i)?.optString("id") == "diag_proven_ss") {
-                    array.put(i, entry)
-                    replaced = true
-                    break
-                }
-            }
-            if (!replaced) array.put(entry)
-            dir.mkdirs()
-            file.writeText(array.toString())
-        } catch (e: Exception) {
-            // Best-effort diagnostic path; never block startup.
-        }
     }
 
     /** Launchable user apps for the split-tunnel picker. */
@@ -401,7 +350,6 @@ class MainActivity : FlutterActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handlePoolImport(intent)
         // A shortcut tap while the app is already open arrives here.
         when (intent.action) {
             "dev.kryvnox.vpn.SHORTCUT_CONNECT" -> pendingShortcutAction = "connect"
