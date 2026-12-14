@@ -143,6 +143,7 @@ internal class LibboxAndroidPlatform(
                 )
             }
         }
+        publishUnderlyingDefault(listener)
     }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
@@ -152,10 +153,23 @@ internal class LibboxAndroidPlatform(
     override fun getInterfaces(): NetworkInterfaceIterator {
         val entries = mutableListOf<NetworkInterface>()
         val linkPropsByName = mutableMapOf<String, android.net.LinkProperties>()
+        val meteredByName = mutableMapOf<String, Boolean>()
+        val typeByName = mutableMapOf<String, Int>()
         try {
             for (network in connectivity.allNetworks) {
                 val lp = connectivity.getLinkProperties(network) ?: continue
-                lp.interfaceName?.let { linkPropsByName[it] = lp }
+                val caps = connectivity.getNetworkCapabilities(network)
+                val name = lp.interfaceName ?: continue
+                linkPropsByName[name] = lp
+                meteredByName[name] = caps?.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
+                ) == false
+                typeByName[name] = when {
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> 0
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> 1
+                    caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> 2
+                    else -> 3
+                }
             }
         } catch (_: Exception) {
         }
@@ -176,20 +190,29 @@ internal class LibboxAndroidPlatform(
             val gateways = linkProps?.routes?.mapNotNull { route ->
                 route.gateway?.hostAddress?.takeIf { it != "0.0.0.0" && it != "::" }
             } ?: emptyList()
+            var flags = 1
+            if (networkInterface.isLoopback) {
+                flags = flags or 4
+            } else if (networkInterface.isPointToPoint) {
+                flags = flags or 8
+            } else {
+                flags = flags or 2
+            }
+            if (networkInterface.supportsMulticast()) {
+                flags = flags or 16
+            }
             val item = NetworkInterface().apply {
                 setName(networkInterface.name)
                 setIndex(networkInterface.index)
                 setMTU(networkInterface.mtu)
+                setFlags(flags)
+                setType(typeByName[networkInterface.name] ?: 3)
+                setMetered(meteredByName[networkInterface.name] ?: false)
                 setAddresses(stringIterator(addressList))
                 setDNSServer(stringIterator(dnsServers))
                 setGateway(stringIterator(gateways))
             }
             entries.add(item)
-            android.util.Log.d(
-                "KryvnoxLibbox",
-                "getInterfaces: ${networkInterface.name} idx=${networkInterface.index}" +
-                    " addrs=$addressList mtu=${networkInterface.mtu}",
-            )
         }
         return object : NetworkInterfaceIterator {
             private var index = 0
@@ -231,6 +254,24 @@ internal class LibboxAndroidPlatform(
     override fun createBridge(options: BridgeOptions): BridgeSession? = null
     override fun localDNSTransport(): LocalDNSTransport? = null
 
+    private fun publishUnderlyingDefault(listener: InterfaceUpdateListener) {
+        try {
+            for (network in connectivity.allNetworks) {
+                val caps = connectivity.getNetworkCapabilities(network) ?: continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                ) {
+                    publishNetwork(listener, network, caps)
+                    return
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     private fun publishNetwork(
         listener: InterfaceUpdateListener,
         network: Network,
@@ -244,12 +285,8 @@ internal class LibboxAndroidPlatform(
             -1
         }
         val capabilities = knownCapabilities ?: connectivity.getNetworkCapabilities(network)
-        android.util.Log.d(
-            "KryvnoxLibbox",
-            "publishNetwork name=$interfaceName index=$interfaceIndex" +
-                " caps=$capabilities lp=${connectivity.getLinkProperties(network)?.interfaceName}",
-        )
         if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            publishUnderlyingDefault(listener)
             return
         }
         val metered = capabilities?.hasCapability(
