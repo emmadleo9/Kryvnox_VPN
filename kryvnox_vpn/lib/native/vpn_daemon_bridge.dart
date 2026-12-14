@@ -117,18 +117,10 @@ class VpnDaemonBridge {
       _process != null || (_ipcSocket != null && _ipcAuthenticated);
 
   String? _resolveDaemonPath() {
-    final exeName =
-        Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
+    final exeName = Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
     final exeDir = File(Platform.resolvedExecutable).parent.path;
-    final candidates = <String>[
-      '$exeDir${Platform.pathSeparator}$exeName',
-      '${Directory.current.path}${Platform.pathSeparator}$exeName',
-      '${Directory.current.path}${Platform.pathSeparator}..${Platform.pathSeparator}daemon${Platform.pathSeparator}go${Platform.pathSeparator}$exeName',
-      '${Directory.current.path}${Platform.pathSeparator}daemon${Platform.pathSeparator}go${Platform.pathSeparator}$exeName',
-    ];
-    for (final path in candidates) {
-      if (File(path).existsSync()) return File(path).absolute.path;
-    }
+    final candidate = '$exeDir${Platform.pathSeparator}$exeName';
+    if (File(candidate).existsSync()) return File(candidate).absolute.path;
     return null;
   }
 
