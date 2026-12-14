@@ -143,7 +143,8 @@ class VpnDaemonBridge {
   Future<bool> _startStdioDaemon() async {
     final daemonPath = _resolveDaemonPath();
     if (daemonPath == null) {
-      _statusDetail = 'kryvnox_daemon executable not found';
+      _statusDetail =
+          'kryvnox_daemon.exe not found next to kryvnox_vpn.exe. Place both files in the same folder.';
       onError?.call(_statusDetail);
       return false;
     }
@@ -198,7 +199,8 @@ class VpnDaemonBridge {
 
     final daemonPath = _resolveDaemonPath();
     if (daemonPath == null) {
-      _statusDetail = 'kryvnox_daemon.exe not found next to application';
+      _statusDetail =
+          'kryvnox_daemon.exe not found next to kryvnox_vpn.exe. Place both files in the same folder.';
       onError?.call(_statusDetail);
       return false;
     }
@@ -271,7 +273,7 @@ class VpnDaemonBridge {
       await _ipcServer?.close();
       _ipcServer = null;
       _statusDetail =
-          'Administrator permission was declined or failed to launch.';
+          'Administrator permission is required. Please allow the UAC prompt to start the VPN daemon.';
       onError?.call(_statusDetail);
       return false;
     }
