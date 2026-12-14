@@ -2,13 +2,13 @@
 
 **Free. Private. We Never Watch You.**
 
-A minimal-to-advanced Android VPN client built with Flutter (Dart UI) + a local Go sing-box daemon. Supports WireGuard, OpenVPN, and sing-box chained routing (WireGuard → Shadowsocks/VLESS/VMess/Hysteria2/TUIC → Trojan/ShadowTLS), public free-pool scraping, 7-minute gateway rotation, kill switch, split tunneling, DoH, traffic stats, and QR config import.
+A minimal-to-advanced Android + Windows VPN client built with Flutter (Dart UI) + a local Go sing-box daemon. Supports WireGuard, OpenVPN, and sing-box chained routing (WireGuard → Shadowsocks/VLESS/VMess/Hysteria2/TUIC → Trojan/ShadowTLS), public free-pool scraping, 7-minute gateway rotation, kill switch, split tunneling, DoH, traffic stats, and QR config import.
 
 <br />
 
 ![Flutter](https://img.shields.io/badge/Flutter-Dart%203.x-02569B?logo=flutter&logoColor=white)
-[Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-[Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-1.14.7-00ADD8)
 ![Version](https://img.shields.io/badge/Version-1.5.0-7C4DFF)
@@ -19,7 +19,7 @@ A minimal-to-advanced Android VPN client built with Flutter (Dart UI) + a local 
 
 ## What is Kryvnox?
 
-Kryvnox VPN is an Android VPN application that lets you connect to VPN tunnels using public configuration pools or your own manually supplied configs. It runs a **local sing-box daemon (Go)** on the device to handle all protocol chaining — Flutter only builds the UI and sends JSON commands over stdin/stdout.
+Kryvnox VPN is an Android + Windows VPN application that lets you connect to VPN tunnels using public configuration pools or your own manually supplied configs. It runs a **local sing-box daemon (Go)** on the device to handle all protocol chaining — Flutter only builds the UI and sends JSON commands over stdin/stdout.
 
 ### Core design principles
 
