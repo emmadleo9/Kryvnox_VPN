@@ -7,8 +7,8 @@ A minimal-to-advanced Android + Windows VPN client built with Flutter (Dart UI) 
 <br />
 
 ![Flutter](https://img.shields.io/badge/Flutter-Dart%203.x-02569B?logo=flutter&logoColor=white)
-![Android](https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Android](https://img.shields.io/badge/Android-3DDC84?logo=android&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-1.14.7-00ADD8)
 ![Version](https://img.shields.io/badge/Version-1.5.0-7C4DFF)
