@@ -29,6 +29,7 @@ class VpnDaemonBridge {
   Socket? _ipcSocket;
   String? _expectedToken;
   bool _ipcAuthenticated = false;
+  Completer<bool>? _serviceAuthCompleter;
   bool _networkBypass = false;
 
   final StreamController<String> _stdin = StreamController<String>.broadcast();
@@ -117,7 +118,8 @@ class VpnDaemonBridge {
       _process != null || (_ipcSocket != null && _ipcAuthenticated);
 
   String? _resolveDaemonPath() {
-    final exeName = Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
+    final exeName =
+        Platform.isWindows ? 'kryvnox_daemon.exe' : 'kryvnox_daemon';
     final exeDir = File(Platform.resolvedExecutable).parent.path;
     final candidate = '$exeDir${Platform.pathSeparator}$exeName';
     if (File(candidate).existsSync()) return File(candidate).absolute.path;
@@ -126,7 +128,8 @@ class VpnDaemonBridge {
 
   /// Start the desktop daemon when running already-elevated or on non-Windows.
   /// On unprivileged Windows, elevation is deferred until [connect] so opening
-  /// the app does not trigger an immediate UAC prompt.
+  /// the app does not trigger an immediate UAC prompt. When the KryvnoxDaemon
+  /// service is installed, attach to it instead (no UAC ever).
   Future<bool> startDaemon() async {
     if (Platform.isAndroid) {
       return true;
@@ -135,6 +138,7 @@ class VpnDaemonBridge {
       return true;
     }
     if (Platform.isWindows && !KryvnoxCoreFfi.instance.isElevated()) {
+      await _tryConnectService();
       return true;
     }
     return _startStdioDaemon();
@@ -197,6 +201,126 @@ class VpnDaemonBridge {
       return _startStdioDaemon();
     }
 
+    // Preferred path (installed builds): talk to the KryvnoxDaemon
+    // Windows service running as SYSTEM. No UAC prompt after install.
+    if (await _tryConnectService()) return true;
+    await _tryStartService();
+    if (await _tryConnectService()) return true;
+
+    // Portable/zip fallback: launch an elevated daemon process that
+    // connects back over authenticated loopback IPC.
+    return _launchElevatedDaemon();
+  }
+
+  String? _readServiceToken() {
+    final programData =
+        Platform.environment['ProgramData'] ?? r'C:\ProgramData';
+    final candidates = <String>[
+      '$programData\\Kryvnox\\ipc-token',
+      '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}kryvnox.token',
+    ];
+    for (final path in candidates) {
+      try {
+        final f = File(path);
+        if (f.existsSync()) {
+          final t = f.readAsStringSync().trim();
+          if (t.isNotEmpty) return t;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Ask SCM to start the daemon service. Non-admin users may do this
+  /// when the installer granted start rights (sc sdset). Best-effort.
+  Future<void> _tryStartService() async {
+    if (!Platform.isWindows) return;
+    try {
+      final r = await Process.run('sc.exe', ['start', 'KryvnoxDaemon']);
+      debugPrint(
+          'sc start KryvnoxDaemon -> ${r.exitCode} ${r.stdout} ${r.stderr}');
+    } catch (e) {
+      debugPrint('sc start KryvnoxDaemon failed: $e');
+    }
+  }
+
+  /// Connect to the installed KryvnoxDaemon service over loopback IPC.
+  Future<bool> _tryConnectService() async {
+    if (!Platform.isWindows) return false;
+    if (_ipcSocket != null && _ipcAuthenticated) return true;
+    final token = _readServiceToken();
+    if (token == null) {
+      debugPrint('service: no IPC token file found');
+      return false;
+    }
+    Socket socket;
+    try {
+      socket = await Socket.connect(
+        InternetAddress.loopbackIPv4,
+        47832,
+        timeout: const Duration(seconds: 2),
+      );
+    } catch (e) {
+      debugPrint('service: connect failed: $e');
+      return false;
+    }
+    _ipcSocket = socket;
+    _ipcAuthenticated = false;
+    final completer = Completer<bool>();
+    _serviceAuthCompleter = completer;
+    socket
+        .cast<List<int>>()
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(
+      (line) {
+        if (line.isEmpty) return;
+        try {
+          final msg = jsonDecode(line) as Map<String, dynamic>;
+          if (msg['type'] == 'auth_ok') {
+            _ipcAuthenticated = true;
+            if (!completer.isCompleted) completer.complete(true);
+            return;
+          }
+          if (!_ipcAuthenticated) return;
+          if (!_stdout.isClosed) _stdout.add(msg);
+          _handleDaemonMessage(msg);
+        } catch (_) {}
+      },
+      onDone: () {
+        if (identical(_ipcSocket, socket)) {
+          _ipcSocket = null;
+          _ipcAuthenticated = false;
+          _serviceAuthCompleter = null;
+          _isConnected = false;
+          _currentProtocol = '';
+          onConnectionChanged?.call(false);
+        }
+        if (!completer.isCompleted) completer.complete(false);
+      },
+      onError: (_) {
+        if (!completer.isCompleted) completer.complete(false);
+      },
+    );
+    socket.writeln(jsonEncode({
+      'type': 'auth',
+      'payload': {'token': token},
+    }));
+    await socket.flush();
+    final ok = await completer.future.timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => false,
+    );
+    if (!ok && identical(_ipcSocket, socket)) {
+      _ipcSocket = null;
+      _ipcAuthenticated = false;
+      _serviceAuthCompleter = null;
+      socket.destroy();
+    }
+    return ok;
+  }
+
+  Future<bool> _launchElevatedDaemon() async {
     final daemonPath = _resolveDaemonPath();
     if (daemonPath == null) {
       _statusDetail =

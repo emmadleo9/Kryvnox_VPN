@@ -837,6 +837,35 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   void _showPoolDebug() => PoolDebugSheet.show(context, _pool);
 
+  /// Map technical status/error strings to one plain sentence for the
+  /// main screen. Full technical detail stays in the attempt log
+  /// (behind "View details") and Settings > Diagnostics.
+  String _plainStatus(String raw) {
+    if (raw.trim().isEmpty) return '';
+    if (raw.contains('Refresh cancelled')) return '';
+    if (raw.contains('Administrator')) {
+      return 'Connection failed. Please allow the permission prompt and try again.';
+    }
+    if (raw.contains('not found next to')) {
+      return 'Connection failed. The app files are incomplete — please reinstall Kryvnox.';
+    }
+    if (raw.startsWith('Connecting')) return 'Connecting…';
+    if (raw.startsWith('Refreshing public configs')) {
+      return 'Finding the fastest server…';
+    }
+    if (raw.startsWith('Connected')) return 'Connected';
+    if (raw.contains('timed out') || raw.contains('Timed out')) {
+      return 'Connection failed. Check your internet and try again.';
+    }
+    if (raw.startsWith('Daemon failed') ||
+        raw.contains('encode failed') ||
+        raw.contains('Config error') ||
+        raw.startsWith('Failed to start daemon')) {
+      return 'Connection failed. Please try again.';
+    }
+    return raw;
+  }
+
   void _logAttempt(String line) {
     if (!mounted) return;
     setState(() {
@@ -3466,34 +3495,42 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 11, color: Colors.white38),
                 ),
-                if (_statusDetail.isNotEmpty) ...[
+                if (_plainStatus(_statusDetail).isNotEmpty) ...[
                   const SizedBox(height: 6),
-                  Text(_statusDetail,
+                  Text(_plainStatus(_statusDetail),
                       textAlign: TextAlign.center,
                       style:
                           const TextStyle(fontSize: 12, color: Colors.white38)),
                 ],
-                if (_attemptLog.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF0D1319),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white12),
+                if (_attemptLog.isNotEmpty)
+                  TextButton(
+                    onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        backgroundColor: const Color(0xFF0A0E14),
+                        title: const Text('Connection details',
+                            style: TextStyle(color: Colors.white)),
+                        content: SizedBox(
+                          width: 420,
+                          child: SingleChildScrollView(
+                            child: SelectableText(
+                              _attemptLog.join('\n'),
+                              style: const TextStyle(
+                                  fontSize: 11, color: Colors.white70),
+                            ),
+                          ),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogContext),
+                            child: const Text('Close'),
+                          ),
+                        ],
+                      ),
                     ),
-                    child: Text(
-                      _attemptLog
-                          .skip(_attemptLog.length > 8
-                              ? _attemptLog.length - 8
-                              : 0)
-                          .join('\n'),
-                      style:
-                          const TextStyle(fontSize: 10, color: Colors.white54),
-                    ),
+                    child: const Text('View details',
+                        style: TextStyle(fontSize: 11, color: Colors.white38)),
                   ),
-                ],
                 const SizedBox(height: 24),
                 GestureDetector(
                   onTap: _busy
@@ -3673,46 +3710,51 @@ class _ConnectScreenState extends State<ConnectScreen> {
                                                   fontWeight: FontWeight.w600,
                                                   color: Colors.white),
                                             ),
-                                            const SizedBox(width: 8),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2),
-                                              decoration: BoxDecoration(
-                                                color: config.pingMs == 0
-                                                    ? Colors.white
-                                                        .withValues(alpha: 0.1)
-                                                    : config.pingMs < 100
-                                                        ? Colors.green
-                                                            .withValues(
-                                                                alpha: 0.2)
-                                                        : config.pingMs < 300
-                                                            ? Colors.orange
-                                                                .withValues(
-                                                                    alpha: 0.2)
-                                                            : Colors.red
-                                                                .withValues(
-                                                                    alpha: 0.2),
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
+                                            if (config.pingMs > 0) ...[
+                                              const SizedBox(width: 8),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: config.pingMs == 0
+                                                      ? Colors.white.withValues(
+                                                          alpha: 0.1)
+                                                      : config.pingMs < 100
+                                                          ? Colors.green
+                                                              .withValues(
+                                                                  alpha: 0.2)
+                                                          : config.pingMs < 300
+                                                              ? Colors.orange
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.2)
+                                                              : Colors.red
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.2),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  config.pingMs == 0
+                                                      ? '— ms'
+                                                      : '${config.pingMs}ms',
+                                                  style: TextStyle(
+                                                      fontSize: 10,
+                                                      color: config.pingMs == 0
+                                                          ? Colors.white54
+                                                          : config.pingMs < 100
+                                                              ? Colors.green
+                                                              : config.pingMs <
+                                                                      300
+                                                                  ? Colors
+                                                                      .orange
+                                                                  : Colors.red),
+                                                ),
                                               ),
-                                              child: Text(
-                                                config.pingMs == 0
-                                                    ? '— ms'
-                                                    : '${config.pingMs}ms',
-                                                style: TextStyle(
-                                                    fontSize: 10,
-                                                    color: config.pingMs == 0
-                                                        ? Colors.white54
-                                                        : config.pingMs < 100
-                                                            ? Colors.green
-                                                            : config.pingMs <
-                                                                    300
-                                                                ? Colors.orange
-                                                                : Colors.red),
-                                              ),
-                                            ),
+                                            ],
                                           ],
                                         ),
                                         Text(

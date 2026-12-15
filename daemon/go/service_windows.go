@@ -122,8 +122,11 @@ func serveServiceConn(conn net.Conn, tokenStr string) {
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
-	enc := json.NewEncoder(conn)
-	sendResponse(enc, "auth_ok", ConnectResponse{Success: true})
+	ack, _ := json.Marshal(DaemonMessage{
+		Type:    "auth_ok",
+		Payload: json.RawMessage(`{"success":true}`),
+	})
+	_, _ = fmt.Fprintln(conn, string(ack))
 	serveJSON(br, conn, false)
 }
 
