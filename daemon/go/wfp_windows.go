@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unsafe"
 )
@@ -70,9 +71,15 @@ func enableKillSwitch(tunAlias, serverIPsCSV string, blockIPv6 bool) (err error)
 		v6 = 1
 	}
 	log.Printf("enableKillSwitch: calling DLL alias=%q ips=%q v6=%v", tunAlias, serverIPsCSV, blockIPv6)
+	tunBytes, _ := syscall.BytePtrFromString(tunAlias)
+	ipBytes, _ := syscall.BytePtrFromString(serverIPsCSV)
+	var pinner runtime.Pinner
+	pinner.Pin(tunBytes)
+	pinner.Pin(ipBytes)
+	defer pinner.Unpin()
 	r, _, callErr := procKillSwitchEnable.Call(
-		uintptr(unsafe.Pointer(cstr(tunAlias))),
-		uintptr(unsafe.Pointer(cstr(serverIPsCSV))),
+		uintptr(unsafe.Pointer(tunBytes)),
+		uintptr(unsafe.Pointer(ipBytes)),
 		v6,
 	)
 	log.Printf("enableKillSwitch: DLL returned r=%d callErr=%v", int32(r), callErr)

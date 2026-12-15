@@ -331,8 +331,8 @@ mod imp {
         weight: u8,
     ) -> Result<(), String> {
         let mut addr_mask = FWP_V4_ADDR_AND_MASK {
-            addr: u32::from(ip),
-            mask: u32::from(mask),
+            addr: u32::from_le_bytes(ip.octets()),
+            mask: u32::from_le_bytes(mask.octets()),
         };
         let mut cond: FWPM_FILTER_CONDITION0 = std::mem::zeroed();
         cond.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
