@@ -57,22 +57,6 @@ mod imp {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    fn dbg(msg: &str) {
-        use std::io::Write;
-        let dir = std::env::var_os("ProgramData")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Kryvnox");
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(dir.join("wfp-debug.log"))
-        {
-            let _ = writeln!(f, "{msg}");
-        }
-    }
-
     pub fn is_elevated() -> bool {
         unsafe {
             let mut token: HANDLE = null_mut();
@@ -148,11 +132,7 @@ mod imp {
         server_ips_csv: &str,
         block_ipv6: bool,
     ) -> Result<(), String> {
-        dbg(&format!(
-            "enable enter alias={tun_alias} csv={server_ips_csv} v6={block_ipv6}"
-        ));
         disable_kill_switch()?;
-        dbg("enable after disable");
 
         let mut engine: HANDLE = null_mut();
         let session_name = to_wide("Kryvnox VPN Kill Switch");
@@ -170,16 +150,10 @@ mod imp {
             )
         };
         if err != 0 || engine.is_null() {
-            dbg(&format!("enable EngineOpen FAILED err=0x{err:08x}"));
             return Err(format!("FwpmEngineOpen0 failed: 0x{err:08x}"));
         }
-        dbg("enable EngineOpen ok");
 
         let res = unsafe { setup_filters(engine, tun_alias, server_ips_csv, block_ipv6) };
-        match &res {
-            Ok(()) => dbg("enable setup_filters ok"),
-            Err(e) => dbg(&format!("enable setup_filters ERR {e}")),
-        }
         if let Err(e) = res {
             unsafe {
                 FwpmSubLayerDeleteByKey0(engine, &KRYVNOX_SUBLAYER_GUID);
@@ -206,7 +180,6 @@ mod imp {
         sublayer.weight = 0xFFFF;
 
         let err = FwpmSubLayerAdd0(engine, &sublayer, null_mut());
-        dbg(&format!("setup SubLayerAdd err=0x{err:08x}"));
         if err != 0 {
             return Err(format!("FwpmSubLayerAdd0 failed: 0x{err:08x}"));
         }
@@ -214,7 +187,6 @@ mod imp {
         let mut filter_name = to_wide("Kryvnox WFP Rule");
 
         // 1. Permit TUN interface traffic (if TUN interface already exists)
-        dbg("setup step1 TUN permits");
         let tun_wide = to_wide(tun_alias);
         let mut tun_luid = NET_LUID_LH { Value: 0 };
         if ConvertInterfaceAliasToLuid(tun_wide.as_ptr(), &mut tun_luid) == 0 {
@@ -246,7 +218,6 @@ mod imp {
         }
 
         // 2. Permit Loopback + LAN subnets (v4)
-        dbg("setup step2 LAN v4 permits");
         for (ip, mask) in [
             (Ipv4Addr::new(127, 0, 0, 0), Ipv4Addr::new(255, 0, 0, 0)),
             (Ipv4Addr::new(10, 0, 0, 0), Ipv4Addr::new(255, 0, 0, 0)),
@@ -301,7 +272,6 @@ mod imp {
         }
 
         // 6. Block all other outbound IPv4 and IPv6
-        dbg("setup step6 BLOCK all");
         add_filter(
             engine,
             &mut filter_name,
@@ -421,48 +391,7 @@ mod imp {
             filter.filterCondition = conditions.as_mut_ptr();
         }
         let mut filter_id = 0u64;
-        unsafe {
-            let fbytes = std::slice::from_raw_parts(
-                &filter as *const FWPM_FILTER0 as *const u8,
-                std::mem::size_of::<FWPM_FILTER0>(),
-            );
-            dbg(&format!(
-                "filter hex (size {}): {}",
-                fbytes.len(),
-                fbytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            ));
-            if !conditions.is_empty() {
-                let cbytes = std::slice::from_raw_parts(
-                    conditions.as_ptr() as *const u8,
-                    std::mem::size_of::<FWPM_FILTER_CONDITION0>(),
-                );
-                dbg(&format!(
-                    "cond0 hex (size {}): {}",
-                    cbytes.len(),
-                    cbytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-                ));
-                if conditions[0].conditionValue.r#type == FWP_V4_ADDR_MASK_TYPE {
-                    let m = conditions[0].conditionValue.Anonymous.v4AddrMask;
-                    if !m.is_null() {
-                        dbg(&format!("v4mask addr={:#010x} mask={:#010x}", (*m).addr, (*m).mask));
-                    } else {
-                        dbg("v4mask NULL POINTER");
-                    }
-                }
-            }
-        }
-        dbg(&format!(
-            "filter BEFORE layer1={:08x} act={action} w={weight_val} n={} cond_type={}",
-            layer.data1,
-            conditions.len(),
-            if conditions.is_empty() {
-                -1
-            } else {
-                conditions[0].conditionValue.r#type
-            }
-        ));
         let err = FwpmFilterAdd0(engine, &filter, null_mut(), &mut filter_id);
-        dbg(&format!("filter AFTER err=0x{err:08x} id={filter_id}"));
         if err != 0 {
             return Err(format!("FwpmFilterAdd0 failed: 0x{err:08x}"));
         }
