@@ -57,6 +57,22 @@ mod imp {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
+    fn dbg(msg: &str) {
+        use std::io::Write;
+        let dir = std::env::var_os("ProgramData")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("Kryvnox");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("wfp-debug.log"))
+        {
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+
     pub fn is_elevated() -> bool {
         unsafe {
             let mut token: HANDLE = null_mut();
@@ -132,7 +148,11 @@ mod imp {
         server_ips_csv: &str,
         block_ipv6: bool,
     ) -> Result<(), String> {
+        dbg(&format!(
+            "enable enter alias={tun_alias} csv={server_ips_csv} v6={block_ipv6}"
+        ));
         disable_kill_switch()?;
+        dbg("enable after disable");
 
         let mut engine: HANDLE = null_mut();
         let session_name = to_wide("Kryvnox VPN Kill Switch");
@@ -150,10 +170,16 @@ mod imp {
             )
         };
         if err != 0 || engine.is_null() {
+            dbg(&format!("enable EngineOpen FAILED err=0x{err:08x}"));
             return Err(format!("FwpmEngineOpen0 failed: 0x{err:08x}"));
         }
+        dbg("enable EngineOpen ok");
 
         let res = unsafe { setup_filters(engine, tun_alias, server_ips_csv, block_ipv6) };
+        match &res {
+            Ok(()) => dbg("enable setup_filters ok"),
+            Err(e) => dbg(&format!("enable setup_filters ERR {e}")),
+        }
         if let Err(e) = res {
             unsafe {
                 FwpmSubLayerDeleteByKey0(engine, &KRYVNOX_SUBLAYER_GUID);
@@ -180,6 +206,7 @@ mod imp {
         sublayer.weight = 0xFFFF;
 
         let err = FwpmSubLayerAdd0(engine, &sublayer, null_mut());
+        dbg(&format!("setup SubLayerAdd err=0x{err:08x}"));
         if err != 0 {
             return Err(format!("FwpmSubLayerAdd0 failed: 0x{err:08x}"));
         }
@@ -391,7 +418,13 @@ mod imp {
             filter.filterCondition = conditions.as_mut_ptr();
         }
         let mut filter_id = 0u64;
+        dbg(&format!(
+            "filter add BEFORE layer1={:08x} act={action} w={weight_val} n={}",
+            layer.data1,
+            conditions.len()
+        ));
         let err = FwpmFilterAdd0(engine, &filter, null_mut(), &mut filter_id);
+        dbg(&format!("filter add AFTER err=0x{err:08x} id={filter_id}"));
         if err != 0 {
             return Err(format!("FwpmFilterAdd0 failed: 0x{err:08x}"));
         }
