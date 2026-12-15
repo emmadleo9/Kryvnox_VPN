@@ -41,9 +41,12 @@ mod imp {
 
     const RPC_C_AUTHN_WINNT: u32 = 10;
 
-    // FWP_DATA_TYPE constants not always re-exported as constants in windows-sys
-    const FWP_V4_ADDR_MASK_TYPE: FWP_DATA_TYPE = 14;
-    const FWP_V6_ADDR_MASK_TYPE: FWP_DATA_TYPE = 15;
+    // FWP_DATA_TYPE constants not re-exported by windows-sys 0.52 in this
+    // module. Values per fwptypes.h FWP_DATA_TYPE ordering (14 is
+    // FWP_SECURITY_DESCRIPTOR_TYPE; using it made BFE parse the addr-mask
+    // struct as a security descriptor).
+    const FWP_V4_ADDR_MASK_TYPE: FWP_DATA_TYPE = 15;
+    const FWP_V6_ADDR_MASK_TYPE: FWP_DATA_TYPE = 16;
 
     struct WfpState {
         engine: HANDLE,
