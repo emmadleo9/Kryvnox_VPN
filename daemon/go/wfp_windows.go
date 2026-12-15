@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -55,7 +56,12 @@ func isElevated() bool {
 	return r != 0
 }
 
-func enableKillSwitch(tunAlias, serverIPsCSV string, blockIPv6 bool) error {
+func enableKillSwitch(tunAlias, serverIPsCSV string, blockIPv6 bool) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("kill switch enable panic: %v", r)
+		}
+	}()
 	if err := initCoreDLL(); err != nil {
 		return err
 	}
@@ -63,11 +69,13 @@ func enableKillSwitch(tunAlias, serverIPsCSV string, blockIPv6 bool) error {
 	if blockIPv6 {
 		v6 = 1
 	}
-	r, _, _ := procKillSwitchEnable.Call(
+	log.Printf("enableKillSwitch: calling DLL alias=%q ips=%q v6=%v", tunAlias, serverIPsCSV, blockIPv6)
+	r, _, callErr := procKillSwitchEnable.Call(
 		uintptr(unsafe.Pointer(cstr(tunAlias))),
 		uintptr(unsafe.Pointer(cstr(serverIPsCSV))),
 		v6,
 	)
+	log.Printf("enableKillSwitch: DLL returned r=%d callErr=%v", int32(r), callErr)
 	if int32(r) != 0 {
 		return fmt.Errorf("WFP kill switch enable failed (requires Administrator)")
 	}

@@ -18,6 +18,7 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher=Kryvnox
 DefaultDirName={autopf}\Kryvnox VPN
+DefaultGroupName=Kryvnox VPN
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
@@ -32,7 +33,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=force
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -60,9 +61,9 @@ end;
 procedure StopAndDeleteService;
 begin
   ExecWait('sc.exe', 'stop {#MyServiceName}');
-  Sleep(1000);
+  Sleep(2500);
   ExecWait('sc.exe', 'delete {#MyServiceName}');
-  Sleep(1000);
+  Sleep(2000);
 end;
 
 procedure InstallService;
@@ -91,6 +92,10 @@ begin
   // Grant Authenticated Users query/start/stop so the UI needs no UAC.
   ExecWait('sc.exe',
     'sdset {#MyServiceName} D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;AU)');
+  ExecWait('sc.exe', 'start {#MyServiceName}');
+  Sleep(2000);
+  // Second attempt covers the race where the previous instance was
+  // still exiting when the first start was issued.
   ExecWait('sc.exe', 'start {#MyServiceName}');
 end;
 
