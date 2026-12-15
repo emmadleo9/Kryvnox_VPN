@@ -3,48 +3,164 @@
 package main
 
 import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows/svc"
 )
 
 // ---- Windows service lifecycle (auto-start at boot) -------------------
 //
-// A VPN should be able to come up before the user logs in, so the daemon
-// can be registered as an auto-start Windows service:
+// kryvnox-daemon.exe --install-service
+// kryvnox-daemon.exe --remove-service
+// kryvnox-daemon.exe --service            (started by SCM)
 //
-//   kryvnox-daemon.exe --install-service
-//   kryvnox-daemon.exe --remove-service
-//
-// Service mode wraps the normal stdio JSON loop in the service host
-// lifecycle (golang.org/x/sys/windows/svc is intentionally NOT used — the
-// standard library plus sc.exe keeps the dependency tree lean).
+// In service mode the daemon runs as SYSTEM and listens on a loopback
+// TCP socket (default 127.0.0.1:47832). The unprivileged UI authenticates
+// with a per-install token stored in %ProgramData%\Kryvnox\ipc-token
+// (created by the installer, or on first service start). No UAC is needed
+// for day-to-day connect/disconnect.
 
-const serviceName = "KryvnoxVPN"
+const serviceName = "KryvnoxDaemon"
 
 func isWindows() bool { return true }
 
-// runWindowsService adapts the stdio loop to the service control protocol:
-// we report RUNNING immediately, keep serving until STOP is requested.
-// The service host redirects stdin/stdout to a named pipe file that the
-// Flutter side (running as the user) can attach to.
-func runWindowsService(serve func()) {
-	// Minimal SCM handshake: report running, then serve until killed.
-	// stdin/stdout come from the pipe the SCM host configures; when
-	// missing we fall back to a log file so the service is debuggable.
-	if isTerminal(os.Stdin) {
-		logPath := serviceLogPath()
-		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-		if err == nil {
+type daemonService struct {
+	listener net.Listener
+}
+
+func (s *daemonService) Execute(_ []string, r <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
+	const cmdsAccepted = svc.AcceptStop | svc.AcceptShutdown
+	changes <- svc.Status{State: svc.StartPending}
+
+	logPath := serviceLogPath()
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o755); err == nil {
+		if f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
 			defer f.Close()
 			log.SetOutput(f)
 		}
 	}
-	serve()
+
+	tokenStr, err := loadOrCreateToken()
+	if err != nil {
+		log.Printf("service: token: %v", err)
+		changes <- svc.Status{State: svc.StopPending}
+		return true, 1
+	}
+
+	ln, err := net.Listen("tcp", *listenAddr)
+	if err != nil {
+		log.Printf("service: listen %s: %v", *listenAddr, err)
+		changes <- svc.Status{State: svc.StopPending}
+		return true, 1
+	}
+	s.listener = ln
+	go serveServiceListener(ln, tokenStr)
+	log.Printf("service: listening on %s", *listenAddr)
+
+	changes <- svc.Status{State: svc.Running, Accepts: cmdsAccepted}
+	for {
+		c := <-r
+		switch c.Cmd {
+		case svc.Interrogate:
+			changes <- c.CurrentStatus
+		case svc.Stop, svc.Shutdown:
+			changes <- svc.Status{State: svc.StopPending}
+			stopTunnel()
+			_ = ln.Close()
+			return false, 0
+		}
+	}
+}
+
+func runWindowsService() {
+	if err := svc.Run(serviceName, &daemonService{}); err != nil {
+		log.Printf("service: %v", err)
+	}
+}
+
+func serveServiceListener(ln net.Listener, tokenStr string) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return // listener closed (stop)
+		}
+		go serveServiceConn(conn, tokenStr)
+	}
+}
+
+func serveServiceConn(conn net.Conn, tokenStr string) {
+	defer conn.Close()
+	// Authenticate: first line must be {"type":"auth","payload":{"token":...}}.
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	br := bufio.NewReader(conn)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		return
+	}
+	var msg DaemonMessage
+	if json.Unmarshal([]byte(strings.TrimSpace(line)), &msg) != nil || msg.Type != "auth" {
+		return
+	}
+	var payload struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(msg.Payload, &payload)
+	if payload.Token != tokenStr {
+		return
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+	enc := json.NewEncoder(conn)
+	sendResponse(enc, "auth_ok", ConnectResponse{Success: true})
+	serveJSON(br, conn, false)
+}
+
+func ipcTokenPath() string {
+	if tokenFile != nil && *tokenFile != "" {
+		return *tokenFile
+	}
+	base := os.Getenv("ProgramData")
+	if base == "" {
+		base = `C:\ProgramData`
+	}
+	return filepath.Join(base, "Kryvnox", "ipc-token")
+}
+
+func loadOrCreateToken() (string, error) {
+	return ensureTokenFile()
+}
+
+func ensureTokenFile() (string, error) {
+	path := ipcTokenPath()
+	if b, err := os.ReadFile(path); err == nil {
+		if t := strings.TrimSpace(string(b)); t != "" {
+			return t, nil
+		}
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(raw)
+	if err := os.WriteFile(path, []byte(tok), 0o600); err != nil {
+		return "", err
+	}
+	return tok, nil
 }
 
 func serviceLogPath() string {
@@ -52,17 +168,7 @@ func serviceLogPath() string {
 	if base == "" {
 		base = `C:\ProgramData`
 	}
-	return base + `\Kryvnox\daemon-service.log`
-}
-
-func isTerminal(f *os.File) bool {
-	var mode uint32
-	// GetConsoleMode returns non-zero for real console handles; pipes and
-	// redirected files return an error.
-	ret, _, _ := syscall.NewLazyDLL("kernel32.dll").
-		NewProc("GetConsoleMode").
-		Call(uintptr(f.Fd()), uintptr(unsafe.Pointer(&mode)))
-	return ret != 0
+	return filepath.Join(base, "Kryvnox", "daemon-service.log")
 }
 
 // installWindowsService registers an auto-start service pointing at this
@@ -80,7 +186,17 @@ func installWindowsService() error {
 	if out, err := sc(fmt.Sprintf(`description "%s" "Kryvnox VPN background daemon (auto-start)"`, serviceName)); err != nil {
 		return fmt.Errorf("sc.exe description: %v (%s)", err, strings.TrimSpace(out))
 	}
+	// Let interactive users start/stop/query the service without UAC.
+	_ = grantServiceControl(serviceName)
 	return nil
+}
+
+// grantServiceControl allows Authenticated Users to query/start/stop the
+// service (default DACL denies start/stop to non-admins).
+func grantServiceControl(name string) error {
+	const sddl = `D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;AU)`
+	_, err := sc(fmt.Sprintf(`sdset "%s" %s`, name, sddl))
+	return err
 }
 
 // removeWindowsService unregisters the service. Requires elevation.
