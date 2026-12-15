@@ -11,7 +11,7 @@ A minimal-to-advanced Android + Windows VPN client built with Flutter (Dart UI) 
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
 ![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)
 ![sing-box](https://img.shields.io/badge/sing--box-1.14.7-00ADD8)
-![Version](https://img.shields.io/badge/Version-1.5.0-7C4DFF)
+![Version](https://img.shields.io/badge/Version-1.6.0-7C4DFF)
 ![Min SDK](https://img.shields.io/badge/Min%20SDK-23-00A8A8)
 ![Target SDK](https://img.shields.io/badge/Target%20SDK-36-00A8A8)
 
@@ -19,7 +19,7 @@ A minimal-to-advanced Android + Windows VPN client built with Flutter (Dart UI) 
 
 ## What is Kryvnox?
 
-Kryvnox VPN is an Android + Windows VPN application that lets you connect to VPN tunnels using public configuration pools or your own manually supplied configs. It runs a **local sing-box daemon (Go)** on the device to handle all protocol chaining — Flutter only builds the UI and sends JSON commands over stdin/stdout.
+Kryvnox VPN is an Android + Windows VPN application that lets you connect to VPN tunnels using public configuration pools or your own manually supplied configs. It runs a **local sing-box daemon (Go)** on the device to handle all protocol chaining — Flutter only builds the UI and sends JSON commands to the daemon (stdin/stdout, or authenticated localhost TCP when the daemon runs as the Windows service).
 
 ### Core design principles
 
@@ -76,7 +76,7 @@ Kryvnox VPN is an Android + Windows VPN application that lets you connect to VPN
 |-------|---------------|
 | App UI & route logic | Flutter / Dart (`sdk: '>=3.3.0 <4.0.0'`) |
 | VPN engine | Go sing-box daemon (`sing-box v1.14.7`) |
-| Flutter ↔ daemon bridge | stdin/stdout JSON (`VpnDaemonBridge`, `MethodChannel`) |
+| Flutter ↔ daemon bridge | JSON IPC — stdio, or authenticated localhost TCP to the Windows service (`VpnDaemonBridge`) |
 | Android tunnel | Android `VpnService` + Java `KryvnoxVpnService` (`BIND_VPN_SERVICE`) |
 | WireGuard on Windows TUN | `wireguard/windows`, `wintun` |
 | Local storage | Dart `flutter_secure_storage` + encrypted JSON files under app documents |
@@ -174,6 +174,18 @@ D:\Kryvnox VPN\
 │   └── build-libbox-android.ps1   # Rebuild sing-box Android AAR
 └── .github/                  # CI / cloud build workflow
 ```
+
+---
+
+## Install on Windows
+
+1. Download **`KryvnoxSetup.exe`** and run it — click **Yes** once on the Windows admin prompt (the only admin step, ever).
+2. Open **Kryvnox VPN** from the Desktop or Start Menu.
+3. Tap **Connect**. No admin prompts afterwards.
+
+The installer registers the `KryvnoxDaemon` Windows service (runs as SYSTEM) and the app talks to it over authenticated localhost IPC, so the UI itself never needs admin rights. To remove: **Settings → Apps → Kryvnox VPN → Uninstall** — it stops the service and cleans up the tunnel adapter, WFP filters, and service data.
+
+> The installer is currently unsigned, so SmartScreen may show a “Windows protected your PC” prompt on first run — choose **More info → Run anyway**.
 
 ---
 
