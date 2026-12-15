@@ -16,7 +16,8 @@ mod imp {
         FwpmEngineClose0, FwpmEngineOpen0, FwpmFilterAdd0, FwpmSubLayerAdd0,
         FwpmSubLayerDeleteByKey0, FWP_ACTION_BLOCK, FWP_ACTION_PERMIT, FWP_BYTE_ARRAY16,
         FWP_DATA_TYPE, FWP_MATCH_EQUAL,
-        FWP_UINT16, FWP_UINT64, FWP_UINT8, FWP_V4_ADDR_AND_MASK, FWP_V6_ADDR_AND_MASK,
+        FWP_UINT16, FWP_UINT64, FWP_UINT8, FWP_V4_ADDR_AND_MASK, FWP_V4_ADDR_MASK,
+        FWP_V6_ADDR_AND_MASK, FWP_V6_ADDR_MASK,
         FWPM_CONDITION_ALE_APP_ID, FWPM_CONDITION_IP_LOCAL_INTERFACE,
         FWPM_CONDITION_IP_PROTOCOL,
         FWPM_CONDITION_IP_REMOTE_ADDRESS, FWPM_CONDITION_IP_REMOTE_PORT,
@@ -41,12 +42,13 @@ mod imp {
 
     const RPC_C_AUTHN_WINNT: u32 = 10;
 
-    // FWP_DATA_TYPE constants not re-exported by windows-sys 0.52 in this
-    // module. Values per fwptypes.h FWP_DATA_TYPE ordering (14 is
-    // FWP_SECURITY_DESCRIPTOR_TYPE; using it made BFE parse the addr-mask
-    // struct as a security descriptor).
-    const FWP_V4_ADDR_MASK_TYPE: FWP_DATA_TYPE = 15;
-    const FWP_V6_ADDR_MASK_TYPE: FWP_DATA_TYPE = 16;
+    // FWP_DATA_TYPE values for addr-mask conditions. windows-sys names them
+    // FWP_V4_ADDR_MASK / FWP_V6_ADDR_MASK (= 256 / 257 per fwptypes.h).
+    // Do NOT guess small sequential values: 14 is
+    // FWP_SECURITY_DESCRIPTOR_TYPE and 15 is FWP_TOKEN_INFORMATION_TYPE,
+    // which make BFE reinterpret the addr-mask struct and crash/error.
+    const FWP_V4_ADDR_MASK_TYPE: FWP_DATA_TYPE = FWP_V4_ADDR_MASK;
+    const FWP_V6_ADDR_MASK_TYPE: FWP_DATA_TYPE = FWP_V6_ADDR_MASK;
 
     struct WfpState {
         engine: HANDLE,
