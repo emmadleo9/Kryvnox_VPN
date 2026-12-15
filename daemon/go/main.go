@@ -35,6 +35,9 @@ type DaemonMessage struct {
 var (
 	connectBack *string
 	token       *string
+	listenAddr  *string
+	tokenFile   *string
+	genToken    *bool
 )
 
 type ConnectRequest struct {
@@ -108,10 +111,20 @@ func main() {
 
 	connectBack = flag.String("connect-back", "", "loopback host:port for authenticated elevated IPC")
 	token = flag.String("token", "", "session authentication token for --connect-back")
+	listenAddr = flag.String("listen", "127.0.0.1:47832", "service-mode IPC listen address")
+	tokenFile = flag.String("token-file", "", "IPC token file (service mode; default %ProgramData%\\Kryvnox\\ipc-token)")
+	genToken = flag.Bool("gen-token", false, "generate the IPC token file if missing and exit")
 	installSvc := flag.Bool("install-service", false, "register kryvnox as a Windows service (auto-start at boot)")
 	removeSvc := flag.Bool("remove-service", false, "unregister the kryvnox Windows service")
 	svcRun := flag.Bool("service", false, "internal: run as a Windows service")
 	flag.Parse()
+
+	if *genToken {
+		if _, err := ensureTokenFile(); err != nil {
+			log.Fatalf("gen-token: %v", err)
+		}
+		return
+	}
 
 	if isWindows() {
 		if *installSvc {
@@ -127,7 +140,7 @@ func main() {
 			return
 		}
 		if *svcRun {
-			runWindowsService(serveStdio)
+			runWindowsService()
 			return
 		}
 	}
@@ -161,19 +174,23 @@ func serveStdio() {
 		_, _ = fmt.Fprintln(writer, string(authBytes))
 	}
 
-	serveJSON(reader, writer)
+	serveJSON(reader, writer, true)
 }
 
 // serveJSON processes one JSON command per line from reader and writes one
 // JSON response per command to writer. Used by both console and service mode.
-func serveJSON(reader io.Reader, writer io.Writer) {
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-	go func() {
-		<-sigChan
-		stopTunnel()
-		os.Exit(0)
-	}()
+// When exitOnShutdown is false (service mode), a "shutdown" command only
+// tears the tunnel down and ends this connection — the service keeps running.
+func serveJSON(reader io.Reader, writer io.Writer, exitOnShutdown bool) {
+	if exitOnShutdown {
+		sigChan := make(chan os.Signal, 1)
+		signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+		go func() {
+			<-sigChan
+			stopTunnel()
+			os.Exit(0)
+		}()
+	}
 
 	encoder := json.NewEncoder(writer)
 	scanner := bufio.NewScanner(reader)
@@ -249,7 +266,10 @@ func serveJSON(reader io.Reader, writer io.Writer) {
 		case "shutdown":
 			stopTunnel()
 			sendResponse(encoder, "shutdown", ConnectResponse{Success: true})
-			os.Exit(0)
+			if exitOnShutdown {
+				os.Exit(0)
+			}
+			return
 
 		default:
 			log.Printf("unknown message type: %s", msg.Type)
