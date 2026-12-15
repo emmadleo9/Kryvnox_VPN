@@ -53,6 +53,12 @@ class VpnDaemonBridge {
   // capturing 'Offline' again.
   String? _cachedBaselineIp;
 
+  // Set when the daemon reports a missing WireGuard build feature
+  // ("WireGuard is not included in this build..."). Automatic mode uses
+  // it to skip WireGuard candidates for the rest of the session instead
+  // of failing on every one of them; Manual WireGuard is refused early.
+  bool _wireGuardUnsupported = false;
+
   // Callbacks
   Function(bool connected)? onConnectionChanged;
   Function(String status)? onStatusUpdate;
@@ -69,6 +75,24 @@ class VpnDaemonBridge {
   /// Egress IP verified through the tunnel at connect time.
   String get verifiedEgressIp =>
       _isConnected ? _lastVerifiedEgressIp : 'Unknown';
+
+  /// True once the daemon has reported that this build has no WireGuard
+  /// support (missing `with_wireguard` tag). See [_wireGuardUnsupported].
+  bool get wireGuardUnsupported => _wireGuardUnsupported;
+
+  /// Short user-facing version of a daemon connect error. The full raw
+  /// error stays in [statusDetail] (behind "View details") and is logged
+  /// via [debugPrint] by the caller.
+  String _shortConnectError(String raw) {
+    final buildFeatureError = raw.contains('not included in this build') ||
+        raw.contains('rebuild with -tags');
+    if (!buildFeatureError) return raw;
+    if (raw.contains('WireGuard') || raw.contains('wireguard')) {
+      _wireGuardUnsupported = true;
+      return 'WireGuard not supported in this build';
+    }
+    return 'A VPN feature is missing in this build — please reinstall Kryvnox.';
+  }
 
   Future<Map<String, int>> getTrafficStats() async {
     if (Platform.isAndroid) {
@@ -442,7 +466,8 @@ class VpnDaemonBridge {
         }
         onConnectionChanged?.call(success);
         if (!success && error.isNotEmpty) {
-          onError?.call(error);
+          debugPrint('connect failed (full daemon error): $error');
+          onError?.call(_shortConnectError(error));
         }
         if (_connectCompleter != null && !_connectCompleter!.isCompleted) {
           _connectCompleter!.complete(success);
@@ -527,6 +552,20 @@ class VpnDaemonBridge {
 
   /// Connect to a tunnel engine (Android VpnService or Windows sing-box daemon).
   Future<bool> connect(String protocol, String configText) async {
+    // Once the daemon has reported missing WireGuard support, refuse
+    // native WireGuard connects (Manual mode) before any round-trip.
+    // Pool WireGuard configs reach the bridge as sing-box JSON and are
+    // filtered by Automatic mode instead; the daemon error mapping in
+    // _shortConnectError sets the flag when that path fails.
+    final requestedProtocol = protocol.toLowerCase().trim();
+    if (_wireGuardUnsupported &&
+        (requestedProtocol == 'wireguard' ||
+            requestedProtocol == 'amneziawg')) {
+      const message = 'WireGuard not supported in this build';
+      _statusDetail = message;
+      onError?.call(message);
+      return false;
+    }
     if (Platform.isAndroid) {
       var effectiveProtocol = protocol.toLowerCase().trim();
       var effectiveConfig = configText;

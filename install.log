@@ -1,210 +1,29 @@
-﻿2026-12-15 23:22:10.130   Log opened. (Time zone: UTC+05:00)
-2026-12-15 23:22:10.130   Setup version: Inno Setup version 6.7.3
-2026-12-15 23:22:10.130   Original Setup EXE: D:\Kryvnox VPN\KryvnoxSetup.exe
-2026-12-15 23:22:10.130   Setup command line: /SL5="$29064A,57651033,872448,D:\Kryvnox VPN\KryvnoxSetup.exe" /SPAWNWND=$250792 /FIRSTWND=$13043A /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=D:\Kryvnox VPN\install.log"
-2026-12-15 23:22:10.130   Windows version: 10.0.19045
-2026-12-15 23:22:10.130   Windows architecture: x64 (64-bit)
-2026-12-15 23:22:10.130   Machine types supported by system: x86 x64
-2026-12-15 23:22:10.130   User privileges: Administrative
-2026-12-15 23:22:10.134   Administrative install mode: Yes
-2026-12-15 23:22:10.134   Install mode root key: HKEY_LOCAL_MACHINE
-2026-12-15 23:22:10.134   64-bit install mode: Yes
-2026-12-15 23:22:10.134   RedirectionGuard status for current process: Enabled in enforcing mode
-2026-12-15 23:22:10.135   Created protected temporary directory: C:\Users\User\AppData\Local\Temp\is-VY6ZJ1Z3ZJ.tmp
-2026-12-15 23:22:10.244   Found 12 files to register with RestartManager.
-2026-12-15 23:22:10.244   Calling RestartManager's RmGetList.
-2026-12-15 23:22:10.667   RmGetList finished successfully.
-2026-12-15 23:22:10.667   RestartManager found no applications using one of our files.
-2026-12-15 23:22:10.671   Starting the installation process.
-2026-12-15 23:22:10.673   Directory for uninstall files: C:\Program Files\Kryvnox VPN
-2026-12-15 23:22:10.679   Will append to existing uninstall log: C:\Program Files\Kryvnox VPN\unins000.dat
-2026-12-15 23:22:10.681   -- File entry --
-2026-12-15 23:22:10.681   Dest filename: C:\Program Files\Kryvnox VPN\unins000.exe
-2026-12-15 23:22:10.681   Non-default bitness: 32-bit
-2026-12-15 23:22:10.683   Time stamp of our file: 2026-12-15 23:22:09.900
-2026-12-15 23:22:10.683   Dest file exists.
-2026-12-15 23:22:10.683   Time stamp of existing file: 2026-12-15 21:03:09.151
-2026-12-15 23:22:10.683   Version of our file: 51.1054.0.0
-2026-12-15 23:22:10.758   Version of existing file: 51.1054.0.0
-2026-12-15 23:22:10.758   Installing the file.
-2026-12-15 23:22:10.768   Leaving temporary file in place for now.
-2026-12-15 23:22:10.769   -- File entry --
-2026-12-15 23:22:10.769   Dest filename: C:\Program Files\Kryvnox VPN\connectivity_plus_plugin.dll
-2026-12-15 23:22:10.769   Time stamp of our file: 2026-12-14 20:26:40.000
-2026-12-15 23:22:10.769   Dest file exists.
-2026-12-15 23:22:10.769   Time stamp of existing file: 2026-12-14 20:26:40.000
-2026-12-15 23:22:10.769   Installing the file.
-2026-12-15 23:22:10.776   Successfully installed the file.
-2026-12-15 23:22:10.776   -- File entry --
-2026-12-15 23:22:10.776   Dest filename: C:\Program Files\Kryvnox VPN\dartjni.dll
-2026-12-15 23:22:10.777   Time stamp of our file: 2026-12-14 20:27:02.000
-2026-12-15 23:22:10.777   Dest file exists.
-2026-12-15 23:22:10.777   Time stamp of existing file: 2026-12-14 20:27:02.000
-2026-12-15 23:22:10.777   Installing the file.
-2026-12-15 23:22:10.780   Successfully installed the file.
-2026-12-15 23:22:10.780   -- File entry --
-2026-12-15 23:22:10.780   Dest filename: C:\Program Files\Kryvnox VPN\flutter_windows.dll
-2026-12-15 23:22:10.781   Time stamp of our file: 2026-11-21 23:23:22.000
-2026-12-15 23:22:10.781   Dest file exists.
-2026-12-15 23:22:10.781   Time stamp of existing file: 2026-11-21 23:23:22.000
-2026-12-15 23:22:10.781   Installing the file.
-2026-12-15 23:22:11.839   Successfully installed the file.
-2026-12-15 23:22:11.839   -- File entry --
-2026-12-15 23:22:11.839   Dest filename: C:\Program Files\Kryvnox VPN\kryvnox_core.dll
-2026-12-15 23:22:11.839   Time stamp of our file: 2026-12-07 23:34:30.000
-2026-12-15 23:22:11.839   Dest file exists.
-2026-12-15 23:22:11.839   Time stamp of existing file: 2026-12-15 21:01:20.000
-2026-12-15 23:22:11.839   Installing the file.
-2026-12-15 23:22:11.986   Successfully installed the file.
-2026-12-15 23:22:11.987   -- File entry --
-2026-12-15 23:22:11.987   Dest filename: C:\Program Files\Kryvnox VPN\kryvnox_daemon.exe
-2026-12-15 23:22:11.987   Time stamp of our file: 2026-12-09 21:03:00.000
-2026-12-15 23:22:11.987   Dest file exists.
-2026-12-15 23:22:11.987   Time stamp of existing file: 2026-12-15 20:52:52.000
-2026-12-15 23:22:11.987   Installing the file.
-2026-12-15 23:22:14.623   Successfully installed the file.
-2026-12-15 23:22:14.623   -- File entry --
-2026-12-15 23:22:14.623   Dest filename: C:\Program Files\Kryvnox VPN\kryvnox_vpn.exe
-2026-12-15 23:22:14.623   Time stamp of our file: 2026-12-14 20:28:02.000
-2026-12-15 23:22:14.623   Dest file exists.
-2026-12-15 23:22:14.623   Time stamp of existing file: 2026-12-14 20:28:02.000
-2026-12-15 23:22:14.623   Installing the file.
-2026-12-15 23:22:14.628   Successfully installed the file.
-2026-12-15 23:22:14.628   -- File entry --
-2026-12-15 23:22:14.628   Dest filename: C:\Program Files\Kryvnox VPN\native_assets.json
-2026-12-15 23:22:14.628   Time stamp of our file: 2026-12-15 15:08:08.000
-2026-12-15 23:22:14.628   Dest file exists.
-2026-12-15 23:22:14.628   Time stamp of existing file: 2026-12-15 15:08:08.000
-2026-12-15 23:22:14.628   Installing the file.
-2026-12-15 23:22:14.628   Successfully installed the file.
-2026-12-15 23:22:14.628   -- File entry --
-2026-12-15 23:22:14.628   Dest filename: C:\Program Files\Kryvnox VPN\share_plus_plugin.dll
-2026-12-15 23:22:14.628   Time stamp of our file: 2026-12-14 20:27:24.000
-2026-12-15 23:22:14.628   Dest file exists.
-2026-12-15 23:22:14.628   Time stamp of existing file: 2026-12-14 20:27:24.000
-2026-12-15 23:22:14.628   Installing the file.
-2026-12-15 23:22:14.633   Successfully installed the file.
-2026-12-15 23:22:14.633   -- File entry --
-2026-12-15 23:22:14.633   Dest filename: C:\Program Files\Kryvnox VPN\url_launcher_windows_plugin.dll
-2026-12-15 23:22:14.638   Time stamp of our file: 2026-12-14 20:27:50.000
-2026-12-15 23:22:14.638   Dest file exists.
-2026-12-15 23:22:14.638   Time stamp of existing file: 2026-12-14 20:27:50.000
-2026-12-15 23:22:14.638   Installing the file.
-2026-12-15 23:22:14.638   Successfully installed the file.
-2026-12-15 23:22:14.638   -- File entry --
-2026-12-15 23:22:14.638   Dest filename: C:\Program Files\Kryvnox VPN\wintun.dll
-2026-12-15 23:22:14.638   Time stamp of our file: 2021-10-17 04:39:20.000
-2026-12-15 23:22:14.638   Dest file exists.
-2026-12-15 23:22:14.638   Time stamp of existing file: 2021-10-17 04:39:20.000
-2026-12-15 23:22:14.638   Installing the file.
-2026-12-15 23:22:14.658   Successfully installed the file.
-2026-12-15 23:22:14.658   -- File entry --
-2026-12-15 23:22:14.658   Dest filename: C:\Program Files\Kryvnox VPN\data\app.so
-2026-12-15 23:22:14.658   Time stamp of our file: 2026-12-15 15:21:04.000
-2026-12-15 23:22:14.658   Dest file exists.
-2026-12-15 23:22:14.658   Time stamp of existing file: 2026-12-15 15:21:04.000
-2026-12-15 23:22:14.658   Installing the file.
-2026-12-15 23:22:14.933   Successfully installed the file.
-2026-12-15 23:22:14.933   -- File entry --
-2026-12-15 23:22:14.933   Dest filename: C:\Program Files\Kryvnox VPN\data\icudtl.dat
-2026-12-15 23:22:14.933   Time stamp of our file: 2026-11-21 19:42:10.000
-2026-12-15 23:22:14.933   Dest file exists.
-2026-12-15 23:22:14.933   Time stamp of existing file: 2026-11-21 19:42:10.000
-2026-12-15 23:22:14.933   Installing the file.
-2026-12-15 23:22:14.968   Successfully installed the file.
-2026-12-15 23:22:14.968   -- File entry --
-2026-12-15 23:22:14.968   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\AssetManifest.bin
-2026-12-15 23:22:14.968   Time stamp of our file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.968   Dest file exists.
-2026-12-15 23:22:14.968   Time stamp of existing file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.968   Installing the file.
-2026-12-15 23:22:14.973   Successfully installed the file.
-2026-12-15 23:22:14.973   -- File entry --
-2026-12-15 23:22:14.973   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\FontManifest.json
-2026-12-15 23:22:14.973   Time stamp of our file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.973   Dest file exists.
-2026-12-15 23:22:14.973   Time stamp of existing file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.973   Installing the file.
-2026-12-15 23:22:14.973   Successfully installed the file.
-2026-12-15 23:22:14.973   -- File entry --
-2026-12-15 23:22:14.973   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\NativeAssetsManifest.json
-2026-12-15 23:22:14.973   Time stamp of our file: 2026-12-14 20:25:56.000
-2026-12-15 23:22:14.973   Dest file exists.
-2026-12-15 23:22:14.973   Time stamp of existing file: 2026-12-14 20:25:56.000
-2026-12-15 23:22:14.973   Installing the file.
-2026-12-15 23:22:14.973   Successfully installed the file.
-2026-12-15 23:22:14.973   -- File entry --
-2026-12-15 23:22:14.973   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\NOTICES.Z
-2026-12-15 23:22:14.973   Time stamp of our file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.973   Dest file exists.
-2026-12-15 23:22:14.978   Time stamp of existing file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.978   Installing the file.
-2026-12-15 23:22:14.988   Successfully installed the file.
-2026-12-15 23:22:14.988   -- File entry --
-2026-12-15 23:22:14.988   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\fonts\MaterialIcons-Regular.otf
-2026-12-15 23:22:14.988   Time stamp of our file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.988   Dest file exists.
-2026-12-15 23:22:14.988   Time stamp of existing file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.988   Installing the file.
-2026-12-15 23:22:14.988   Successfully installed the file.
-2026-12-15 23:22:14.988   -- File entry --
-2026-12-15 23:22:14.988   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\packages\cupertino_icons\assets\CupertinoIcons.ttf
-2026-12-15 23:22:14.988   Time stamp of our file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.988   Dest file exists.
-2026-12-15 23:22:14.988   Time stamp of existing file: 2026-12-14 20:26:18.000
-2026-12-15 23:22:14.988   Installing the file.
-2026-12-15 23:22:14.993   Successfully installed the file.
-2026-12-15 23:22:14.993   -- File entry --
-2026-12-15 23:22:14.993   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\shaders\ink_sparkle.frag
-2026-12-15 23:22:14.993   Time stamp of our file: 2026-12-14 20:26:20.000
-2026-12-15 23:22:14.993   Dest file exists.
-2026-12-15 23:22:14.993   Time stamp of existing file: 2026-12-14 20:26:20.000
-2026-12-15 23:22:14.993   Installing the file.
-2026-12-15 23:22:14.993   Successfully installed the file.
-2026-12-15 23:22:14.993   -- File entry --
-2026-12-15 23:22:14.993   Dest filename: C:\Program Files\Kryvnox VPN\data\flutter_assets\shaders\stretch_effect.frag
-2026-12-15 23:22:14.993   Time stamp of our file: 2026-12-14 20:26:20.000
-2026-12-15 23:22:14.993   Dest file exists.
-2026-12-15 23:22:14.993   Time stamp of existing file: 2026-12-14 20:26:20.000
-2026-12-15 23:22:14.993   Installing the file.
-2026-12-15 23:22:14.998   Successfully installed the file.
-2026-12-15 23:22:14.998   -- File entry --
-2026-12-15 23:22:14.998   Dest filename: C:\Program Files\Kryvnox VPN\kryvnox_daemon.exe
-2026-12-15 23:22:14.998   Time stamp of our file: 2026-12-15 20:52:52.000
-2026-12-15 23:22:14.998   Dest file exists.
-2026-12-15 23:22:14.998   Time stamp of existing file: 2026-12-09 21:03:00.000
-2026-12-15 23:22:14.998   Installing the file.
-2026-12-15 23:22:17.133   Successfully installed the file.
-2026-12-15 23:22:17.133   -- File entry --
-2026-12-15 23:22:17.133   Dest filename: C:\Program Files\Kryvnox VPN\kryvnox_core.dll
-2026-12-15 23:22:17.133   Time stamp of our file: 2026-12-15 23:21:12.000
-2026-12-15 23:22:17.133   Dest file exists.
-2026-12-15 23:22:17.133   Time stamp of existing file: 2026-12-07 23:34:30.000
-2026-12-15 23:22:17.133   Installing the file.
-2026-12-15 23:22:17.283   Successfully installed the file.
-2026-12-15 23:22:17.283   -- File entry --
-2026-12-15 23:22:17.283   Dest filename: C:\Program Files\Kryvnox VPN\wintun.dll
-2026-12-15 23:22:17.283   Time stamp of our file: 2021-10-17 04:39:20.000
-2026-12-15 23:22:17.283   Dest file exists.
-2026-12-15 23:22:17.283   Time stamp of existing file: 2021-10-17 04:39:20.000
-2026-12-15 23:22:17.283   Installing the file.
-2026-12-15 23:22:17.298   Successfully installed the file.
-2026-12-15 23:22:17.298   -- Icon entry --
-2026-12-15 23:22:17.298   Dest filename: C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Kryvnox VPN\Kryvnox VPN.lnk
-2026-12-15 23:22:17.298   Creating the icon.
-2026-12-15 23:22:17.362   Successfully created the icon.
-2026-12-15 23:22:17.373   -- Icon entry --
-2026-12-15 23:22:17.373   Dest filename: C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Kryvnox VPN\Uninstall Kryvnox VPN.lnk
-2026-12-15 23:22:17.374   Creating the icon.
-2026-12-15 23:22:17.377   Successfully created the icon.
-2026-12-15 23:22:17.393   Saving uninstall information.
-2026-12-15 23:22:17.393   Renaming uninstaller.
-2026-12-15 23:22:17.393   Deleting uninstall key left over from previous administrative 64-bit install.
-2026-12-15 23:22:17.393   Creating new uninstall key: HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Uninstall\{A7C3E9B2-4D5F-4E8A-B61C-2F9D0A53E817}_is1
-2026-12-15 23:22:17.393   Writing uninstall key values.
-2026-12-15 23:22:17.393   Detected previous non administrative install? No
-2026-12-15 23:22:17.393   Detected previous administrative 32-bit install? No
-2026-12-15 23:22:17.398   Installation process succeeded.
-2026-12-15 23:22:26.943   Need to restart Windows? No
-2026-12-15 23:22:26.947   Deinitializing Setup.
-2026-12-15 23:22:26.957   Log closed.
+﻿2026-12-15 23:29:12.452   Log opened. (Time zone: UTC+05:00)
+2026-12-15 23:29:12.452   Setup version: Inno Setup version 6.7.3
+2026-12-15 23:29:12.452   Original Setup EXE: D:\Kryvnox VPN\KryvnoxSetup.exe
+2026-12-15 23:29:12.452   Setup command line: /SL5="$2B066C,58125634,872448,D:\Kryvnox VPN\KryvnoxSetup.exe" /SPAWNWND=$1206E0 /FIRSTWND=$3305F0 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/LOG=D:\Kryvnox VPN\install.log"
+2026-12-15 23:29:12.452   Windows version: 10.0.19045
+2026-12-15 23:29:12.452   Windows architecture: x64 (64-bit)
+2026-12-15 23:29:12.452   Machine types supported by system: x86 x64
+2026-12-15 23:29:12.452   User privileges: Administrative
+2026-12-15 23:29:12.456   Administrative install mode: Yes
+2026-12-15 23:29:12.456   Install mode root key: HKEY_LOCAL_MACHINE
+2026-12-15 23:29:12.456   64-bit install mode: Yes
+2026-12-15 23:29:12.456   RedirectionGuard status for current process: Enabled in enforcing mode
+2026-12-15 23:29:12.457   Created protected temporary directory: C:\Users\User\AppData\Local\Temp\is-YX940I8L8L.tmp
+2026-12-15 23:29:12.626   Found 12 files to register with RestartManager.
+2026-12-15 23:29:12.626   Calling RestartManager's RmGetList.
+2026-12-15 23:29:12.741   RmGetList finished successfully.
+2026-12-15 23:29:12.741   RestartManager found an application using one of our files: Kryvnox VPN Daemon
+2026-12-15 23:29:12.741   Can use RestartManager to avoid reboot? Yes (0)
+2026-12-15 23:29:12.751   Starting the installation process.
+2026-12-15 23:29:12.753   Shutting down applications using our files. (forced)
+2026-12-15 23:29:13.320   Some applications could not be shut down.
+2026-12-15 23:29:13.320   Defaulting to Abort for suppressed message box (Abort/Retry/Ignore):
+                          Setup was unable to automatically close all applications. It is recommended that you close all applications using files that need to be updated by Setup before continuing.
+2026-12-15 23:29:13.320   User canceled the installation process.
+2026-12-15 23:29:13.320   Rolling back changes.
+2026-12-15 23:29:13.322   Starting the uninstallation process.
+2026-12-15 23:29:13.322   Uninstallation process succeeded.
+2026-12-15 23:29:13.322   Deinitializing Setup.
+2026-12-15 23:29:13.328   Log closed.

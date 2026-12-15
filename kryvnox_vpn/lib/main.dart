@@ -863,6 +863,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
         raw.startsWith('Failed to start daemon')) {
       return 'Connection failed. Please try again.';
     }
+    if (raw.contains('WireGuard not supported in this build') ||
+        (raw.contains('WireGuard') &&
+            raw.contains('not included in this build'))) {
+      return 'WireGuard isn\'t supported in this build.';
+    }
+    if (raw.contains('not included in this build') ||
+        raw.contains('rebuild with -tags')) {
+      return 'A VPN feature is missing in this build — please reinstall Kryvnox.';
+    }
     return raw;
   }
 
@@ -905,6 +914,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
     'shadowtls',
     'openvpn',
   };
+
+  static bool _isWireGuardProtocol(String protocol) {
+    final p = protocol.toLowerCase().trim();
+    return p == 'wireguard' || p == 'amneziawg';
+  }
 
   static int _singleHopProtocolRank(String protocol) {
     switch (protocol.toLowerCase()) {
@@ -1022,6 +1036,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }) async {
     final candidates = _singleHopCandidates()
         .where((c) => !attemptedIds.contains(c.id))
+        // If the daemon already reported missing WireGuard support,
+        // don't waste attempts on WireGuard configs this round.
+        .where((c) =>
+            !_daemon.wireGuardUnsupported ||
+            !_isWireGuardProtocol(c.protocol))
         .take(maxCandidates)
         .toList();
     if (candidates.isEmpty) {
@@ -1033,6 +1052,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
       index++;
       attemptedIds.add(config.id);
       if (!mounted) return false;
+      // The flag can flip mid-loop (first WireGuard attempt surfaces the
+      // build error): skip remaining WireGuard candidates and fall back
+      // to the next non-WireGuard config instead of failing each in turn.
+      if (_daemon.wireGuardUnsupported &&
+          _isWireGuardProtocol(config.protocol)) {
+        _logAttempt(
+            '${config.protocol.toUpperCase()} ${config.country}: skipped — '
+            'WireGuard not supported in this build');
+        continue;
+      }
       final label = '${config.protocol.toUpperCase()} ${config.country}'
           '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
       setState(() => _statusDetail = 'Connecting single-hop via $label…');
