@@ -4,6 +4,10 @@ All notable changes to Kryvnox VPN are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows automatic connection: the WFP kill switch always failed to install its filters (`FWP_E_INVALID_NET_MASK 0x8032001F`, previously `0x8007053A`) because `FWP_V4_ADDR_AND_MASK` fields were built with `from_le_bytes` instead of network byte order. The non-contiguous `/12` LAN mask aborted the whole filter setup on every connect. Byte order corrected; kill-switch filters now install cleanly and the tunnel verifies egress end-to-end.
+
 ## [1.6.0] - 2026-12-15
 
 ### Windows

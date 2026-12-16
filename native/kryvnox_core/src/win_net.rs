@@ -332,9 +332,14 @@ mod imp {
         action: u32,
         weight: u8,
     ) -> Result<(), String> {
+        // FWP_V4_ADDR_AND_MASK fields are in network byte order: a /8 mask
+        // must read 0xFF000000. from_le_bytes byte-swaps it into
+        // 0x000000FF, and non-/8 masks like 255.240.0.0 become
+        // non-contiguous (0x0000F0FF) -> FWP_E_INVALID_NET_MASK 0x8032001F,
+        // which aborted the whole kill-switch setup.
         let mut addr_mask = FWP_V4_ADDR_AND_MASK {
-            addr: u32::from_le_bytes(ip.octets()),
-            mask: u32::from_le_bytes(mask.octets()),
+            addr: u32::from_be_bytes(ip.octets()),
+            mask: u32::from_be_bytes(mask.octets()),
         };
         let mut cond: FWPM_FILTER_CONDITION0 = std::mem::zeroed();
         cond.fieldKey = FWPM_CONDITION_IP_REMOTE_ADDRESS;
