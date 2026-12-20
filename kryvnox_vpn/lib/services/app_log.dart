@@ -19,12 +19,14 @@ enum LogLevel { debug, warning, error }
 /// ```dart
 /// logD(() => 'pool: ${configs.map((c) => c.id).join(', ')}');
 /// ```
-void logD(Object? Function()? message) => _log(LogLevel.debug, message);
-void logW(Object? Function()? message) => _log(LogLevel.warning, message);
-void logE(Object? Function()? message) => _log(LogLevel.error, message);
-
-/// Convenience overload accepting a plain value (including pre-built
-/// strings) instead of a callback.
+/// Convenience: accepts a plain value (including pre-built strings) or a
+/// lazy callback. Callbacks are recommended when building the text is
+/// expensive, so release builds skip the work entirely:
+///
+/// ```dart
+/// logD('daemon ready');
+/// logD(() => 'pool: ${configs.map((c) => c.id).join(", ")}');
+/// ```
 void logD(Object? message) => _log(LogLevel.debug, () => message);
 void logW(Object? message) => _log(LogLevel.warning, () => message);
 void logE(Object? message) => _log(LogLevel.error, () => message);
