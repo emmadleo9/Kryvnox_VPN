@@ -5,17 +5,22 @@ import 'dart:typed_data';
 
 import 'package:cipherlib/cipherlib.dart' as pq;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pointycastle/export.dart';
 
+import '../native/kryvnox_core_ffi.dart';
+
 /// At-rest encryption for sensitive config files.
 ///
-/// WARNING: The 256-bit master key is currently stored in [SharedPreferences]
-/// on mobile/non-Windows platforms and in a plaintext file in the Documents
-/// directory on Windows (`kryvnox_kryvnox_master_key_v2.txt`). This protects
-/// against casual inspection only until OS keychain storage
-/// (`flutter_secure_storage` / Android Keystore / Windows DPAPI) is wired in.
+/// The 256-bit master key is protected by the OS key facility when available:
+///  * **Android:** wrapped with a non-exportable AES-256-GCM key inside the
+///    Android Keystore (via `dev.kryvnox.vpn/vpn` MethodChannel). Only the
+///    wrapped ciphertext is persisted in `SharedPreferences`.
+///  * **Windows:** wrapped with Windows DPAPI (current-user scope, via
+///    `kryvnox_core.dll`) and stored in `kryvnox_kryvnox_master_key_v2.dpapi`.
+/// Existing plaintext keys are migrated automatically and removed once wrapped.
 ///
 /// Every payload is sealed into a 6-part envelope:
 ///
@@ -76,18 +81,86 @@ class CryptoService {
     _kemMode = mode.toLowerCase() == _kemModeP384 ? _kemModeP384 : _kemModePq;
   }
 
+  static const MethodChannel _platformChannel =
+      MethodChannel('dev.kryvnox.vpn/vpn');
+
   bool get _isWindows => !kIsWeb && Platform.isWindows;
+  bool get _isAndroid => !kIsWeb && Platform.isAndroid;
+
+  String _bytesToHex(List<int> bytes) =>
+      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+
+  String? _dpapiProtectBase64(String b64Value) {
+    final hex = _bytesToHex(utf8.encode(b64Value));
+    return KryvnoxCoreFfi.instance.winDpapiProtectHex(hex);
+  }
+
+  String? _dpapiUnprotectBase64(String wrappedHex) {
+    final plainHex = KryvnoxCoreFfi.instance.winDpapiUnprotectHex(wrappedHex);
+    if (plainHex == null || plainHex.isEmpty) return null;
+    try {
+      return utf8.decode(_hexDecode(plainHex));
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<String?> _readKey(String key) async {
     if (_isWindows) {
       try {
         final dir = await getApplicationDocumentsDirectory();
-        final file = File('${dir.path}/kryvnox_$key.txt');
-        if (await file.exists()) return await file.readAsString();
+        final dpapiFile = File('${dir.path}/kryvnox_$key.dpapi');
+        if (await dpapiFile.exists()) {
+          final wrapped = (await dpapiFile.readAsString()).trim();
+          final unwrapped = _dpapiUnprotectBase64(wrapped);
+          if (unwrapped != null && unwrapped.isNotEmpty) return unwrapped;
+        }
+        final legacyFile = File('${dir.path}/kryvnox_$key.txt');
+        if (await legacyFile.exists()) {
+          final plain = (await legacyFile.readAsString()).trim();
+          if (plain.isNotEmpty) {
+            // Migrate plaintext key into DPAPI storage and delete plaintext.
+            final wrapped = _dpapiProtectBase64(plain);
+            if (wrapped != null && wrapped.isNotEmpty) {
+              await dpapiFile.writeAsString(wrapped, flush: true);
+              try {
+                await legacyFile.delete();
+              } catch (_) {}
+            }
+            return plain;
+          }
+        }
       } catch (_) {}
       return null;
     }
     final prefs = await SharedPreferences.getInstance();
+    if (_isAndroid) {
+      final wrapped = prefs.getString('${key}_wrapped');
+      if (wrapped != null && wrapped.isNotEmpty) {
+        try {
+          final plain = await _platformChannel.invokeMethod<String>(
+            'unprotectMasterKey',
+            {'value': wrapped},
+          );
+          if (plain != null && plain.isNotEmpty) return plain;
+        } catch (_) {}
+      }
+      final legacy = prefs.getString(key);
+      if (legacy != null && legacy.isNotEmpty) {
+        try {
+          final newlyWrapped = await _platformChannel.invokeMethod<String>(
+            'protectMasterKey',
+            {'value': legacy},
+          );
+          if (newlyWrapped != null && newlyWrapped.isNotEmpty) {
+            await prefs.setString('${key}_wrapped', newlyWrapped);
+            await prefs.remove(key);
+          }
+        } catch (_) {}
+        return legacy;
+      }
+      return null;
+    }
     return prefs.getString(key);
   }
 
@@ -95,12 +168,37 @@ class CryptoService {
     if (_isWindows) {
       try {
         final dir = await getApplicationDocumentsDirectory();
+        final wrapped = _dpapiProtectBase64(value);
+        if (wrapped != null && wrapped.isNotEmpty) {
+          final dpapiFile = File('${dir.path}/kryvnox_$key.dpapi');
+          await dpapiFile.writeAsString(wrapped, flush: true);
+          final legacyFile = File('${dir.path}/kryvnox_$key.txt');
+          if (await legacyFile.exists()) {
+            try {
+              await legacyFile.delete();
+            } catch (_) {}
+          }
+          return;
+        }
         final file = File('${dir.path}/kryvnox_$key.txt');
-        await file.writeAsString(value);
+        await file.writeAsString(value, flush: true);
       } catch (_) {}
       return;
     }
     final prefs = await SharedPreferences.getInstance();
+    if (_isAndroid) {
+      try {
+        final wrapped = await _platformChannel.invokeMethod<String>(
+          'protectMasterKey',
+          {'value': value},
+        );
+        if (wrapped != null && wrapped.isNotEmpty) {
+          await prefs.setString('${key}_wrapped', wrapped);
+          await prefs.remove(key);
+          return;
+        }
+      } catch (_) {}
+    }
     await prefs.setString(key, value);
   }
 
@@ -108,12 +206,15 @@ class CryptoService {
     if (_isWindows) {
       try {
         final dir = await getApplicationDocumentsDirectory();
-        final file = File('${dir.path}/kryvnox_$key.txt');
-        if (await file.exists()) await file.delete();
+        for (final ext in const ['dpapi', 'txt']) {
+          final file = File('${dir.path}/kryvnox_$key.$ext');
+          if (await file.exists()) await file.delete();
+        }
       } catch (_) {}
       return;
     }
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('${key}_wrapped');
     await prefs.remove(key);
   }
 
