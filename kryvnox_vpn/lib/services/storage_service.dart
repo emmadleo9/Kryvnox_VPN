@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/vpn_config.dart';
 import '../models/hop_config.dart';
@@ -206,45 +205,6 @@ class StorageService {
     } catch (_) {}
     return false;
   }
-
-/// Top-level isolate worker for batch-saving configs off the UI thread.
-Future<int> _saveConfigsBatchIsolate(List<VpnConfig> configs) async {
-  if (configs.isEmpty) return 0;
-  final storage = StorageService.instance;
-  var saved = 0;
-
-  // Native vault: single batched FFI call (fast, no per-file I/O).
-  if (storage._vaultHandle > 0) {
-    final rows = configs.map(_vaultRowForConfigStatic).toList();
-    final result =
-        KryvnoxCoreFfi.instance.putConfigsBatch(
-          storage._vaultHandle,
-          rows,
-        );
-    return result < 0 ? 0 : result;
-  }
-
-  // File fallback: sequential per-file writes, still off the UI thread.
-  for (final c in configs) {
-    try {
-      if (await storage.saveConfig(c)) saved++;
-    } catch (_) {}
-  }
-  return saved;
-}
-
-/// Static helper to build a vault row without an instance.
-Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
-      'id': config.id,
-      'protocol': config.protocol,
-      'country': config.country,
-      'pingMs': config.pingMs,
-      'reputationScore': config.reputationScore,
-      'failCount': config.failCount,
-      'lastSeen': config.lastSeen.toIso8601String(),
-      'isWarmPool': config.isWarmPool,
-      'rawJson': jsonEncode(config.toJson()),
-    };
 
   /// Batch-persists multiple configs. Runs on the main isolate to ensure
   /// StorageService is properly initialized (vault handle / directory).
@@ -495,26 +455,57 @@ Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
     } catch (_) {}
   }
 
-  /// Re-seals all stored configs and preferences under a fresh master key.
+  /// Re-seals all stored configs, KV entries, and any legacy sealed JSON
+  /// files under a fresh master key.
   Future<int> rotateKeys() async {
     var count = 0;
+    final dir = _dir;
+
+    // Snapshot any sealed JSON files on disk (e.g. app profiles) so they are
+    // re-encrypted under the new master key alongside the SQLite vault.
+    final filePlaintexts = <File, String>{};
+    if (dir != null && dir.existsSync()) {
+      for (final entity in dir.listSync()) {
+        if (entity is! File || !entity.path.endsWith('.json')) continue;
+        // pool_cache.json stores public, intentionally unsealed pool entries.
+        if (entity.uri.pathSegments.isNotEmpty &&
+            entity.uri.pathSegments.last == 'pool_cache.json') {
+          continue;
+        }
+        try {
+          final opened = _openSync(entity.readAsStringSync());
+          if (opened != null) {
+            filePlaintexts[entity] = opened;
+          }
+        } catch (_) {}
+      }
+    }
+
     if (_vaultHandle > 0) {
       final configs = getAllConfigs();
-      const kvKeys = [
-        'pref_connection_mode',
-        'pref_preset',
-        'pref_kill_switch',
-        'pref_doh',
-        'pref_ipv6_block',
-        'pref_rotation_paused',
-        'pref_manual_protocol',
-        'last_pool_refresh',
-        'active_gateway',
-      ];
+      // Prefer full vault KV snapshot so no preferences, crash logs, traffic
+      // stats, or custom keys are dropped during rotation.
+      final allKv = KryvnoxCoreFfi.instance.getAllKv(_vaultHandle);
       final kvSnapshot = <String, String>{};
-      for (final k in kvKeys) {
-        final v = KryvnoxCoreFfi.instance.getKv(_vaultHandle, k);
-        if (v != null) kvSnapshot[k] = v;
+      if (allKv != null) {
+        kvSnapshot.addAll(allKv);
+      } else {
+        // Fallback only for older prebuilt kryvnox_core.dll without get_all_kv.
+        const fallbackKeys = [
+          'pref_connection_mode',
+          'pref_preset',
+          'pref_kill_switch',
+          'pref_doh',
+          'pref_ipv6_block',
+          'pref_rotation_paused',
+          'pref_manual_protocol',
+          'last_pool_refresh',
+          'active_gateway',
+        ];
+        for (final k in fallbackKeys) {
+          final v = KryvnoxCoreFfi.instance.getKv(_vaultHandle, k);
+          if (v != null) kvSnapshot[k] = v;
+        }
       }
 
       KryvnoxCoreFfi.instance.wipeVault(_vaultHandle);
@@ -523,7 +514,6 @@ Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
 
       await CryptoService.instance.rotateMasterKey();
       final newKey = CryptoService.instance.deriveVaultKey();
-      final dir = _dir;
       if (newKey != null && dir != null) {
         try {
           _vaultHandle = KryvnoxCoreFfi.instance
@@ -541,26 +531,22 @@ Map<String, dynamic> _vaultRowForConfigStatic(VpnConfig config) => {
           }
         }
       }
+      for (final entry in filePlaintexts.entries) {
+        try {
+          await entry.key
+              .writeAsString(CryptoService.instance.sealSync(entry.value));
+          count++;
+        } catch (_) {}
+      }
       return count;
     }
 
-    final dir = _dir;
     if (dir == null || !dir.existsSync()) {
       await CryptoService.instance.rotateMasterKey();
       return 0;
     }
-    final plaintexts = <File, String>{};
-    for (final entity in dir.listSync()) {
-      if (entity is! File || !entity.path.endsWith('.json')) continue;
-      try {
-        final opened = _openSync(entity.readAsStringSync());
-        if (opened != null) {
-          plaintexts[entity] = opened;
-        }
-      } catch (_) {}
-    }
     await CryptoService.instance.rotateMasterKey();
-    for (final entry in plaintexts.entries) {
+    for (final entry in filePlaintexts.entries) {
       try {
         await entry.key
             .writeAsString(CryptoService.instance.sealSync(entry.value));
