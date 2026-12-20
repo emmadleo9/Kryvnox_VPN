@@ -47,6 +47,7 @@ public class BootReceiver extends BroadcastReceiver {
             vpn.putExtra(KryvnoxVpnService.EXTRA_KILL_SWITCH, autoConnect.killSwitch);
             vpn.putExtra(KryvnoxVpnService.EXTRA_IPV6_BLOCK, autoConnect.ipv6Block);
             vpn.putExtra(KryvnoxVpnService.EXTRA_DOH, autoConnect.doh);
+            KryvnoxVpnService.attachCallerToken(vpn);
             // No ResultReceiver: boot has nothing to report back to.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(vpn);

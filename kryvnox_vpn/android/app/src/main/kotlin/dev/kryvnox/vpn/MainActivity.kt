@@ -265,6 +265,7 @@ class MainActivity : FlutterActivity() {
             putExtra(KryvnoxVpnService.EXTRA_IPV6_BLOCK, ipv6Block)
             putExtra(KryvnoxVpnService.EXTRA_DOH, doh)
             putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
+            KryvnoxVpnService.attachCallerToken(this)
         }
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
@@ -285,6 +286,7 @@ class MainActivity : FlutterActivity() {
         val intent = Intent(this, KryvnoxVpnService::class.java).apply {
             action = KryvnoxVpnService.ACTION_STOP
             putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
+            KryvnoxVpnService.attachCallerToken(this)
         }
         try {
             startService(intent)
@@ -302,6 +304,7 @@ class MainActivity : FlutterActivity() {
             action = KryvnoxVpnService.ACTION_ROTATE
             putExtra(KryvnoxVpnService.EXTRA_CONFIG, config)
             putExtra(KryvnoxVpnService.EXTRA_RESULT_RECEIVER, receiver)
+            KryvnoxVpnService.attachCallerToken(this)
         }
         try {
             startService(intent)

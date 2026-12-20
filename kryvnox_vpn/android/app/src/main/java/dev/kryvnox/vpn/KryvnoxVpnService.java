@@ -41,10 +41,33 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     public static final String ENGINE_WIREGUARD = "wireguard";
     public static final String ENGINE_SINGBOX = "singbox";
     public static final String EXTRA_RESULT_RECEIVER = "resultReceiver";
+    private static final String EXTRA_CALLER_TOKEN = "dev.kryvnox.vpn.CALLER_TOKEN";
+    private static final byte[] CALLER_TOKEN = generateCallerToken();
     public static final int RESULT_STARTED = 1;
     public static final int RESULT_STOPPED = 2;
     public static final int RESULT_ERROR = -1;
     private static final int NOTIFICATION_ID = 1;
+
+    private static byte[] generateCallerToken() {
+        byte[] token = new byte[32];
+        new java.security.SecureRandom().nextBytes(token);
+        return token;
+    }
+
+    /** Stamps an internal service intent with this process's unforgeable token. */
+    public static void attachCallerToken(Intent intent) {
+        if (intent != null) {
+            intent.putExtra(EXTRA_CALLER_TOKEN, CALLER_TOKEN);
+        }
+    }
+
+    private void removeForegroundNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+    }
 
     public static KryvnoxVpnService getInstance() {
         return instance;
@@ -184,7 +207,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
         if (!isCallerOurs(intent)) {
             Log.w(TAG, "Rejected VPN command from foreign caller: "
                     + intent.getAction());
-            return START_STICKY;
+            return START_NOT_STICKY;
         }
 
         if (ACTION_STOP.equals(intent.getAction())) {
@@ -197,7 +220,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                     Log.e(TAG, "Unable to stop VPN tunnel", error);
                     sendResult(receiver, RESULT_ERROR, error.getMessage());
                 } finally {
-                    stopForeground(true);
+                    removeForegroundNotification();
                     stopSelf(startId);
                 }
             });
@@ -273,7 +296,7 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
                         error.addSuppressed(stopError);
                         Log.e(TAG, "Unable to clean up failed tunnel", stopError);
                     }
-                    stopForeground(true);
+                    removeForegroundNotification();
                     sendResult(receiver, RESULT_ERROR, error.getMessage());
                     stopSelf(startId);
                 }
@@ -657,17 +680,16 @@ public class KryvnoxVpnService extends VpnService implements Tunnel {
     }
 
     /**
-     * True when the intent came from our own app (MainActivity, a restart,
-     * or the system). A foreign app calling startService runs as a
-     * different UID, so we compare sender UID against our own.
+     * Authenticates internal start/stop/rotate commands using an unforgeable
+     * per-process random token. Comparing UID extras or Binder.getCallingUid()
+     * inside Service.onStartCommand() is unsafe: extras are caller-controlled
+     * and getCallingUid() returns this service's own UID when dispatched by
+     * system_server.
      */
     private boolean isCallerOurs(Intent intent) {
-        int callerUid = intent.getIntExtra("android.intent.extra.UID", -1);
-        if (callerUid == getApplicationInfo().uid) {
-            return true;
-        }
-        // Binder.getCallingUid() reflects the startService() sender.
-        return Binder.getCallingUid() == getApplicationInfo().uid;
+        byte[] supplied = intent.getByteArrayExtra(EXTRA_CALLER_TOKEN);
+        return supplied != null
+                && java.security.MessageDigest.isEqual(supplied, CALLER_TOKEN);
     }
 
     private ResultReceiver getResultReceiver(Intent intent) {
