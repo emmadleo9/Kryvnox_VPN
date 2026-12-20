@@ -39,17 +39,18 @@ enum _ConnectionMode { automatic, manual, threeHop }
 enum _AutoState { idle, fetching, testing, ready, connecting, connected, error }
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  // Show UI immediately — heavy init runs after first frame.
-  runApp(const KryvnoxApp());
-  WidgetsBinding.instance.addPostFrameCallback((_) async {
-    await StorageService.instance.init();
-    await TrafficStatsStore.instance.init();
-    await AppSettings.instance.load();
-    await CrashLogService.instance.init();
-    // Persist release-build errors from the logging funnel in the crash log.
-    logSink = (formatted) => CrashLogService.instance
-        .recordError(formatted, StackTrace.current, context: 'logE');
+  runLogged(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    // Show UI immediately — heavy init runs after first frame.
+    runApp(const KryvnoxApp());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await StorageService.instance.init();
+      await TrafficStatsStore.instance.init();
+      await AppSettings.instance.load();
+      await CrashLogService.instance.init();
+      // Persist release-build errors from the logging funnel in the crash log.
+      logSink = CrashLogService.instance.recordError;
+    });
   });
 }
 
