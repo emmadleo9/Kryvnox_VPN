@@ -48,7 +48,7 @@ class CrashLogService {
 
   final StorageService _storage = StorageService.instance;
   final List<CrashLogEntry> _logs = [];
-  bool _loaded = false;
+  Future<void> _persistChain = Future.value();
 
   Future<void> init() async {
     await _load();
@@ -70,15 +70,21 @@ class CrashLogService {
       } catch (_) {}
     }
     _logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    _loaded = true;
   }
 
-  Future<void> _persist() async {
-    await _storage.setPreference(
-        _storageKey, jsonEncode(_logs.map((e) => e.toJson()).toList()));
+  void _schedulePersist() {
+    final snapshot = jsonEncode(_logs.map((e) => e.toJson()).toList());
+    _persistChain = _persistChain.then((_) async {
+      try {
+        await _storage.setPreference(_storageKey, snapshot);
+      } catch (_) {}
+    });
   }
 
   void _onFlutterError(FlutterErrorDetails details) {
+    if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
     final entry = CrashLogEntry(
       timestamp: DateTime.now(),
       error: details.exceptionAsString(),
@@ -89,6 +95,9 @@ class CrashLogService {
   }
 
   bool _onPlatformError(Object error, StackTrace stack) {
+    if (kDebugMode) {
+      debugPrint('PlatformError: $error\n$stack');
+    }
     final entry = CrashLogEntry(
       timestamp: DateTime.now(),
       error: error.toString(),
@@ -96,7 +105,7 @@ class CrashLogService {
       context: 'PlatformError',
     );
     _addLog(entry);
-    return true;
+    return !kDebugMode;
   }
 
   void _addLog(CrashLogEntry entry) {
@@ -104,7 +113,7 @@ class CrashLogService {
     if (_logs.length > _maxLogs) {
       _logs.removeRange(_maxLogs, _logs.length);
     }
-    _persist();
+    _schedulePersist();
   }
 
   void recordError(Object error, StackTrace stack, {String? context}) {
@@ -143,6 +152,9 @@ class CrashLogService {
 
   Future<void> clearLogs() async {
     _logs.clear();
-    await _storage.setPreference(_storageKey, '');
+    _persistChain = _persistChain.then((_) async {
+      await _storage.setPreference(_storageKey, '');
+    });
+    await _persistChain;
   }
 }
