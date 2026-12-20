@@ -40,6 +40,16 @@ mod imp {
         data4: [0x9f, 0x70, 0x2d, 0x24, 0xe5, 0xb3, 0x1c, 0x01],
     };
 
+    // Dedicated sublayer for per-app WFP rules so clearing them never
+    // removes the kill-switch sublayer (and vice versa).
+    // {B2F4A81C-3D19-4C77-8A25-5E91C4D80F02}
+    const KRYVNOX_APP_SUBLAYER_GUID: GUID = GUID {
+        data1: 0xb2f4a81c,
+        data2: 0x3d19,
+        data3: 0x4c77,
+        data4: [0x8a, 0x25, 0x5e, 0x91, 0xc4, 0xd8, 0x0f, 0x02],
+    };
+
     const RPC_C_AUTHN_WINNT: u32 = 10;
 
     // FWP_DATA_TYPE values for addr-mask conditions. windows-sys names them
@@ -57,12 +67,16 @@ mod imp {
     unsafe impl Send for WfpState {}
 
     static WFP_STATE: Lazy<Mutex<Option<WfpState>>> = Lazy::new(|| Mutex::new(None));
+    static APP_WFP_STATE: Lazy<Mutex<Option<WfpState>>> = Lazy::new(|| Mutex::new(None));
 
     fn to_wide(s: &str) -> Vec<u16> {
         OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
     }
 
     fn dbg(msg: &str) {
+        if std::env::var_os("KRYVNOX_WFP_DEBUG").is_none() {
+            return;
+        }
         use std::io::Write;
         let dir = std::env::var_os("ProgramData")
             .map(std::path::PathBuf::from)
@@ -416,10 +430,30 @@ mod imp {
         weight_val: u8,
         conditions: &mut [FWPM_FILTER_CONDITION0],
     ) -> Result<(), String> {
+        add_filter_in_sublayer(
+            engine,
+            name,
+            KRYVNOX_SUBLAYER_GUID,
+            layer,
+            action,
+            weight_val,
+            conditions,
+        )
+    }
+
+    unsafe fn add_filter_in_sublayer(
+        engine: HANDLE,
+        name: &mut Vec<u16>,
+        sublayer_key: GUID,
+        layer: GUID,
+        action: u32,
+        weight_val: u8,
+        conditions: &mut [FWPM_FILTER_CONDITION0],
+    ) -> Result<(), String> {
         let mut filter: FWPM_FILTER0 = std::mem::zeroed();
         filter.displayData.name = name.as_mut_ptr();
         filter.layerKey = layer;
-        filter.subLayerKey = KRYVNOX_SUBLAYER_GUID;
+        filter.subLayerKey = sublayer_key;
         filter.action.r#type = action;
         filter.weight.r#type = FWP_UINT8;
         filter.weight.Anonymous.uint8 = weight_val;
@@ -444,30 +478,46 @@ mod imp {
 
     // ---- Per-app WFP rules -------------------------------------------
     //
-    // Open/modify/close a short-lived non-dynamic engine session per rule
-    // change. Rules use FWPM_CONDITION_ALE_APP_ID (device path of the exe)
-    // on the same ALE_AUTH_CONNECT layers the kill switch uses, tagged with
-    // a dedicated weight byte so clear can match them reliably. Because
-    // each change reopens the engine they persist independently of the
-    // kill-switch session — matching the Go-side contract where rules
-    // survive until ClearAppRules() or daemon exit.
+    // Hold a dedicated dynamic WFP session (APP_WFP_STATE) and sublayer
+    // (KRYVNOX_APP_SUBLAYER_GUID) for the lifetime of the process. Dynamic
+    // filters are removed by Windows BFE as soon as their session closes, so
+    // keeping this handle open makes rules actually persist until
+    // clear_app_rules() or daemon exit (and still guarantees automatic
+    // cleanup on crash).
 
-    fn open_engine() -> Result<HANDLE, String> {
+    fn ensure_app_engine() -> Result<HANDLE, String> {
+        let mut guard = APP_WFP_STATE
+            .lock()
+            .map_err(|_| "app wfp lock poisoned".to_string())?;
+        if let Some(state) = guard.as_ref() {
+            return Ok(state.engine);
+        }
         let mut session: FWPM_SESSION0 = unsafe { std::mem::zeroed() };
+        let session_name = to_wide("Kryvnox Per-App WFP Rules");
+        session.displayData.name = session_name.as_ptr() as *mut u16;
         session.flags = FWPM_SESSION_FLAG_DYNAMIC;
         let mut engine: HANDLE = std::ptr::null_mut();
         let err = unsafe {
-            FwpmEngineOpen0(
-                null(),
-                RPC_C_AUTHN_WINNT,
-                null(),
-                &session,
-                &mut engine,
-            )
+            FwpmEngineOpen0(null(), RPC_C_AUTHN_WINNT, null(), &session, &mut engine)
         };
         if err != 0 || engine.is_null() {
-            return Err(format!("FwpmEngineOpen0 failed: 0x{err:08x} (requires Administrator)"));
+            return Err(format!(
+                "FwpmEngineOpen0 failed: 0x{err:08x} (requires Administrator)"
+            ));
         }
+
+        let sublayer_name = to_wide("Kryvnox Per-App Sublayer");
+        let mut sublayer: FWPM_SUBLAYER0 = unsafe { std::mem::zeroed() };
+        sublayer.subLayerKey = KRYVNOX_APP_SUBLAYER_GUID;
+        sublayer.displayData.name = sublayer_name.as_ptr() as *mut u16;
+        sublayer.weight = 0xFFFE;
+        let sub_err = unsafe { FwpmSubLayerAdd0(engine, &sublayer, null_mut()) };
+        if sub_err != 0 {
+            unsafe { FwpmEngineClose0(engine) };
+            return Err(format!("FwpmSubLayerAdd0 (app) failed: 0x{sub_err:08x}"));
+        }
+
+        *guard = Some(WfpState { engine });
         Ok(engine)
     }
 
@@ -504,71 +554,65 @@ mod imp {
         if exe_path.trim().is_empty() {
             return Err("empty executable path".to_string());
         }
-        let engine = open_engine()?;
-        let result = (|| {
-            // ALE_AUTH_CONNECT on both v4 and v6 catches outbound TCP/UDP;
-            // inbound is governed by AUTH_RECV_ACCEPT but the same rule is
-            // a reasonable mirror for this posture.
-            for &layer_ref in &[&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &FWPM_LAYER_ALE_AUTH_CONNECT_V6] {
-                let layer = *layer_ref;
-                let device_path = to_device_path(exe_path);
-                let mut app_blob: Vec<u16> = device_path
-                    .encode_utf16()
-                    .chain(std::iter::once(0))
-                    .collect();
-                let mut app_id = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB {
-                    size: (app_blob.len() * 2) as u32,
-                    data: app_blob.as_mut_ptr() as *mut u8,
-                };
-                let mut conditions = [FWPM_FILTER_CONDITION0 {
-                    fieldKey: FWPM_CONDITION_ALE_APP_ID,
-                    matchType: FWP_MATCH_EQUAL,
-                    conditionValue: unsafe { std::mem::zeroed() },
-                }];
-                unsafe {
-                    conditions[0].conditionValue.r#type =
-                        windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB_TYPE;
-                    conditions[0].conditionValue.Anonymous.byteBlob =
-                        &mut app_id as *mut windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB;
-                }
-                let mut name: Vec<u16> = format!(
-                    "KryvnoxPerApp{}{}",
-                    if block { "Block" } else { "Permit" },
-                    std::process::id()
-                )
+        let engine = ensure_app_engine()?;
+        // ALE_AUTH_CONNECT on both v4 and v6 catches outbound TCP/UDP;
+        // filters remain active in APP_WFP_STATE until clear_app_rules()
+        // or process exit.
+        for &layer_ref in &[&FWPM_LAYER_ALE_AUTH_CONNECT_V4, &FWPM_LAYER_ALE_AUTH_CONNECT_V6] {
+            let layer = *layer_ref;
+            let device_path = to_device_path(exe_path);
+            let mut app_blob: Vec<u16> = device_path
                 .encode_utf16()
+                .chain(std::iter::once(0))
                 .collect();
-                unsafe {
-                    add_filter(
-                        engine,
-                        &mut name,
-                        layer,
-                        if block { FWP_ACTION_BLOCK } else { FWP_ACTION_PERMIT },
-                        0x0F,
-                        &mut conditions,
-                    )?;
-                }
-                // app_blob/app_id stay alive until add_filter returns (the
-                // API copies internally but the raw pointers are used now).
-                let _ = &app_blob;
-                let _ = core::mem::size_of_val(&app_id);
+            let mut app_id = windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB {
+                size: (app_blob.len() * 2) as u32,
+                data: app_blob.as_mut_ptr() as *mut u8,
+            };
+            let mut conditions = [FWPM_FILTER_CONDITION0 {
+                fieldKey: FWPM_CONDITION_ALE_APP_ID,
+                matchType: FWP_MATCH_EQUAL,
+                conditionValue: unsafe { std::mem::zeroed() },
+            }];
+            conditions[0].conditionValue.r#type =
+                windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB_TYPE;
+            conditions[0].conditionValue.Anonymous.byteBlob =
+                &mut app_id as *mut windows_sys::Win32::NetworkManagement::WindowsFilteringPlatform::FWP_BYTE_BLOB;
+            let mut name: Vec<u16> = format!(
+                "KryvnoxPerApp{}{}",
+                if block { "Block" } else { "Permit" },
+                std::process::id()
+            )
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+            unsafe {
+                add_filter_in_sublayer(
+                    engine,
+                    &mut name,
+                    KRYVNOX_APP_SUBLAYER_GUID,
+                    layer,
+                    if block { FWP_ACTION_BLOCK } else { FWP_ACTION_PERMIT },
+                    0x0F,
+                    &mut conditions,
+                )?;
             }
-            Ok(())
-        })();
-        unsafe { FwpmEngineClose0(engine) };
-        result
+            let _ = &app_blob;
+            let _ = core::mem::size_of_val(&app_id);
+        }
+        Ok(())
     }
 
     pub fn clear_app_rules() -> Result<(), String> {
-        // Rebuilding the sublayer deletes every filter tagged under it;
-        // the kill switch re-adds its own filters on next enable.
-        let engine = open_engine()?;
-        let err = unsafe { FwpmSubLayerDeleteByKey0(engine, &KRYVNOX_SUBLAYER_GUID) };
-        unsafe { FwpmEngineClose0(engine) };
-        if err != 0 && err != 0x80320009 {
-            // 0x80320009 (FWP_E_FILTER_WEIGHT_NOT_FOUND / not-exist family)
-            // is fine: nothing to delete.
-            return Err(format!("FwpmSubLayerDeleteByKey0 failed: 0x{err:08x}"));
+        let mut guard = APP_WFP_STATE
+            .lock()
+            .map_err(|_| "app wfp lock poisoned".to_string())?;
+        if let Some(state) = guard.take() {
+            let err = unsafe { FwpmSubLayerDeleteByKey0(state.engine, &KRYVNOX_APP_SUBLAYER_GUID) };
+            unsafe { FwpmEngineClose0(state.engine) };
+            if err != 0 && err != 0x80320009 {
+                return Err(format!("FwpmSubLayerDeleteByKey0 failed: 0x{err:08x}"));
+            }
         }
         Ok(())
     }
