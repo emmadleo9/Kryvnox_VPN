@@ -24,6 +24,11 @@ class VpnDaemonBridge {
   /// side of the channel is static, so bypass works from either.
   static final VpnDaemonBridge instance = VpnDaemonBridge();
 
+  /// Test-only: prevents [startDaemon] from opening live loopback sockets
+  /// or spawning the daemon executable during widget tests.
+  @visibleForTesting
+  static bool disableAutoConnectForTest = false;
+
   Process? _process;
   ServerSocket? _ipcServer;
   Socket? _ipcSocket;
@@ -163,6 +168,9 @@ class VpnDaemonBridge {
   /// the app does not trigger an immediate UAC prompt. When the KryvnoxDaemon
   /// service is installed, attach to it instead (no UAC ever).
   Future<bool> startDaemon() async {
+    if (disableAutoConnectForTest) {
+      return false;
+    }
     if (Platform.isAndroid) {
       return true;
     }

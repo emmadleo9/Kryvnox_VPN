@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kryvnox_vpn/main.dart';
+import 'package:kryvnox_vpn/native/vpn_daemon_bridge.dart';
 
 void main() {
   const pathProviderChannel =
       MethodChannel('plugins.flutter.io/path_provider');
 
+  setUp(() {
+    VpnDaemonBridge.disableAutoConnectForTest = true;
+  });
+
   tearDown(() {
+    VpnDaemonBridge.disableAutoConnectForTest = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathProviderChannel, null);
   });
