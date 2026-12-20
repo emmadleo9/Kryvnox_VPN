@@ -266,6 +266,30 @@ pub fn delete_kv(handle: i64, key: &str) -> bool {
         .is_ok()
 }
 
+pub fn get_all_kv(handle: i64) -> Option<String> {
+    let vault = get_vault(handle)?;
+    let conn = vault.conn.lock().ok()?;
+    let mut stmt = conn
+        .prepare_cached("SELECT key, nonce, ciphertext FROM kv_store")
+        .ok()?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
+        })
+        .ok()?;
+    let mut map = serde_json::Map::new();
+    for row in rows.flatten() {
+        if let Some(val) = open_sealed(&vault.cipher, &row.1, &row.2) {
+            map.insert(row.0, serde_json::Value::String(val));
+        }
+    }
+    serde_json::to_string(&map).ok()
+}
+
 pub fn wipe_vault(handle: i64) -> bool {
     let Some(vault) = get_vault(handle) else {
         return false;
@@ -275,4 +299,45 @@ pub fn wipe_vault(handle: i64) -> bool {
     };
     conn.execute_batch("DELETE FROM vpn_configs; DELETE FROM kv_store; VACUUM;")
         .is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vault_kv_round_trip_and_get_all() {
+        let key = [7u8; 32];
+        let handle = open_vault(":memory:", &key).expect("open memory vault");
+        assert!(set_kv(handle, "pref_a", "1"));
+        assert!(set_kv(handle, "custom_key", "hello"));
+        assert_eq!(get_kv(handle, "pref_a").as_deref(), Some("1"));
+
+        let all_json = get_all_kv(handle).expect("get_all_kv");
+        let map: serde_json::Value = serde_json::from_str(&all_json).expect("valid json");
+        assert_eq!(map["pref_a"], "1");
+        assert_eq!(map["custom_key"], "hello");
+
+        assert!(delete_kv(handle, "pref_a"));
+        assert!(get_kv(handle, "pref_a").is_none());
+        assert!(wipe_vault(handle));
+        assert_eq!(get_all_kv(handle).as_deref(), Some("{}"));
+        close_vault(handle);
+    }
+
+    #[test]
+    fn vault_configs_batch_round_trip() {
+        let key = [9u8; 32];
+        let handle = open_vault(":memory:", &key).expect("open memory vault");
+        let payload = r#"[{"id":"c1","protocol":"wireguard","country":"DE","pingMs":42,"reputationScore":90,"failCount":0,"lastSeen":"2026-01-01T00:00:00Z","isWarmPool":true,"rawJson":"{\"id\":\"c1\"}"}]"#;
+        assert_eq!(put_configs_batch(handle, payload).expect("batch"), 1);
+        assert_eq!(get_config(handle, "c1").as_deref(), Some(r#"{"id":"c1"}"#));
+        assert_eq!(
+            get_all_configs(handle).as_deref(),
+            Some(r#"[{"id":"c1"}]"#)
+        );
+        assert!(delete_config(handle, "c1"));
+        assert!(get_config(handle, "c1").is_none());
+        close_vault(handle);
+    }
 }

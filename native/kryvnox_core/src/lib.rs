@@ -138,6 +138,14 @@ pub unsafe extern "C" fn kryvnox_storage_delete_kv(handle: i64, key: *const c_ch
 }
 
 #[no_mangle]
+pub extern "C" fn kryvnox_storage_get_all_kv(handle: i64) -> *mut c_char {
+    match storage::get_all_kv(handle) {
+        Some(v) => into_c_string(v),
+        None => std::ptr::null_mut(),
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn kryvnox_storage_wipe(handle: i64) -> i32 {
     if storage::wipe_vault(handle) {
         1
