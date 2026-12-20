@@ -29,7 +29,6 @@ class VpnDaemonBridge {
   Socket? _ipcSocket;
   String? _expectedToken;
   bool _ipcAuthenticated = false;
-  Completer<bool>? _serviceAuthCompleter;
   bool _networkBypass = false;
 
   final StreamController<String> _stdin = StreamController<String>.broadcast();
@@ -117,19 +116,28 @@ class VpnDaemonBridge {
       }
       final directStats = KryvnoxCoreFfi.instance.getTunStats(_tunAlias);
       if (directStats != null) {
+        try {
+          await TrafficStatsStore.instance
+              .record(directStats['rxBytes']!, directStats['txBytes']!);
+        } catch (_) {}
         return directStats;
       }
       if (_hasActiveTransport) {
         final completer = Completer<Map<String, int>>();
         _trafficStatsCompleter = completer;
         await _send({'type': 'traffic_stats', 'payload': {}});
-        return completer.future.timeout(
+        final stats = await completer.future.timeout(
           const Duration(seconds: 5),
           onTimeout: () {
             _trafficStatsCompleter = null;
             throw TimeoutException('Timed out reading Windows tunnel stats');
           },
         );
+        try {
+          await TrafficStatsStore.instance
+              .record(stats['rxBytes']!, stats['txBytes']!);
+        } catch (_) {}
+        return stats;
       }
       throw StateError('Windows tunnel adapter "$_tunAlias" is not active');
     }
@@ -291,7 +299,6 @@ class VpnDaemonBridge {
     _ipcSocket = socket;
     _ipcAuthenticated = false;
     final completer = Completer<bool>();
-    _serviceAuthCompleter = completer;
     socket
         .cast<List<int>>()
         .transform(utf8.decoder)
@@ -315,7 +322,6 @@ class VpnDaemonBridge {
         if (identical(_ipcSocket, socket)) {
           _ipcSocket = null;
           _ipcAuthenticated = false;
-          _serviceAuthCompleter = null;
           _isConnected = false;
           _currentProtocol = '';
           onConnectionChanged?.call(false);
@@ -338,7 +344,6 @@ class VpnDaemonBridge {
     if (!ok && identical(_ipcSocket, socket)) {
       _ipcSocket = null;
       _ipcAuthenticated = false;
-      _serviceAuthCompleter = null;
       socket.destroy();
     }
     return ok;
@@ -437,9 +442,10 @@ class VpnDaemonBridge {
   }
 
   void _handleDaemonLine(String line) {
-    if (line.isEmpty) return;
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) return;
     try {
-      final msg = jsonDecode(line) as Map<String, dynamic>;
+      final msg = jsonDecode(trimmed) as Map<String, dynamic>;
       if (!_stdout.isClosed) {
         _stdout.add(msg);
       }
