@@ -8,19 +8,15 @@ import 'package:http/http.dart' as http;
 /// services. Set [allowWhenDisconnected] explicitly (e.g. from a button the
 /// user taps) to permit a raw-IP lookup — it is never done silently.
 class IpService {
-  /// Free IP geolocation without API key (ip-api.com allows unlimited
-  /// non-commercial use with rate limiting ~45 requests/minute).
-  static const _ipapiUrl =
-      'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
-  static const _dnsLeakUrl =
-      'http://ip-api.com/json/?fields=status,country,countryCode,city,region,regionName,isp,org,as,query,lat,lon,timezone';
+  /// Free HTTPS IP geolocation without API key (avoids plain HTTP so egress
+  /// lookups cannot be observed or spoofed on-path).
+  static const _geoIpUrl = 'https://ipwho.is/';
 
   /// Fallback IP endpoints used when the primary is rate-limited or down.
   static const _fallbackIpUrls = [
     'https://api.ipify.org?format=json',
     'https://icanhazip.com/',
     'https://ident.me/',
-    'https://api.ipify.org',
   ];
 
   /// Whether a tunnel is currently up. Set from the connection state; when
@@ -75,13 +71,13 @@ class IpService {
 
     const timeout = Duration(seconds: 5);
 
-    // Fast path: ip-api.com returns IP + geo in a single response.
+    // Fast path: ipwho.is returns IP + geo in a single HTTPS response.
     try {
-      final res = await http.get(Uri.parse(_ipapiUrl)).timeout(timeout);
+      final res = await http.get(Uri.parse(_geoIpUrl)).timeout(timeout);
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final ip = data['query']?.toString() ?? '';
-        if (data['status'] == 'success' && ip.isNotEmpty) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        final ip = data['ip']?.toString() ?? '';
+        if (data['success'] == true && ip.isNotEmpty) {
           return {
             'ip': ip,
             'country': data['country']?.toString() ?? '-',
@@ -121,8 +117,8 @@ class IpService {
           final res = await http.get(Uri.parse(url)).timeout(timeout);
           if (res.statusCode == 200) {
             final body = res.body.trim();
-            if (url.contains('ipify')) {
-              final data = jsonDecode(body);
+            if (url.contains('format=json')) {
+              final data = jsonDecode(body) as Map<String, dynamic>;
               ip = data['ip']?.toString() ?? 'Offline';
             } else {
               ip = body;
@@ -139,15 +135,15 @@ class IpService {
       return {'ip': ip, 'country': '-', 'city': '-'};
     }
 
-    // Geolocation for the fallback IP (best effort).
+    // Geolocation for the fallback IP (best effort, over HTTPS).
     String country = '-';
     String city = '-';
     try {
       final apiRes =
-          await http.get(Uri.parse('$_ipapiUrl&query=$ip')).timeout(timeout);
+          await http.get(Uri.parse('$_geoIpUrl$ip')).timeout(timeout);
       if (apiRes.statusCode == 200) {
-        final apiData = jsonDecode(apiRes.body);
-        if (apiData['status'] == 'success') {
+        final apiData = jsonDecode(apiRes.body) as Map<String, dynamic>;
+        if (apiData['success'] == true) {
           country = apiData['country']?.toString() ?? '-';
           city = apiData['city']?.toString() ?? '-';
         }
@@ -160,9 +156,12 @@ class IpService {
     return {'ip': ip, 'country': country, 'city': city};
   }
 
-  /// DNS leak test only — does NOT update dashboard IP. Refused while the
-  /// tunnel is down unless the user explicitly opted in, because the whole
-  /// point of the test is to observe which DNS resolver the *tunnel* uses.
+  /// Checks the egress IP over HTTPS without updating the dashboard IP.
+  ///
+  /// NOTE: A single HTTPS request to a geolocation endpoint only observes the
+  /// *egress* IP, not the authoritative DNS resolver IP. True DNS-leak
+  /// detection requires a dedicated unique-subdomain resolver endpoint.
+  /// Refused while the tunnel is down unless the user explicitly opted in.
   static Future<Map<String, String>> getDnsLeak({
     bool allowWhenDisconnected = false,
   }) async {
@@ -174,12 +173,14 @@ class IpService {
     }
     try {
       final res = await http
-          .get(Uri.parse(_dnsLeakUrl))
+          .get(Uri.parse(_geoIpUrl))
           .timeout(const Duration(seconds: 10));
-      final data = jsonDecode(res.body);
-      final ip = data['query']?.toString() ?? data['ip']?.toString();
-      final country =
-          data['country']?.toString() ?? data['country_name']?.toString();
+      if (res.statusCode != 200) {
+        return {'dns_ip': 'Offline', 'dns_country': '-'};
+      }
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final ip = data['ip']?.toString();
+      final country = data['country']?.toString();
       return {
         'dns_ip': ip ?? 'Unknown',
         'dns_country': country ?? 'Unknown',
