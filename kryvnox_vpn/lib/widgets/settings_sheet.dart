@@ -118,7 +118,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Dark mode', style: _titleStyle),
+                title: Text('Dark mode', style: _titleStyle),
                 subtitle: Text(
                     'Light theme available for daylight reading',
                     style: _subtitleStyle),
