@@ -17,15 +17,8 @@ enum LogLevel { debug, warning, error }
 /// expensive, so release builds skip the work entirely:
 ///
 /// ```dart
-/// logD(() => 'pool: ${configs.map((c) => c.id).join(', ')}');
-/// ```
-/// Convenience: accepts a plain value (including pre-built strings) or a
-/// lazy callback. Callbacks are recommended when building the text is
-/// expensive, so release builds skip the work entirely:
-///
-/// ```dart
 /// logD('daemon ready');
-/// logD(() => 'pool: ${configs.map((c) => c.id).join(", ")}');
+/// logD(() => 'pool: ${configs.map((c) => c.id).join(', ')}');
 /// ```
 void logD(Object? message) => _log(LogLevel.debug, () => message);
 void logW(Object? message) => _log(LogLevel.warning, () => message);
