@@ -104,9 +104,16 @@ func getTunStats(tunAlias string) (uint64, uint64, error) {
 	if err := initCoreDLL(); err != nil {
 		return 0, 0, err
 	}
+	aliasBytes, err := syscall.BytePtrFromString(tunAlias)
+	if err != nil {
+		return 0, 0, err
+	}
+	var pinner runtime.Pinner
+	pinner.Pin(aliasBytes)
+	defer pinner.Unpin()
 	var rx, tx uint64
 	r, _, _ := procGetTunStats.Call(
-		uintptr(unsafe.Pointer(cstr(tunAlias))),
+		uintptr(unsafe.Pointer(aliasBytes)),
 		uintptr(unsafe.Pointer(&rx)),
 		uintptr(unsafe.Pointer(&tx)),
 	)
