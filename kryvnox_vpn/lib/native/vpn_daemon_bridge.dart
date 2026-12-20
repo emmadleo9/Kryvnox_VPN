@@ -374,7 +374,7 @@ class VpnDaemonBridge {
     _ipcAuthenticated = false;
 
     final authCompleter = Completer<bool>();
-    _ipcServer?.close();
+    await _ipcServer?.close();
     _ipcServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = _ipcServer!.port;
 

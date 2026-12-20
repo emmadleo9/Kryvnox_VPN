@@ -436,7 +436,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _rotationTimer = Timer.periodic(
         Duration(minutes: AppSettings.instance.rotationIntervalMinutes),
         (_) => _hotRotate());
-    _syncBootBundle();
+    unawaited(_syncBootBundle());
     _startConnectivityMonitor();
     AppSettings.instance.addListener(() {
       if (mounted) {
@@ -2805,7 +2805,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             : _daemon.verifiedEgressIp;
 
     if (!mounted) return;
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: kDark,
