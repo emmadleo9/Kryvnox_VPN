@@ -7,7 +7,7 @@
 ; after installation.
 
 #define MyAppName "Kryvnox VPN"
-#define MyAppVersion "1.6.0"
+#define MyAppVersion "1.0.1"
 #define MyAppExeName "kryvnox_vpn.exe"
 #define MyDaemonExeName "kryvnox_daemon.exe"
 #define MyServiceName "KryvnoxDaemon"
@@ -74,19 +74,26 @@ begin
   App := ExpandConstant('{app}');
   // Generate the IPC token (%ProgramData%\Kryvnox\ipc-token) if missing.
   ExecWait(App + '\{#MyDaemonExeName}', '--gen-token');
-  // Let signed-in users read the token (UI runs unprivileged).
-  ExecWait('icacls.exe', '"' + ExpandConstant('{commonappdata}\Kryvnox\ipc-token') + '" /grant Users:R');
+  // Restrict IPC token ACL to SYSTEM (full), Administrators (full), and
+  // Interactive Users (read-only) so the unprivileged desktop UI can
+  // authenticate without exposing the token to non-interactive/guest accounts.
+  ExecWait('icacls.exe',
+    '"' + ExpandConstant('{commonappdata}\Kryvnox\ipc-token') +
+    '" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" "*S-1-5-4:(R)"');
 
   StopAndDeleteService;
 
+  // Inner-quote the daemon executable path so paths with spaces (e.g.
+  // C:\Program Files\Kryvnox VPN\...) are not vulnerable to unquoted service
+  // path resolution while running as SYSTEM.
   Rc := ExecWait('sc.exe',
-    'create {#MyServiceName} binPath= "' + App + '\{#MyDaemonExeName} --service" ' +
+    'create {#MyServiceName} binPath= "\"' + App + '\{#MyDaemonExeName}\" --service" ' +
     'start= auto DisplayName= "Kryvnox VPN Daemon"');
   if Rc <> 0 then
   begin
     // Service already exists (upgrade): just repoint it.
     ExecWait('sc.exe',
-      'config {#MyServiceName} binPath= "' + App + '\{#MyDaemonExeName} --service" start= auto');
+      'config {#MyServiceName} binPath= "\"' + App + '\{#MyDaemonExeName}\" --service" start= auto');
   end;
   ExecWait('sc.exe', 'description {#MyServiceName} "Kryvnox VPN background daemon (auto-start)"');
   // Grant Authenticated Users query/start/stop so the UI needs no UAC.
