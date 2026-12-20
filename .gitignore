@@ -12,7 +12,13 @@
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
-pubspec.lock
+
+# Generated installers, binaries, and logs
+KryvnoxSetup.exe
+daemon/go/kryvnox-daemon.exe
+daemon/go/kryvnox_daemon.exe
+install.log
+kryvnox_vpn/analyze_out.txt
 
 # Android
 android/app/build/
