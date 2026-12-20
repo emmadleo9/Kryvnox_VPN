@@ -3426,34 +3426,36 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Widget _buildPresetRow(bool busy) {
+    final items = ['WATCH', 'BROWSE', 'GHOST'];
     return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: ['WATCH', 'BROWSE', 'GHOST'].map((preset) {
-        final selected = preset == _preset;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: OutlinedButton(
-            onPressed: busy ? null : () => _setPreset(preset),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              side: BorderSide(
-                  color: selected ? kBrandPink : const Color(0xFF3A3F44)),
-              backgroundColor: selected
-                  ? kBrandPink.withValues(alpha: 0.15)
-                  : Colors.transparent,
-            ),
-            child: Text(
-              preset,
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-                color: selected ? kBrandPink : const Color(0xFFB0B5BA),
+      height: 36,
+      child: Row(
+        children: items.map((preset) {
+          final selected = preset == _preset;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: OutlinedButton(
+                onPressed: busy ? null : () => _setPreset(preset),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  backgroundColor: selected
+                      ? kBrandPink.withValues(alpha: 0.2)
+                      : const Color(0xFF1E1E1E),
+                  side: BorderSide(
+                      color: selected ? kBrandPink : const Color(0xFF3A3F44)),
+                ),
+                child: Text(
+                  preset,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? kBrandPink : const Color(0xFFAAAAAA),
+                  ),
+                ),
               ),
             ),
-          ),
-        );
+          );
         }).toList(),
       ),
     );
@@ -3497,44 +3499,46 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Widget _buildModeRow(bool connected, bool busy) {
+    final items = <_ConnectionMode>[
+      _ConnectionMode.automatic,
+      _ConnectionMode.manual,
+      _ConnectionMode.threeHop,
+    ];
+    final labels = {
+      _ConnectionMode.automatic: 'Automatic',
+      _ConnectionMode.manual: 'Manual',
+      _ConnectionMode.threeHop: '3 Hop',
+    };
     return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          _modePill('Automatic', _ConnectionMode.automatic, connected, busy),
-          _modePill('Manual', _ConnectionMode.manual, connected, busy),
-          _modePill('3 Hop', _ConnectionMode.threeHop, connected, busy),
-        ],
-      ),
-    );
-  }
-
-  Widget _modePill(
-      String label, _ConnectionMode mode, bool connected, bool busy) {
-    final selected = _connectionMode == mode;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: OutlinedButton(
-        onPressed: busy || connected
-            ? null
-            : () => _setConnectionMode(mode),
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          side: BorderSide(
-              color: selected ? kBrandPink : const Color(0xFF3A3F44)),
-          backgroundColor: selected
-              ? kBrandPink.withValues(alpha: 0.15)
-              : Colors.transparent,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
-            color: selected ? kBrandPink : const Color(0xFFB0B5BA),
-          ),
-        ),
+      height: 36,
+      child: Row(
+        children: items.map((mode) {
+          final selected = _connectionMode == mode;
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: OutlinedButton(
+                onPressed: busy || connected ? null : () => _setConnectionMode(mode),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  backgroundColor: selected
+                      ? kBrandPink.withValues(alpha: 0.2)
+                      : const Color(0xFF1E1E1E),
+                  side: BorderSide(
+                      color: selected ? kBrandPink : const Color(0xFF3A3F44)),
+                ),
+                child: Text(
+                  labels[mode]!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? kBrandPink : const Color(0xFFAAAAAA),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
       ),
     );
   }
