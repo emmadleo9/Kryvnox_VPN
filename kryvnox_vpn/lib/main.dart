@@ -2271,8 +2271,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.killSwitch,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text(
-                          'Blocks all network traffic if the VPN disconnects',
+                      subtitle: Text(l.killSwitchSubtitle2,
                           style: TextStyle(color: Colors.white38)),
                       value: _killSwitch,
                       onChanged: (value) async {
@@ -2287,8 +2286,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.doh,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text(
-                          'WireGuard DNS remains controlled by its config',
+                      subtitle: Text(l.dohSubtitle2,
                           style: TextStyle(color: Colors.white38)),
                       value: _doh,
                       onChanged: (value) async {
@@ -2302,8 +2300,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.blockIpv6,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text(
-                          'IPv6 traffic is blocked when the VPN is active',
+                      subtitle: Text(l.blockIpv6Subtitle2,
                           style: TextStyle(color: Colors.white38)),
                       value: _ipv6Block,
                       onChanged: (value) async {
@@ -2317,9 +2314,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.stickyIp,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text(
-                          'Keep the same egress IP for 30 minutes so banking '
-                          'and WhatsApp sessions survive rotation.',
+                      subtitle: Text(l.stickyIpSubtitle,
                           style: TextStyle(color: Colors.white38)),
                       value: _stickyIp,
                       onChanged: (value) async {
@@ -2341,8 +2336,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       contentPadding: EdgeInsets.zero,
                       title: Text(l.forceHttps,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text(
-                          'Fetch public pool configs only over HTTPS sources.',
+                      subtitle: Text(l.forceHttpsSubtitle,
                           style: TextStyle(color: Colors.white38)),
                       value: _forceHttps,
                       onChanged: (value) async {
@@ -2353,15 +2347,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                       },
                     ),
                     const SizedBox(height: 12),
-                    const Text('Trusted Apps (always bypass VPN)',
+                    Text(l.trustedAppsHeader,
                         style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
                             color: kBrandCyan)),
                     const SizedBox(height: 8),
                     Text(
-                        'Package names that always route outside the VPN, '
-                        'separate from split-tunnel bypass/only rules.',
+                        l.trustedAppsExplanation,
                         style: TextStyle(fontSize: 12, color: Colors.white38)),
                     const SizedBox(height: 8),
                     Row(
