@@ -25,8 +25,8 @@ import 'widgets/profile_manager_sheet.dart';
 import 'widgets/split_tunnel_sheet.dart';
 import 'widgets/traffic_stats_sheet.dart';
 
-const kBrandCyan = Color(0xFF00D4FF);
-const kBrandPink = Color(0xFFFF2D78);
+const kBrandCyan = Color(0xFF00E5FF);
+const kBrandPink = Color(0xFFFF2E88);
 const kDark = Color(0xFF1A1E22);
 
 enum _ConnectionMode { automatic, manual, threeHop }
