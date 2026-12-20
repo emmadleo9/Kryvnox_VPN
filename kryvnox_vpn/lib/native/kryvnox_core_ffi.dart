@@ -78,6 +78,9 @@ typedef _WinKillSwitchEnableDart = int Function(
 typedef _WinKillSwitchDisableNative = Int32 Function();
 typedef _WinKillSwitchDisableDart = int Function();
 
+typedef _WinDpapiHexNative = Pointer<Utf8> Function(Pointer<Utf8> inputHex);
+typedef _WinDpapiHexDart = Pointer<Utf8> Function(Pointer<Utf8> inputHex);
+
 /// FFI bindings to the native Rust `kryvnox_core` shared library:
 /// - SQLite + hardware-accelerated AES-256-GCM config vault
 /// - Multi-threaded Tokio TCP latency prober
@@ -106,6 +109,8 @@ class KryvnoxCoreFfi {
   _WinGetTunStatsDart? _winGetTunStats;
   _WinKillSwitchEnableDart? _winKillSwitchEnable;
   _WinKillSwitchDisableDart? _winKillSwitchDisable;
+  _WinDpapiHexDart? _winDpapiProtectHex;
+  _WinDpapiHexDart? _winDpapiUnprotectHex;
 
   KryvnoxCoreFfi._() {
     _tryLoad();
@@ -207,6 +212,19 @@ class KryvnoxCoreFfi {
         .lookup<NativeFunction<_WinKillSwitchDisableNative>>(
             'kryvnox_win_kill_switch_disable')
         .asFunction();
+    try {
+      _winDpapiProtectHex = lib
+          .lookup<NativeFunction<_WinDpapiHexNative>>(
+              'kryvnox_win_dpapi_protect_hex')
+          .asFunction();
+      _winDpapiUnprotectHex = lib
+          .lookup<NativeFunction<_WinDpapiHexNative>>(
+              'kryvnox_win_dpapi_unprotect_hex')
+          .asFunction();
+    } catch (_) {
+      _winDpapiProtectHex = null;
+      _winDpapiUnprotectHex = null;
+    }
   }
 
   String? _takeString(Pointer<Utf8> ptr) {
@@ -469,5 +487,29 @@ class KryvnoxCoreFfi {
     final fn = _winKillSwitchDisable;
     if (fn == null) return false;
     return fn() == 0;
+  }
+
+  /// Wraps hex-encoded bytes using Windows DPAPI (current user scope).
+  String? winDpapiProtectHex(String plainHex) {
+    final fn = _winDpapiProtectHex;
+    if (fn == null) return null;
+    final ptr = plainHex.toNativeUtf8();
+    try {
+      return _takeString(fn(ptr));
+    } finally {
+      calloc.free(ptr);
+    }
+  }
+
+  /// Unwraps hex-encoded DPAPI ciphertext produced by [winDpapiProtectHex].
+  String? winDpapiUnprotectHex(String blobHex) {
+    final fn = _winDpapiUnprotectHex;
+    if (fn == null) return null;
+    final ptr = blobHex.toNativeUtf8();
+    try {
+      return _takeString(fn(ptr));
+    } finally {
+      calloc.free(ptr);
+    }
   }
 }
