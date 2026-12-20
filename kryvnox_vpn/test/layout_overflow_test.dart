@@ -12,9 +12,9 @@ void main() {
         .setMockMethodCallHandler(pathProviderChannel, null);
   });
 
-  Future<void> pumpAt360dp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(720, 1513);
-    tester.view.devicePixelRatio = 2.0;
+  Future<void> pumpAt1280x720(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -28,22 +28,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('main UI does not overflow at 360dp', (tester) async {
-    await pumpAt360dp(tester);
+  testWidgets('main UI does not overflow at 1280x720', (tester) async {
+    await pumpAt1280x720(tester);
 
     expect(find.text('KRYVNOX VPN'), findsWidgets);
     final err = tester.takeException();
-    expect(err, isNull, reason: 'layout exception at 360dp: $err');
+    expect(err, isNull, reason: 'layout exception at 1280x720: $err');
   });
 
-  testWidgets('settings sheet does not overflow at 360dp', (tester) async {
-    await pumpAt360dp(tester);
+  testWidgets('settings sheet does not overflow at 1280x720', (tester) async {
+    await pumpAt1280x720(tester);
     tester.takeException();
 
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.tap(find.text('SETTINGS'));
     await tester.pumpAndSettle();
 
     final err = tester.takeException();
-    expect(err, isNull, reason: 'settings layout exception at 360dp: $err');
+    expect(err, isNull, reason: 'settings layout exception at 1280x720: $err');
   });
 }

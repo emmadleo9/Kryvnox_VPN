@@ -11,7 +11,7 @@ class AppTheme {
     (name: 'Ice', primary: Color(0xFF93C5FD), secondary: Color(0xFF67E8F9)),
   ];
 
-  static const darkSurface = Color(0xFF0A0E14);
+  static const darkSurface = Color(0xFF1A1E22);
   static const lightSurface = Color(0xFFF7F9FC);
 
   static ThemeData light(int accentIndex) {
