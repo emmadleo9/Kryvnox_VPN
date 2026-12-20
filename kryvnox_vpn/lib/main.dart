@@ -2260,7 +2260,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Settings',
+                    Text(l.settings,
                         style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -2268,7 +2268,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     const SizedBox(height: 12),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Kill switch (enforced)',
+                      title: Text(l.killSwitch,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Blocks all network traffic if the VPN disconnects',
@@ -2284,7 +2284,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('DNS over HTTPS (sing-box only)',
+                      title: Text(l.doh,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'WireGuard DNS remains controlled by its config',
@@ -2299,7 +2299,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Block IPv6 (enforced)',
+                      title: Text(l.blockIpv6,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'IPv6 traffic is blocked when the VPN is active',
@@ -2314,7 +2314,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Sticky IP (30 min)',
+                      title: Text(l.stickyIp,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Keep the same egress IP for 30 minutes so banking '
@@ -2338,7 +2338,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Force HTTPS',
+                      title: Text(l.forceHttps,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Fetch public pool configs only over HTTPS sources.',
@@ -2441,7 +2441,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     const SizedBox(height: 12),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Auto-connect on boot',
+                      title: Text(l.autoConnectOnBoot,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Restore the last manual tunnel after device restart',
@@ -2455,7 +2455,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Dark mode',
+                      title: Text(l.darkModeText,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Light theme available for daylight reading',
@@ -2468,7 +2468,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Accent color',
+                      title: Text(l.accentColor,
                           style: TextStyle(color: Colors.white)),
                       subtitle: const Text(
                           'Personalize the interface color scheme',
@@ -2507,9 +2507,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Language',
+                      title: Text(l.language,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text('Interface language',
+                      subtitle: Text(l.languageSubtitle,
                           style: TextStyle(color: Colors.white38)),
                       trailing: DropdownButton<String>(
                         value: AppSettings.instance.languageCode,
@@ -2530,9 +2530,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Split tunneling',
+                      title: Text(l.splitTunneling,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text('Choose which apps bypass the VPN',
+                      subtitle: Text(l.splitTunnelingSubtitle,
                           style: TextStyle(color: Colors.white38)),
                       trailing:
                           const Icon(Icons.apps, color: kBrandCyan, size: 20),
@@ -2541,9 +2541,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     const SizedBox(height: 12),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Memory clean',
+                      title: Text(l.memoryClean,
                           style: TextStyle(color: Colors.white)),
-                      subtitle: const Text('Clear app cache and free memory',
+                      subtitle: Text(l.memoryCleanSubtitle,
                           style: TextStyle(color: Colors.white38)),
                       trailing: const Icon(Icons.cleaning_services,
                           color: kBrandCyan, size: 20),
@@ -2552,7 +2552,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     const SizedBox(height: 12),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Rotate encryption keys',
+                      title: Text(l.rotateKeys,
                           style: TextStyle(color: kBrandCyan)),
                       subtitle: const Text(
                           'Re-seal all stored data under a fresh master key',
@@ -2564,7 +2564,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     const SizedBox(height: 8),
                     ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Clear all data',
+                      title: Text(l.clearAllData,
                           style: TextStyle(color: Colors.redAccent)),
                       subtitle: const Text(
                           'Delete all configs, gateways, and settings',
@@ -2577,13 +2577,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     FilledButton.icon(
                       onPressed: _runLeakTest,
                       icon: const Icon(Icons.science),
-                      label: const Text('Run leak test'),
+                      label: Text(l.runLeakTest),
                     ),
                     const SizedBox(height: 8),
                     FilledButton.icon(
                       onPressed: _exportCrashLogs,
                       icon: const Icon(Icons.bug_report),
-                      label: const Text('Export crash logs'),
+                      label: Text(l.exportCrashLogs),
                       style: FilledButton.styleFrom(
                         backgroundColor: Colors.orange.shade800,
                       ),
@@ -3332,15 +3332,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Widget _buildModeRow(bool connected, bool busy) {
+    final l = AppLocalizations.of(context)!;
     final items = <_ConnectionMode>[
       _ConnectionMode.automatic,
       _ConnectionMode.manual,
       _ConnectionMode.threeHop,
     ];
     final labels = {
-      _ConnectionMode.automatic: 'Automatic',
-      _ConnectionMode.manual: 'Manual',
-      _ConnectionMode.threeHop: '3 Hop',
+      _ConnectionMode.automatic: l.automatic,
+      _ConnectionMode.manual: l.manual,
+      _ConnectionMode.threeHop: l.threeHop,
     };
     return SizedBox(
       height: 36,
