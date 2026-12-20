@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -118,7 +120,7 @@ func serveServiceConn(conn net.Conn, tokenStr string) {
 		Token string `json:"token"`
 	}
 	_ = json.Unmarshal(msg.Payload, &payload)
-	if payload.Token != tokenStr {
+	if subtle.ConstantTimeCompare([]byte(payload.Token), []byte(tokenStr)) != 1 {
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})
@@ -163,7 +165,26 @@ func ensureTokenFile() (string, error) {
 	if err := os.WriteFile(path, []byte(tok), 0o600); err != nil {
 		return "", err
 	}
+	// Go's 0o600 mode does not restrict NTFS ACLs on Windows. Limit access to
+	// SYSTEM (full), Administrators (full), and Interactive Users (read-only)
+	// so the unprivileged desktop UI can authenticate without granting write
+	// or non-interactive/guest access to the token.
+	_ = restrictTokenACL(path)
 	return tok, nil
+}
+
+func restrictTokenACL(path string) error {
+	cmd := exec.Command(
+		"icacls",
+		path,
+		"/inheritance:r",
+		"/grant:r",
+		"*S-1-5-18:(F)",
+		"*S-1-5-32-544:(F)",
+		"*S-1-5-4:(R)",
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	return cmd.Run()
 }
 
 func serviceLogPath() string {
@@ -216,41 +237,15 @@ func removeWindowsService() error {
 
 func sc(args string) (string, error) {
 	cmd := exec.Command("sc.exe")
-	// Split respecting the sc.exe convention that quoted args keep spaces.
-	parts, err := syscall.UTF16PtrFromString(args)
-	if err != nil {
-		return "", err
+	// Pass the exact command line through SysProcAttr.CmdLine so Windows
+	// preserves inner quotes inside sc.exe's `binPath= "\"<exe>\" --service"`
+	// syntax even when <exe> contains spaces (e.g. C:\Program Files\...).
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow: true,
+		CmdLine:    "sc.exe " + args,
 	}
-	_ = parts
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Args = append([]string{"sc.exe"}, splitScArgs(args)...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
-}
-
-// splitScArgs handles the sc.exe style where `key= value` pairs are
-// space-separated but quoted values may contain spaces.
-func splitScArgs(s string) []string {
-	var out []string
-	var cur strings.Builder
-	inQuote := false
-	for _, r := range s {
-		switch {
-		case r == '"':
-			inQuote = !inQuote
-		case r == ' ' && !inQuote:
-			if cur.Len() > 0 {
-				out = append(out, cur.String())
-				cur.Reset()
-			}
-		default:
-			cur.WriteRune(r)
-		}
-	}
-	if cur.Len() > 0 {
-		out = append(out, cur.String())
-	}
-	return out
 }
 
 // ---- WFP per-app block rules -------------------------------------------
@@ -294,8 +289,15 @@ func AddAppRule(exePath string, block bool) error {
 	if block {
 		b = 1
 	}
+	pathBytes, err := syscall.BytePtrFromString(exePath)
+	if err != nil {
+		return err
+	}
+	var pinner runtime.Pinner
+	pinner.Pin(pathBytes)
+	defer pinner.Unpin()
 	r, _, _ := procAppRuleAdd.Call(
-		uintptr(unsafe.Pointer(cstr(exePath))),
+		uintptr(unsafe.Pointer(pathBytes)),
 		b,
 	)
 	if int32(r) != 0 {
