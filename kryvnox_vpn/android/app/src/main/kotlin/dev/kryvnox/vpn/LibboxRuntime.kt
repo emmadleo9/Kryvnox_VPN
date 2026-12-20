@@ -49,7 +49,6 @@ class LibboxRuntime(private val service: VpnService) {
                 setAppVersion("1.0.1")
                 setAppMarketingVersion("1.0.1")
                 setOomKillerEnabled(false)
-                setOomKillerDisabled(false)
                 setOomMemoryLimit(0)
                 setPowerReportEnabled(false)
                 setPlatformMetadata("{}")
