@@ -616,6 +616,112 @@ mod imp {
         }
         Ok(())
     }
+
+    // ---- Windows DPAPI master-key wrapping ----------------------------
+
+    fn hex_encode(bytes: &[u8]) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for &b in bytes {
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+        out
+    }
+
+    fn hex_decode(s: &str) -> Result<Vec<u8>, String> {
+        let s = s.trim();
+        if s.len() % 2 != 0 {
+            return Err("odd hex length".to_string());
+        }
+        let mut out = Vec::with_capacity(s.len() / 2);
+        for chunk in s.as_bytes().chunks_exact(2) {
+            let hi = (chunk[0] as char)
+                .to_digit(16)
+                .ok_or_else(|| "invalid hex char".to_string())?;
+            let lo = (chunk[1] as char)
+                .to_digit(16)
+                .ok_or_else(|| "invalid hex char".to_string())?;
+            out.push(((hi << 4) | lo) as u8);
+        }
+        Ok(out)
+    }
+
+    pub fn dpapi_protect_hex(plain_hex: &str) -> Result<String, String> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{
+            CryptProtectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN,
+        };
+        let mut plain = hex_decode(plain_hex)?;
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: plain.len() as u32,
+            pbData: plain.as_mut_ptr(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+        let desc = to_wide("Kryvnox VPN Master Key");
+        let ok = unsafe {
+            CryptProtectData(
+                &input,
+                desc.as_ptr(),
+                null(),
+                null_mut(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        for b in &mut plain {
+            *b = 0;
+        }
+        if ok == 0 || output.pbData.is_null() {
+            return Err("CryptProtectData failed".to_string());
+        }
+        let slice = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) };
+        let encoded = hex_encode(slice);
+        unsafe { LocalFree(output.pbData as _) };
+        Ok(encoded)
+    }
+
+    pub fn dpapi_unprotect_hex(blob_hex: &str) -> Result<String, String> {
+        use windows_sys::Win32::Foundation::LocalFree;
+        use windows_sys::Win32::Security::Cryptography::{
+            CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN,
+        };
+        let mut blob = hex_decode(blob_hex)?;
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: blob.len() as u32,
+            pbData: blob.as_mut_ptr(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &input,
+                null_mut(),
+                null(),
+                null_mut(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if ok == 0 || output.pbData.is_null() {
+            return Err("CryptUnprotectData failed".to_string());
+        }
+        let slice =
+            unsafe { std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize) };
+        let encoded = hex_encode(slice);
+        for b in slice.iter_mut() {
+            *b = 0;
+        }
+        unsafe { LocalFree(output.pbData as _) };
+        Ok(encoded)
+    }
 }
 
 #[cfg(windows)]
@@ -658,4 +764,28 @@ pub fn enable_kill_switch(
 #[cfg(not(windows))]
 pub fn disable_kill_switch() -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn dpapi_protect_hex(_plain_hex: &str) -> Result<String, String> {
+    Err("DPAPI is Windows-only".to_string())
+}
+
+#[cfg(not(windows))]
+pub fn dpapi_unprotect_hex(_blob_hex: &str) -> Result<String, String> {
+    Err("DPAPI is Windows-only".to_string())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dpapi_round_trip() {
+        let secret_hex = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+        let wrapped = dpapi_protect_hex(secret_hex).expect("dpapi protect");
+        assert_ne!(wrapped, secret_hex);
+        let unwrapped = dpapi_unprotect_hex(&wrapped).expect("dpapi unprotect");
+        assert_eq!(unwrapped, secret_hex);
+    }
 }

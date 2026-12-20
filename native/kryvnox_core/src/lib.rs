@@ -280,3 +280,29 @@ pub extern "C" fn kryvnox_win_app_rule_clear() -> i32 {
         -1
     }
 }
+
+/// Protects hex-encoded bytes using Windows DPAPI (current user scope).
+/// Returns a newly allocated hex string (free with `kryvnox_free_string`) or null.
+#[no_mangle]
+pub unsafe extern "C" fn kryvnox_win_dpapi_protect_hex(plain_hex: *const c_char) -> *mut c_char {
+    let Some(s) = cstr_to_str(plain_hex) else {
+        return std::ptr::null_mut();
+    };
+    match win_net::dpapi_protect_hex(s) {
+        Ok(res) => into_c_string(res),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// Unprotects hex-encoded DPAPI ciphertext produced by `kryvnox_win_dpapi_protect_hex`.
+/// Returns a newly allocated hex string (free with `kryvnox_free_string`) or null.
+#[no_mangle]
+pub unsafe extern "C" fn kryvnox_win_dpapi_unprotect_hex(blob_hex: *const c_char) -> *mut c_char {
+    let Some(s) = cstr_to_str(blob_hex) else {
+        return std::ptr::null_mut();
+    };
+    match win_net::dpapi_unprotect_hex(s) {
+        Ok(res) => into_c_string(res),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
