@@ -180,4 +180,16 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get forceHttpsSubtitle =>
       'Obtener configs del pool publico solo por fuentes HTTPS.';
+
+  @override
+  String get leakTestPill => 'PRUEBA DE FUGAS';
+
+  @override
+  String get debugPill => 'DEPURAR';
+
+  @override
+  String get settingsPill => 'AJUSTES';
+
+  @override
+  String get publicPoolLabel => 'POOL P�BLICO';
 }

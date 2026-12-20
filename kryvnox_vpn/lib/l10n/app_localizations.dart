@@ -427,6 +427,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fetch public pool configs only over HTTPS sources.'**
   String get forceHttpsSubtitle;
+
+  /// No description provided for @leakTestPill.
+  ///
+  /// In en, this message translates to:
+  /// **'LEAK TEST'**
+  String get leakTestPill;
+
+  /// No description provided for @debugPill.
+  ///
+  /// In en, this message translates to:
+  /// **'DEBUG'**
+  String get debugPill;
+
+  /// No description provided for @settingsPill.
+  ///
+  /// In en, this message translates to:
+  /// **'SETTINGS'**
+  String get settingsPill;
+
+  /// No description provided for @publicPoolLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'PUBLIC POOL'**
+  String get publicPoolLabel;
 }
 
 class _AppLocalizationsDelegate

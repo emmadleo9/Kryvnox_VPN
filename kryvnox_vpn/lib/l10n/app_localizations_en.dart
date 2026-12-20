@@ -179,4 +179,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get forceHttpsSubtitle =>
       'Fetch public pool configs only over HTTPS sources.';
+
+  @override
+  String get leakTestPill => 'LEAK TEST';
+
+  @override
+  String get debugPill => 'DEBUG';
+
+  @override
+  String get settingsPill => 'SETTINGS';
+
+  @override
+  String get publicPoolLabel => 'PUBLIC POOL';
 }
