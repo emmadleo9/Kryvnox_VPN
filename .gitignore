@@ -35,3 +35,9 @@ Thumbs.db
 # Vulnerability scan artifacts (CI regenerates these on every run)
 daemon/go/vulncheck_result.txt
 native/kryvnox_core/target/
+
+# Generated artifacts
+analyze_out.txt
+install.log
+*.log
+daemon/go/*.exe
