@@ -2242,6 +2242,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _showSettingsSheet() {
+    final l = AppLocalizations.of(context)!;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
