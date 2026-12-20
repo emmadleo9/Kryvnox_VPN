@@ -44,7 +44,7 @@ void logException(Object error, StackTrace stack, {String? context}) {
     return;
   }
   try {
-    logSink?.call(error, stack, context);
+    logSink?.call(error, stack, context: context);
   } catch (_) {
     // Never let logging break the app.
   }
@@ -52,7 +52,7 @@ void logException(Object error, StackTrace stack, {String? context}) {
 
 /// Sink for errors in release builds. Wired to `CrashLogService` at startup;
 /// when null, errors are dropped (still never printed outside debug).
-void Function(Object error, StackTrace stack, String? context)? logSink;
+void Function(Object error, StackTrace stack, {String? context})? logSink;
 
 void _log(LogLevel level, Object? Function()? message) {
   if (message == null) return;
@@ -62,7 +62,7 @@ void _log(LogLevel level, Object? Function()? message) {
 }
 
 /// Zone-level error hook so uncaught async errors surface in one place.
-R runLogged<R>(R Function() body) => runZonedGuarded(
-      body,
-      (error, stack) => logException(error, stack, context: 'uncaught'),
-    );
+void runLogged(void Function() body) =>
+    runZonedGuarded(body, (error, stack) {
+      logException(error, stack, context: 'uncaught');
+    });
