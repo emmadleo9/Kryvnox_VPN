@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
 
+/// Brand constants shared across the app (pink #FF2E88 + cyan #00E5FF).
+const kBrandCyan = Color(0xFF00E5FF);
+const kBrandPink = Color(0xFFFF2E88);
+const kDark = Color(0xFF1A1E22);
+
 /// Named accent palettes for theme customization. Index is persisted in
 /// AppSettings (see services/app_settings.dart).
 class AppTheme {
