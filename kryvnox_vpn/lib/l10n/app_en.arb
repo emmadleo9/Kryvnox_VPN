@@ -53,5 +53,9 @@
   "killSwitchSubtitle2": "Blocks all network traffic if the VPN disconnects",
   "dohSubtitle2": "WireGuard DNS remains controlled by its config",
   "blockIpv6Subtitle2": "IPv6 traffic is blocked when the VPN is active",
-  "forceHttpsSubtitle": "Fetch public pool configs only over HTTPS sources."
+  "forceHttpsSubtitle": "Fetch public pool configs only over HTTPS sources.",
+  "leakTestPill": "LEAK TEST",
+  "debugPill": "DEBUG",
+  "settingsPill": "SETTINGS",
+  "publicPoolLabel": "PUBLIC POOL"
 }

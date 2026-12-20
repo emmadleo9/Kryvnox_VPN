@@ -53,5 +53,9 @@
   "blockIpv6Subtitle2": "El trafico IPv6 se bloquea cuando la VPN esta activa",
   "darkModeSubtitle": "Tema claro disponible para leer de dia",
   "killSwitchSubtitle2": "Bloquea todo el trafico de red si la VPN se desconecta",
-  "forceHttpsSubtitle": "Obtener configs del pool publico solo por fuentes HTTPS."
+  "forceHttpsSubtitle": "Obtener configs del pool publico solo por fuentes HTTPS.",
+  "leakTestPill": "PRUEBA DE FUGAS",
+  "publicPoolLabel": "POOL P�BLICO",
+  "debugPill": "DEPURAR",
+  "settingsPill": "AJUSTES"
 }
