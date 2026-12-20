@@ -2256,9 +2256,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
           onBootBundleChanged: _syncBootBundle,
           onRunLeakTest: () async => _runLeakTest(),
           onExportCrashLogs: () async => _exportCrashLogs(),
-          onRotateKeys: _confirmRotateKeys,
-          onCleanMemory: _cleanMemory,
-          onClearData: _confirmClearData,
+          onRotateKeys: () async => _confirmRotateKeys(),
+          onCleanMemory: () async => _cleanMemory(),
+          onClearData: () async => _confirmClearData(),
         ),
       ),
     );
