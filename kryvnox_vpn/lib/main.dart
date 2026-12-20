@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
@@ -1843,9 +1844,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
         splitTunnelBypass: _effectiveBypass,
         splitTunnelOnly: AppSettings.instance.splitTunnel.only,
       );
-      debugPrint('=== MANUAL 3-HOP SING-BOX JSON ===');
-      debugPrint(configText);
-      debugPrint('=== END SING-BOX JSON ===');
+      if (kDebugMode) {
+        debugPrint('=== MANUAL 3-HOP SING-BOX JSON ===');
+        debugPrint(configText);
+        debugPrint('=== END SING-BOX JSON ===');
+      }
     } on SingBoxConfigException catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Config Error: ${e.message}');
@@ -2058,9 +2061,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
         splitTunnelBypass: _effectiveBypass,
         splitTunnelOnly: AppSettings.instance.splitTunnel.only,
       );
-      debugPrint('=== VALIDATION SING-BOX JSON ===');
-      debugPrint(configText);
-      debugPrint('=== END ===');
+      if (kDebugMode) {
+        debugPrint('=== VALIDATION SING-BOX JSON ===');
+        debugPrint(configText);
+        debugPrint('=== END ===');
+      }
       setState(
           () => _statusDetail = 'All 3 hops valid. Config built successfully.');
     } on SingBoxConfigException catch (e) {
