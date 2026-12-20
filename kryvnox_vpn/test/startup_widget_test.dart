@@ -25,6 +25,12 @@ void main() {
 
     await tester.pumpWidget(const KryvnoxApp());
 
+    // App minimum window is 1280x720; use that surface so the two-panel
+    // layout is measured at its intended size.
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     // First frame must render immediately without blocking on storage init.
     expect(find.text('KRYVNOX VPN'), findsOneWidget);
     expect(find.text('Disconnected'), findsOneWidget);
