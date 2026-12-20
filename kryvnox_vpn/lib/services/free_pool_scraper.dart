@@ -246,16 +246,19 @@ class FreePoolScraper {
   /// Dangerous directives that could execute code, redirect traffic to
   /// attacker-controlled paths, or alter routing are stripped before the
   /// config is ever passed to the OpenVPN engine.
-  static const _bannedOvpnDirectives = [
+  static const _bannedOvpnDirectives = <String>{
     'script-security',
     'up',
     'down',
     'ipchange',
     'route-up',
+    'route-pre-down',
+    'dns-updown',
     'learn-address',
     'client-connect',
     'client-disconnect',
     'tls-verify',
+    'tls-crypt-v2-verify',
     'auth-user-pass-verify',
     'plugin',
     'askpass',
@@ -269,7 +272,26 @@ class FreePoolScraper {
     'http-proxy',
     'socks-proxy',
     'config',
-  ];
+    'setenv',
+    'setenv-safe',
+  };
+
+  static final _ovpnWhitespace = RegExp(r'\s+');
+
+  /// Extracts the normalized OpenVPN directive name from a config line,
+  /// stripping an optional leading `--`. Returns empty for blank/comment lines.
+  static String _ovpnDirectiveToken(String trimmedLine) {
+    if (trimmedLine.isEmpty ||
+        trimmedLine.startsWith('#') ||
+        trimmedLine.startsWith(';')) {
+      return '';
+    }
+    var token = trimmedLine.split(_ovpnWhitespace).first.toLowerCase();
+    if (token.startsWith('--')) {
+      token = token.substring(2);
+    }
+    return token;
+  }
 
   String? _injectVpngateAuth(String ovpn) {
     final lines = <String>[];
@@ -277,15 +299,16 @@ class FreePoolScraper {
     var hasAuthUserPass = false;
     for (final line in const LineSplitter().convert(ovpn)) {
       final trimmed = line.trim();
-      if (trimmed.toLowerCase().startsWith('<ca>')) {
+      final lower = trimmed.toLowerCase();
+      if (lower.startsWith('<ca>')) {
         hasCa = true;
       }
-      final lower = trimmed.toLowerCase();
-      if (_bannedOvpnDirectives.any(lower.startsWith)) {
-        // Drop attacker-controlled script/proxy/management directives.
+      final directive = _ovpnDirectiveToken(trimmed);
+      if (directive.isNotEmpty && _bannedOvpnDirectives.contains(directive)) {
+        // Drop attacker-controlled script/proxy/management/env directives.
         continue;
       }
-      if (lower.startsWith('auth-user-pass')) {
+      if (directive == 'auth-user-pass') {
         hasAuthUserPass = true;
       }
       lines.add(line);
