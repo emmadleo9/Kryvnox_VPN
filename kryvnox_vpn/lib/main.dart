@@ -182,13 +182,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   final SingBoxConfigBuilder _singBoxConfigBuilder = SingBoxConfigBuilder();
   String _manualProtocol = 'wireguard';
   bool _captivePortalDetected = false;
-  bool _forceHttps = false;
   final Connectivity _connectivity = Connectivity();
 
   // Trusted Apps — per-app allow-list that always routes outside the VPN
   // (bypass), tracked separately from split-tunnel bypass/only rules.
   List<String> _trustedApps = [];
-  final TextEditingController _trustedAppController = TextEditingController();
 
   // Sticky IP — pins the egress IP for 30 minutes so banking/WhatsApp
   // sessions survive rotation and reconnect.
@@ -332,8 +330,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
             StorageService.instance.getBoolPreference('rotation_paused');
         _manualProtocol = StorageService.instance
             .getPreference('manual_protocol', defaultValue: 'wireguard');
-        _forceHttps = StorageService.instance
-            .getBoolPreference('force_https', defaultValue: false);
         final savedConfig =
             StorageService.instance.getConfig('manual_$_manualProtocol');
         if (savedConfig != null) {
