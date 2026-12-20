@@ -233,6 +233,40 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "protectMasterKey" -> {
+                        val value = call.argument<String>("value")
+                        if (value.isNullOrEmpty()) {
+                            result.error("INVALID_KEY", "Master key value is required", null)
+                        } else {
+                            statsExecutor.execute {
+                                try {
+                                    val wrapped = keystoreProtect(value)
+                                    runOnUiThread { result.success(wrapped) }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        result.error("KEYSTORE_PROTECT_FAILED", error.message, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "unprotectMasterKey" -> {
+                        val wrapped = call.argument<String>("value")
+                        if (wrapped.isNullOrEmpty()) {
+                            result.error("INVALID_KEY", "Wrapped key value is required", null)
+                        } else {
+                            statsExecutor.execute {
+                                try {
+                                    val plain = keystoreUnprotect(wrapped)
+                                    runOnUiThread { result.success(plain) }
+                                } catch (error: Exception) {
+                                    runOnUiThread {
+                                        result.error("KEYSTORE_UNPROTECT_FAILED", error.message, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -371,6 +405,58 @@ class MainActivity : FlutterActivity() {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun masterKeystoreKey(): javax.crypto.SecretKey {
+        val alias = "kryvnox_master_keystore"
+        val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (ks.containsAlias(alias)) {
+            val existing = ks.getKey(alias, null)
+            if (existing is javax.crypto.SecretKey) return existing
+        }
+        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
+            alias,
+            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                android.security.keystore.KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        val kg = javax.crypto.KeyGenerator.getInstance(
+            android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore",
+        )
+        kg.init(spec)
+        return kg.generateKey()
+            ?: (ks.getKey(alias, null) as? javax.crypto.SecretKey)
+            ?: throw IllegalStateException("Android Keystore key unavailable")
+    }
+
+    private fun keystoreProtect(plainUtf8: String): String {
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, masterKeystoreKey())
+        val iv = cipher.iv
+        val ct = cipher.doFinal(plainUtf8.toByteArray(Charsets.UTF_8))
+        val out = ByteArray(iv.size + ct.size)
+        System.arraycopy(iv, 0, out, 0, iv.size)
+        System.arraycopy(ct, 0, out, iv.size, ct.size)
+        return android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP)
+    }
+
+    private fun keystoreUnprotect(wrappedB64: String): String {
+        val blob = android.util.Base64.decode(wrappedB64, android.util.Base64.NO_WRAP)
+        require(blob.size > 12 + 16) { "Invalid wrapped master key blob" }
+        val iv = blob.copyOfRange(0, 12)
+        val ct = blob.copyOfRange(12, blob.size)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            masterKeystoreKey(),
+            javax.crypto.spec.GCMParameterSpec(128, iv),
+        )
+        return String(cipher.doFinal(ct), Charsets.UTF_8)
     }
 
     override fun onDestroy() {
