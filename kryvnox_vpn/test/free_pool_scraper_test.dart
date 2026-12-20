@@ -70,6 +70,40 @@ void main() {
     expect(second.id, first.id);
   });
 
+  test('VPNGate strips banned OpenVPN directives by exact token including -- prefix',
+      () {
+    final ovpn = base64Encode(utf8.encode(
+      'client\n'
+      'remote entry.example 443 udp\n'
+      'up /bin/evil.sh\n'
+      '--down /bin/evil2.sh\n'
+      'route-pre-down /bin/evil3.sh\n'
+      'dns-updown /bin/evil4.sh\n'
+      'tls-crypt-v2-verify /bin/evil5.sh\n'
+      'setenv FOO bar\n'
+      'setenv-safe BAZ qux\n'
+      'up-delay\n'
+      'auth-user-pass\n'
+      '<ca>\n-----BEGIN CERTIFICATE-----\npublic-ca\n'
+      '-----END CERTIFICATE-----\n</ca>\n',
+    ));
+    final csv =
+        '# header\nid,entry.example,443,100,20,US,Public Node,0,0,0,0,0,0,0,$ovpn';
+
+    final parsed = FreePoolScraper().parse(VpnSources.vpngate, csv).single;
+    final lines = const LineSplitter().convert(parsed.rawConfig);
+
+    expect(lines, isNot(contains('up /bin/evil.sh')));
+    expect(lines, isNot(contains('--down /bin/evil2.sh')));
+    expect(lines, isNot(contains('route-pre-down /bin/evil3.sh')));
+    expect(lines, isNot(contains('dns-updown /bin/evil4.sh')));
+    expect(lines, isNot(contains('tls-crypt-v2-verify /bin/evil5.sh')));
+    expect(lines, isNot(contains('setenv FOO bar')));
+    expect(lines, isNot(contains('setenv-safe BAZ qux')));
+    expect(lines, contains('up-delay'));
+    expect(lines.where((l) => l.trim() == 'auth-user-pass'), hasLength(1));
+  });
+
   test('base64url subscriptions decode and discard insecure or malformed links',
       () {
     const subscription = 'vless://uuid@node.example:443?security=tls#🇩🇪\n'
