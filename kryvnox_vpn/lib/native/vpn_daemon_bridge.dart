@@ -357,6 +357,17 @@ class VpnDaemonBridge {
     return ok;
   }
 
+  bool _constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    if (ab.length != bb.length) return false;
+    var diff = 0;
+    for (var i = 0; i < ab.length; i++) {
+      diff |= ab[i] ^ bb[i];
+    }
+    return diff == 0;
+  }
+
   Future<bool> _launchElevatedDaemon() async {
     final daemonPath = _resolveDaemonPath();
     if (daemonPath == null) {
@@ -372,6 +383,17 @@ class VpnDaemonBridge {
         tokenBytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     _expectedToken = token;
     _ipcAuthenticated = false;
+
+    final tokenFile = File(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}kryvnox_ipc_${token.substring(0, 16)}.tok',
+    );
+    Future<void> deleteTokenFile() async {
+      try {
+        if (await tokenFile.exists()) await tokenFile.delete();
+      } catch (_) {}
+    }
+
+    await tokenFile.writeAsString(token, flush: true);
 
     final authCompleter = Completer<bool>();
     await _ipcServer?.close();
@@ -396,11 +418,14 @@ class VpnDaemonBridge {
             if (msg['type'] == 'auth' && !_ipcAuthenticated) {
               final payload = msg['payload'] as Map<String, dynamic>?;
               final got = payload?['token'] as String? ?? '';
-              if (got == _expectedToken) {
+              final expected = _expectedToken ?? '';
+              if (expected.isNotEmpty && _constantTimeEquals(got, expected)) {
                 _ipcAuthenticated = true;
+                unawaited(deleteTokenFile());
                 if (!authCompleter.isCompleted) authCompleter.complete(true);
               } else {
                 socket.destroy();
+                unawaited(deleteTokenFile());
                 if (!authCompleter.isCompleted) authCompleter.complete(false);
               }
               return;
@@ -428,9 +453,10 @@ class VpnDaemonBridge {
 
     final launched = KryvnoxCoreFfi.instance.launchElevated(
       daemonPath,
-      '--connect-back 127.0.0.1:$port --token $token',
+      '--connect-back 127.0.0.1:$port --token-file "${tokenFile.path}"',
     );
     if (!launched) {
+      await deleteTokenFile();
       await _ipcServer?.close();
       _ipcServer = null;
       _statusDetail =
@@ -441,7 +467,8 @@ class VpnDaemonBridge {
 
     return authCompleter.future.timeout(
       const Duration(seconds: 20),
-      onTimeout: () {
+      onTimeout: () async {
+        await deleteTokenFile();
         _statusDetail = 'Timed out waiting for elevated Windows VPN daemon.';
         onError?.call(_statusDetail);
         return false;
