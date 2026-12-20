@@ -2,10 +2,12 @@ use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::runtime::Runtime;
 use tokio::sync::Semaphore;
+use tokio_rustls::rustls::{ClientConfig, RootCertStore};
+use tokio_rustls::TlsConnector;
 
 static RUNTIME: Lazy<Runtime> = Lazy::new(|| {
     tokio::runtime::Builder::new_multi_thread()
@@ -13,6 +15,16 @@ static RUNTIME: Lazy<Runtime> = Lazy::new(|| {
         .enable_all()
         .build()
         .expect("tokio runtime")
+});
+
+static TLS_CLIENT_CONFIG: Lazy<Arc<ClientConfig>> = Lazy::new(|| {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Arc::new(
+        ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    )
 });
 
 #[derive(Deserialize)]
@@ -52,60 +64,68 @@ pub struct SpeedResult {
     pub speed_mbps: f64,
 }
 
-/// Minimal TLS client for the speed probe: uses rustls (webpki roots) to
-/// fetch one large object over HTTP/1.1 and measures goodput. Kept tiny —
-/// no tokio-rustls hyper stack, just a buffered socket handshake.
-async fn tls_fetch_goodput(host: &str, port: u16, path: &str,
-                           timeout: Duration) -> Result<(usize, Duration), String> {
-    use tokio_rustls::rustls::{ClientConfig, RootCertStore};
-    use tokio_rustls::TlsConnector;
-    use std::sync::Arc;
-
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = ClientConfig::builder()
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    let connector = TlsConnector::from(Arc::new(config));
-
+/// Minimal TLS client for the speed probe: uses a shared rustls ClientConfig
+/// (webpki roots) to fetch one large object over HTTP/1.1 and measures goodput.
+/// Counts bytes without buffering the body in RAM and enforces [timeout] as a
+/// whole-download deadline.
+async fn tls_fetch_goodput(
+    host: &str,
+    port: u16,
+    path: &str,
+    timeout: Duration,
+) -> Result<(usize, Duration), String> {
+    let connector = TlsConnector::from(Arc::clone(&TLS_CLIENT_CONFIG));
     let started = Instant::now();
-    let stream = tokio::time::timeout(
-        timeout,
-        connector.connect(
-            rustls_pki_types::ServerName::try_from(host.to_string())
-                .map_err(|e| format!("bad host: {e}"))?,
-            TcpStream::connect((host, port)).await
-                .map_err(|e| format!("connect: {e}"))?,
-        ),
-    )
-    .await
-    .map_err(|_| "tls timeout".to_string())?
-    .map_err(|e| format!("tls: {e}"))?;
+    let deadline = tokio::time::Instant::now() + timeout;
+
+    let server_name = rustls_pki_types::ServerName::try_from(host.to_string())
+        .map_err(|e| format!("bad host: {e}"))?;
+
+    let tcp = tokio::time::timeout_at(deadline, TcpStream::connect((host, port)))
+        .await
+        .map_err(|_| "connect timeout".to_string())?
+        .map_err(|e| format!("connect: {e}"))?;
+
+    let mut stream = tokio::time::timeout_at(deadline, connector.connect(server_name, tcp))
+        .await
+        .map_err(|_| "tls timeout".to_string())?
+        .map_err(|e| format!("tls: {e}"))?;
 
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: kryvnox-probe\r\n\r\n"
     );
-    let mut stream = stream;
-    use tokio::io::AsyncWriteExt;
-    tokio::time::timeout(timeout, stream.write_all(request.as_bytes()))
+    tokio::time::timeout_at(deadline, stream.write_all(request.as_bytes()))
         .await
         .map_err(|_| "write timeout".to_string())?
         .map_err(|e| format!("write: {e}"))?;
 
-    // Read everything; headers are a negligible fraction of a 10MB body.
-    let mut body = Vec::with_capacity(1 << 20);
+    // Stream into a fixed 64 KB stack buffer and only accumulate byte count.
+    let mut total_bytes: usize = 0;
     let mut chunk = [0u8; 65_536];
+    const MAX_BYTES: usize = 1 << 26; // 64 MB safety cap
     loop {
-        let n = tokio::time::timeout(timeout, stream.read(&mut chunk))
-            .await
-            .map_err(|_| "read timeout".to_string())?
-            .map_err(|e| format!("read: {e}"))?;
-        if n == 0 { break; }
-        body.extend_from_slice(&chunk[..n]);
-        if body.len() > (1 << 26) { break; } // 64MB safety cap
+        let n = match tokio::time::timeout_at(deadline, stream.read(&mut chunk)).await {
+            Ok(Ok(n)) => n,
+            Ok(Err(e)) => return Err(format!("read: {e}")),
+            Err(_) => {
+                // If we already downloaded meaningful data before the budget
+                // elapsed, report goodput measured so far.
+                if total_bytes > 0 {
+                    break;
+                }
+                return Err("read timeout".to_string());
+            }
+        };
+        if n == 0 {
+            break;
+        }
+        total_bytes += n;
+        if total_bytes >= MAX_BYTES {
+            break;
+        }
     }
     let elapsed = started.elapsed();
-    Ok((body.len(), elapsed))
+    Ok((total_bytes, elapsed))
 }
 
 /// Concurrent TLS throughput probe. Returns SpeedResults as JSON.
