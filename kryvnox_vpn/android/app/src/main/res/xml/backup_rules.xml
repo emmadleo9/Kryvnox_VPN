@@ -7,6 +7,9 @@
 <full-backup-content>
     <exclude domain="file" path="kryvnox_data"/>
     <exclude domain="file" path="kryvnox_data/"/>
+    <exclude domain="file" path="kryvnox_boot_key"/>
+    <exclude domain="sharedpref" path="FlutterSharedPreferences.xml"/>
+    <exclude domain="sharedpref" path="kryvnox_boot_prefs.xml"/>
     <exclude domain="sharedpref" path="FlutterSecureStorage"/>
     <exclude domain="sharedpref" path="__flutter_secure_storage.xml"/>
     <exclude domain="external" path="."/>
