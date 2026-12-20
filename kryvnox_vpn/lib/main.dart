@@ -147,6 +147,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   String _country = '-';
   String _city = '-';
   String _poolStatus = '';
+  String _lastStatusToastShown = '';
 
   /// Per-config connect attempt log (real encode/tunnel errors), shown
   /// under the status text. Cleared on new attempts, disconnect, and
@@ -836,6 +837,40 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   void _showPoolDebug() => PoolDebugSheet.show(context, _pool);
+  /// Shows a short red toast (top-right, 3s) when the connection status
+  /// transitions into a new error. Inline status text is removed from the
+  /// UI so the layout never shifts in connected/disconnected modes.
+  void _maybeShowStatusToast() {
+    if (!mounted) return;
+    final plain = _plainStatus(_statusDetail);
+    if (plain.isEmpty) {
+      _lastStatusToastShown = _statusDetail;
+      return;
+    }
+    if (_statusDetail == _lastStatusToastShown) return;
+    final isError = _statusDetail.contains('fail') ||
+        _statusDetail.contains('error') ||
+        _statusDetail.contains('timed out') ||
+        _statusDetail.contains('not included') ||
+        _statusDetail.contains('Rebuild') ||
+        _statusDetail.contains('missing') ||
+        _statusDetail.contains('incomplete');
+    _lastStatusToastShown = _statusDetail;
+    if (!isError) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(plain),
+        backgroundColor: const Color(0xFFB3261E),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+        margin: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12)),
+      ),
+    ).closed;
+  }
+
+
 
   /// Map technical status/error strings to one plain sentence for the
   /// main screen. Full technical detail stays in the attempt log
@@ -3296,6 +3331,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final connected = _connected;
     final busy = _busy;
 
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowStatusToast());
     return Scaffold(
       backgroundColor: kDark,
       body: SafeArea(
@@ -3340,13 +3376,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   const SizedBox(height: 20),
                   // Traffic card
                   _buildTrafficCard(),
-                  if (_plainStatus(_statusDetail).isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(_plainStatus(_statusDetail),
-                        textAlign: TextAlign.center,
-                        style:
-                            const TextStyle(fontSize: 12, color: Color(0xFFB0B5BA))),
-                  ],
                   const SizedBox(height: 16),
                   // Bottom row: action pills (30%) | Free Pool (70%)
                   Expanded(
