@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
@@ -41,6 +42,9 @@ typedef _GetKvDart = Pointer<Utf8> Function(int handle, Pointer<Utf8> key);
 
 typedef _DeleteKvNative = Int32 Function(Int64 handle, Pointer<Utf8> key);
 typedef _DeleteKvDart = int Function(int handle, Pointer<Utf8> key);
+
+typedef _GetAllKvNative = Pointer<Utf8> Function(Int64 handle);
+typedef _GetAllKvDart = Pointer<Utf8> Function(int handle);
 
 typedef _StorageWipeNative = Int32 Function(Int64 handle);
 typedef _StorageWipeDart = int Function(int handle);
@@ -93,6 +97,7 @@ class KryvnoxCoreFfi {
   _SetKvDart? _setKv;
   _GetKvDart? _getKv;
   _DeleteKvDart? _deleteKv;
+  _GetAllKvDart? _getAllKv;
   _StorageWipeDart? _storageWipe;
   _ProbeEndpointsDart? _probeEndpoints;
   _ProbeSpeedDart? _probeSpeed;
@@ -165,11 +170,16 @@ class KryvnoxCoreFfi {
     _deleteKv = lib
         .lookup<NativeFunction<_DeleteKvNative>>('kryvnox_storage_delete_kv')
         .asFunction();
+    // Optional symbol: older prebuilt kryvnox_core.dll binaries may not export it.
+    try {
+      _getAllKv = lib
+          .lookup<NativeFunction<_GetAllKvNative>>('kryvnox_storage_get_all_kv')
+          .asFunction();
+    } catch (_) {
+      _getAllKv = null;
+    }
     _storageWipe = lib
         .lookup<NativeFunction<_StorageWipeNative>>('kryvnox_storage_wipe')
-        .asFunction();
-    _probeSpeed = lib
-        .lookup<NativeFunction<_ProbeSpeedNative>>('kryvnox_probe_speed')
         .asFunction();
     _probeEndpoints = lib
         .lookup<NativeFunction<_ProbeEndpointsNative>>(
@@ -306,6 +316,24 @@ class KryvnoxCoreFfi {
     }
   }
 
+  /// Returns all decrypted KV entries in the vault, or null if unavailable
+  /// (e.g. older native DLL without `kryvnox_storage_get_all_kv`).
+  Map<String, String>? getAllKv(int handle) {
+    final fn = _getAllKv;
+    if (fn == null || handle <= 0) return null;
+    final raw = _takeString(fn(handle));
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return {
+        for (final entry in decoded.entries)
+          entry.key: entry.value?.toString() ?? '',
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool wipeVault(int handle) {
     final fn = _storageWipe;
     if (fn == null || handle <= 0) return false;
@@ -335,33 +363,47 @@ class KryvnoxCoreFfi {
     }
   }
 
-  /// Async alias so UI code can await the probe without blocking the frame.
+  /// Runs [probeEndpoints] in a background isolate so UI frames never block.
   Future<Map<String, int>> probeEndpointsAsync(
     List<Map<String, dynamic>> targets, {
     int timeoutMs = 1500,
     int concurrency = 64,
   }) async {
-    return probeEndpoints(targets,
-        timeoutMs: timeoutMs, concurrency: concurrency);
+    if (_probeEndpoints == null || targets.isEmpty) return const {};
+    final encodedTargets = jsonEncode(targets);
+    return Isolate.run(() {
+      final decoded = (jsonDecode(encodedTargets) as List<dynamic>)
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      return KryvnoxCoreFfi.instance.probeEndpoints(
+        decoded,
+        timeoutMs: timeoutMs,
+        concurrency: concurrency,
+      );
+    });
   }
 
-  /// Concurrent TLS throughput probe (Rust/rustls). Returns id -> Mbps,
-  /// -1 when unreachable / TLS handshake failed. Whole-download budget is
-  /// per-target [timeoutMs]; results are clamped to a 64MB read cap.
+  /// Concurrent TLS throughput probe (Rust/rustls) run in a background
+  /// isolate. Returns id -> Mbps, -1 when unreachable / TLS handshake failed.
+  /// Whole-download budget is per-target [timeoutMs]; results are capped at
+  /// 64 MB read per target.
   Future<Map<String, double>> probeSpeed(
     List<Map<String, dynamic>> targets, {
     int timeoutMs = 8000,
   }) async {
-    final fn = _probeSpeed;
-    if (fn == null || targets.isEmpty) return const {};
-    for (final t in targets) {
-      t['timeout_ms'] = timeoutMs;
-    }
-    final targetsPtr = jsonEncode(targets).toNativeUtf8();
-    try {
-      final raw = await Future<Map<String, double>>(() {
-        final s = _takeString(fn(targetsPtr));
-        if (s == null || s.isEmpty) return const {};
+    if (_probeSpeed == null || targets.isEmpty) return const {};
+    final copies = [
+      for (final t in targets) {...t, 'timeout_ms': timeoutMs},
+    ];
+    final encodedTargets = jsonEncode(copies);
+    return Isolate.run(() {
+      final ffi = KryvnoxCoreFfi.instance;
+      final fn = ffi._probeSpeed;
+      if (fn == null) return const <String, double>{};
+      final targetsPtr = encodedTargets.toNativeUtf8();
+      try {
+        final s = ffi._takeString(fn(targetsPtr));
+        if (s == null || s.isEmpty) return const <String, double>{};
         final list = jsonDecode(s) as List<dynamic>;
         return {
           for (final item in list)
@@ -369,11 +411,10 @@ class KryvnoxCoreFfi {
               item['id'] as String:
                   (item['speedMbps'] as num?)?.toDouble() ?? -1.0,
         };
-      });
-      return raw;
-    } finally {
-      calloc.free(targetsPtr);
-    }
+      } finally {
+        calloc.free(targetsPtr);
+      }
+    });
   }
 
   bool isElevated() {
