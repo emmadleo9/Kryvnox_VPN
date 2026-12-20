@@ -216,12 +216,12 @@ class VpnDaemonBridge {
           .transform(const LineSplitter())
           .listen((line) {
         if (line.isNotEmpty) {
-          logDebug('Daemon: $line');
+          logD('Daemon: $line');
         }
       });
 
       unawaited(_process!.exitCode.then((code) {
-        logDebug('Daemon exited with code: $code');
+        logE('Daemon exited with code: $code');
         _process = null;
         _isConnected = false;
         _currentProtocol = '';
@@ -278,10 +278,10 @@ class VpnDaemonBridge {
     if (!Platform.isWindows) return;
     try {
       final r = await Process.run('sc.exe', ['start', 'KryvnoxDaemon']);
-      logDebug(
+      logD(
           'sc start KryvnoxDaemon -> ${r.exitCode} ${r.stdout} ${r.stderr}');
     } catch (e) {
-      logDebug('sc start KryvnoxDaemon failed: $e');
+      logE('sc start KryvnoxDaemon failed: $e');
     }
   }
 
@@ -291,7 +291,7 @@ class VpnDaemonBridge {
     if (_ipcSocket != null && _ipcAuthenticated) return true;
     final token = _readServiceToken();
     if (token == null) {
-      logDebug('service: no IPC token file found');
+      logD('service: no IPC token file found');
       return false;
     }
     Socket socket;
@@ -302,7 +302,7 @@ class VpnDaemonBridge {
         timeout: const Duration(seconds: 2),
       );
     } catch (e) {
-      logDebug('service: connect failed: $e');
+      logE('service: connect failed: $e');
       return false;
     }
     _ipcSocket = socket;
@@ -508,7 +508,7 @@ class VpnDaemonBridge {
         }
         onConnectionChanged?.call(success);
         if (!success && error.isNotEmpty) {
-          logDebug('connect failed (full daemon error): $error');
+          logE('connect failed (full daemon error): $error');
           onError?.call(_shortConnectError(error));
         }
         if (_connectCompleter != null && !_connectCompleter!.isCompleted) {
