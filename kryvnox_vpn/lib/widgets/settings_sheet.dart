@@ -41,10 +41,46 @@ class _SettingsSheetState extends State<SettingsSheet> {
   final StorageService _storage = StorageService.instance;
   final AppSettings _settings = AppSettings.instance;
 
-  void _refresh() => setState(() {});
+  @override
+  void initState() {
+    super.initState();
+    // Rebuild reactively when any setting changes (theme, language, accent…)
+    _settings.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    _settings.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    if (mounted) setState(() {});
+  }
 
   TextStyle get _titleStyle => const TextStyle(color: Colors.white);
   TextStyle get _subtitleStyle => const TextStyle(color: Colors.white38);
+
+  /// A kill-switch-style toggle persisted directly in [StorageService];
+  /// `onBootBundleChanged` re-syncs the native boot bundle after a change.
+  Widget _rawToggle({
+    required String key,
+    required bool defaultValue,
+    required String title,
+    required String subtitle,
+  }) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title, style: _titleStyle),
+      subtitle: Text(subtitle, style: _subtitleStyle),
+      value: _storage.getBoolPreference(key, defaultValue: defaultValue),
+      onChanged: (value) async {
+        await _storage.setBoolPreference(key, value);
+        await widget.onBootBundleChanged();
+        _onSettingsChanged();
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,40 +105,23 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ],
               ),
               const SizedBox(height: 16),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.killSwitch, style: _titleStyle),
-                subtitle: Text(l.killSwitchSubtitle, style: _subtitleStyle),
-                value: _storage.getBoolPreference('kill_switch',
-                    defaultValue: false),
-                onChanged: (value) async {
-                  await _storage.setBoolPreference('kill_switch', value);
-                  await widget.onBootBundleChanged();
-                  _refresh();
-                },
+              _rawToggle(
+                key: 'kill_switch',
+                defaultValue: false,
+                title: l.killSwitch,
+                subtitle: l.killSwitchSubtitle,
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.blockIpv6, style: _titleStyle),
-                subtitle: Text(l.blockIpv6Subtitle, style: _subtitleStyle),
-                value:
-                    _storage.getBoolPreference('ipv6_block', defaultValue: true),
-                onChanged: (value) async {
-                  await _storage.setBoolPreference('ipv6_block', value);
-                  await widget.onBootBundleChanged();
-                  _refresh();
-                },
+              _rawToggle(
+                key: 'ipv6_block',
+                defaultValue: true,
+                title: l.blockIpv6,
+                subtitle: l.blockIpv6Subtitle,
               ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.doh, style: _titleStyle),
-                subtitle: Text(l.dohSubtitle, style: _subtitleStyle),
-                value: _storage.getBoolPreference('doh', defaultValue: true),
-                onChanged: (value) async {
-                  await _storage.setBoolPreference('doh', value);
-                  await widget.onBootBundleChanged();
-                  _refresh();
-                },
+              _rawToggle(
+                key: 'doh',
+                defaultValue: true,
+                title: l.doh,
+                subtitle: l.dohSubtitle,
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -113,19 +132,17 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 onChanged: (value) async {
                   await _settings.setAutoConnectOnBoot(value);
                   await widget.onBootBundleChanged();
-                  _refresh();
+                  _onSettingsChanged();
                 },
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Dark mode', style: _titleStyle),
-                subtitle: Text(
-                    'Light theme available for daylight reading',
-                    style: _subtitleStyle),
+                title: Text(l.darkModeText, style: _titleStyle),
+                subtitle: Text(l.darkModeSubtitle, style: _subtitleStyle),
                 value: _settings.darkMode,
                 onChanged: (value) async {
                   await _settings.setDarkMode(value);
-                  _refresh();
+                  _onSettingsChanged();
                 },
               ),
               ListTile(
@@ -141,7 +158,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         GestureDetector(
                           onTap: () async {
                             await _settings.setAccent(i);
-                            _refresh();
+                            _onSettingsChanged();
                           },
                           child: Container(
                             width: 22,
@@ -180,7 +197,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   onChanged: (value) async {
                     if (value == null) return;
                     await _settings.setLanguage(value);
-                    _refresh();
+                    _onSettingsChanged();
                   },
                 ),
               ),
