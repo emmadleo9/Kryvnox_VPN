@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/app_settings.dart';
 import '../services/storage_service.dart';
 import '../theme.dart';
@@ -10,6 +11,10 @@ const _dark = Color(0xFF0A0E14);
 
 /// Full settings sheet: security toggles, theme, language, key rotation,
 /// memory/clear-data actions, split tunneling, leak test, crash-log export.
+///
+/// All labels resolve through [AppLocalizations] so switching the language
+/// in the dropdown instantly re-localizes every entry (MaterialApp rebuilds
+/// via AppSettings listener; this sheet rebuilds via its own setState).
 class SettingsSheet extends StatefulWidget {
   const SettingsSheet({
     required this.onBootBundleChanged,
@@ -38,8 +43,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
 
   void _refresh() => setState(() {});
 
+  TextStyle get _titleStyle => const TextStyle(color: Colors.white);
+  TextStyle get _subtitleStyle => const TextStyle(color: Colors.white38);
+
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -52,8 +61,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 children: [
                   const Icon(Icons.settings, color: _cyan),
                   const SizedBox(width: 8),
-                  const Text('Settings',
-                      style: TextStyle(
+                  Text(l.settings,
+                      style: const TextStyle(
                           color: Colors.white,
                           fontSize: 20,
                           fontWeight: FontWeight.bold)),
@@ -62,10 +71,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               const SizedBox(height: 16),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Kill switch',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Block all traffic if the tunnel drops',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.killSwitch, style: _titleStyle),
+                subtitle: Text(l.killSwitchSubtitle, style: _subtitleStyle),
                 value: _storage.getBoolPreference('kill_switch',
                     defaultValue: false),
                 onChanged: (value) async {
@@ -76,10 +83,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Block IPv6',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Prevent IPv6 leaks outside the tunnel',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.blockIpv6, style: _titleStyle),
+                subtitle: Text(l.blockIpv6Subtitle, style: _subtitleStyle),
                 value:
                     _storage.getBoolPreference('ipv6_block', defaultValue: true),
                 onChanged: (value) async {
@@ -90,10 +95,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('DNS over HTTPS',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Encrypt DNS queries',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.doh, style: _titleStyle),
+                subtitle: Text(l.dohSubtitle, style: _subtitleStyle),
                 value: _storage.getBoolPreference('doh', defaultValue: true),
                 onChanged: (value) async {
                   await _storage.setBoolPreference('doh', value);
@@ -103,11 +106,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-connect on boot',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text(
-                    'Restore the last manual tunnel after device restart',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.autoConnectOnBoot, style: _titleStyle),
+                subtitle:
+                    Text(l.autoConnectOnBootSubtitle, style: _subtitleStyle),
                 value: _settings.autoConnectOnBoot,
                 onChanged: (value) async {
                   await _settings.setAutoConnectOnBoot(value);
@@ -117,11 +118,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Dark mode',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text(
+                title: const Text('Dark mode', style: _titleStyle),
+                subtitle: Text(
                     'Light theme available for daylight reading',
-                    style: TextStyle(color: Colors.white38)),
+                    style: _subtitleStyle),
                 value: _settings.darkMode,
                 onChanged: (value) async {
                   await _settings.setDarkMode(value);
@@ -130,10 +130,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Accent color',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Personalize the interface color scheme',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.accentColor, style: _titleStyle),
+                subtitle: Text(l.accentColorSubtitle, style: _subtitleStyle),
                 trailing: SizedBox(
                   width: 150,
                   child: Row(
@@ -167,10 +165,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Language',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Interface language',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.language, style: _titleStyle),
+                subtitle: Text(l.languageSubtitle, style: _subtitleStyle),
                 trailing: DropdownButton<String>(
                   value: _settings.languageCode,
                   dropdownColor: _dark,
@@ -190,40 +186,34 @@ class _SettingsSheetState extends State<SettingsSheet> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Split tunneling',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Choose which apps bypass the VPN',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.splitTunneling, style: _titleStyle),
+                subtitle:
+                    Text(l.splitTunnelingSubtitle, style: _subtitleStyle),
                 trailing: const Icon(Icons.apps, color: _cyan, size: 20),
                 onTap: () => showSplitTunnel(context),
               ),
               const SizedBox(height: 12),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Rotate encryption keys',
-                    style: TextStyle(color: _cyan)),
-                subtitle: const Text(
-                    'Re-seal all stored data under a fresh master key',
-                    style: TextStyle(color: Colors.white38)),
+                title:
+                    Text(l.rotateKeys, style: TextStyle(color: _cyan)),
+                subtitle: Text(l.rotateKeysSubtitle, style: _subtitleStyle),
                 trailing: const Icon(Icons.sync_lock, color: _cyan, size: 20),
                 onTap: widget.onRotateKeys,
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Memory clean',
-                    style: TextStyle(color: Colors.white)),
-                subtitle: const Text('Clear app cache and free memory',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.memoryClean, style: _titleStyle),
+                subtitle: Text(l.memoryCleanSubtitle, style: _subtitleStyle),
                 trailing:
                     const Icon(Icons.cleaning_services, color: _cyan, size: 20),
                 onTap: widget.onCleanMemory,
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Clear all data',
-                    style: TextStyle(color: Colors.redAccent)),
-                subtitle: const Text('Delete all configs, gateways, and settings',
-                    style: TextStyle(color: Colors.white38)),
+                title: Text(l.clearAllData,
+                    style: const TextStyle(color: Colors.redAccent)),
+                subtitle: Text(l.clearAllDataSubtitle, style: _subtitleStyle),
                 trailing: const Icon(Icons.delete_forever,
                     color: Colors.redAccent, size: 20),
                 onTap: widget.onClearData,
@@ -232,13 +222,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
               FilledButton.icon(
                 onPressed: widget.onRunLeakTest,
                 icon: const Icon(Icons.science),
-                label: const Text('Run leak test'),
+                label: Text(l.runLeakTest),
               ),
               const SizedBox(height: 8),
               FilledButton.icon(
                 onPressed: widget.onExportCrashLogs,
                 icon: const Icon(Icons.bug_report),
-                label: const Text('Export crash logs'),
+                label: Text(l.exportCrashLogs),
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.orange.shade800,
                 ),
