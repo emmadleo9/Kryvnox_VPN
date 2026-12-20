@@ -280,16 +280,21 @@ func serveJSON(reader io.Reader, writer io.Writer, exitOnShutdown bool) {
 	stopTunnel()
 }
 
-func startSingBoxInstance(protocol, rawConfig string, opts tunBuildOptions) error {
+type preparedSingBox struct {
+	instance  *box.Box
+	serverIPs []string
+}
+
+func prepareSingBoxInstance(protocol, rawConfig string, opts tunBuildOptions) (*preparedSingBox, error) {
 	configBytes, serverIPs, err := buildSingBoxJSON(protocol, rawConfig, opts)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	ctx := include.Context(context.Background())
 	parsedOpts, err := singjson.UnmarshalExtendedContext[option.Options](ctx, configBytes)
 	if err != nil {
-		return fmt.Errorf("parse sing-box options: %w", err)
+		return nil, fmt.Errorf("parse sing-box options: %w", err)
 	}
 
 	instance, err := box.New(box.Options{
@@ -297,31 +302,43 @@ func startSingBoxInstance(protocol, rawConfig string, opts tunBuildOptions) erro
 		Options: parsedOpts,
 	})
 	if err != nil {
-		return fmt.Errorf("create sing-box engine: %w", err)
+		return nil, fmt.Errorf("create sing-box engine: %w", err)
 	}
 
-	if err := instance.Start(); err != nil {
-		_ = instance.Close()
+	return &preparedSingBox{instance: instance, serverIPs: serverIPs}, nil
+}
+
+func activateSingBoxInstance(protocol, rawConfig string, prepared *preparedSingBox) error {
+	if err := prepared.instance.Start(); err != nil {
+		_ = prepared.instance.Close()
 		return fmt.Errorf("start sing-box engine: %w", err)
 	}
 
 	state.mu.Lock()
-	state.instance = instance
+	state.instance = prepared.instance
 	state.connected = true
 	state.currentProto = protocol
 	state.lastRawCfg = rawConfig
 	state.startTime = time.Now()
-	state.serverIPs = serverIPs
+	state.serverIPs = prepared.serverIPs
 	ks := state.killSwitch
 	v6 := state.ipv6Block
 	state.mu.Unlock()
 
 	if ks {
-		if err := enableKillSwitch(defaultTunAlias, strings.Join(serverIPs, ","), v6); err != nil {
+		if err := enableKillSwitch(defaultTunAlias, strings.Join(prepared.serverIPs, ","), v6); err != nil {
 			log.Printf("kill switch warning: %v", err)
 		}
 	}
 	return nil
+}
+
+func startSingBoxInstance(protocol, rawConfig string, opts tunBuildOptions) error {
+	prepared, err := prepareSingBoxInstance(protocol, rawConfig, opts)
+	if err != nil {
+		return err
+	}
+	return activateSingBoxInstance(protocol, rawConfig, prepared)
 }
 
 func stopTunnel() {
@@ -401,7 +418,6 @@ func handleRotate(encoder *json.Encoder, req RotateRequest) {
 	}
 
 	state.mu.Lock()
-	oldInst := state.instance
 	opts := tunBuildOptions{
 		BlockIPv6: state.ipv6Block,
 		DoH:       state.doh,
@@ -409,20 +425,42 @@ func handleRotate(encoder *json.Encoder, req RotateRequest) {
 	}
 	ks := state.killSwitch
 	v6 := state.ipv6Block
-	state.instance = nil
 	state.mu.Unlock()
 
-	// Disable kill switch briefly only if needed to resolve new endpoint hostnames,
-	// or resolve hostnames before swapping. Keep old instance closed before opening Wintun.
+	// Validate, parse, and resolve the replacement config before tearing down
+	// the running tunnel or altering the kill switch. Invalid configs leave
+	// the existing tunnel untouched with zero leak window.
+	prepared, err := prepareSingBoxInstance("singbox", req.Config, opts)
+	if err != nil {
+		sendResponse(encoder, "rotate", ConnectResponse{
+			Success: false,
+			Error:   err.Error(),
+		})
+		return
+	}
+
+	state.mu.Lock()
+	oldInst := state.instance
+	state.instance = nil
+	state.connected = false
+	state.currentProto = ""
+	state.startTime = time.Time{}
+	state.serverIPs = nil
+	state.mu.Unlock()
+
+	// Keep the kill switch enabled across the Wintun adapter swap; update
+	// the allowlist to the new server IPs instead of disabling WFP.
+	if ks {
+		if err := enableKillSwitch(defaultTunAlias, strings.Join(prepared.serverIPs, ","), v6); err != nil {
+			log.Printf("kill switch update during rotate warning: %v", err)
+		}
+	}
 	if oldInst != nil {
 		_ = oldInst.Close()
 		time.Sleep(150 * time.Millisecond)
 	}
-	if ks {
-		_ = disableKillSwitch()
-	}
 
-	if err := startSingBoxInstance("singbox", req.Config, opts); err != nil {
+	if err := activateSingBoxInstance("singbox", req.Config, prepared); err != nil {
 		if ks {
 			_ = enableKillSwitch(defaultTunAlias, "", v6)
 		}
@@ -471,18 +509,38 @@ func handleBypassChange(bypass bool) {
 		DoH:       state.doh,
 		BypassApp: bypass,
 	}
-	inst := state.instance
+	ks := state.killSwitch
+	v6 := state.ipv6Block
 	state.mu.Unlock()
 
 	if !changed || !connected || rawCfg == "" {
 		return
 	}
+
+	prepared, err := prepareSingBoxInstance(proto, rawCfg, opts)
+	if err != nil {
+		log.Printf("bypass reload prepare failed: %v", err)
+		return
+	}
+
+	state.mu.Lock()
+	inst := state.instance
+	state.instance = nil
+	state.connected = false
+	state.currentProto = ""
+	state.startTime = time.Time{}
+	state.serverIPs = nil
+	state.mu.Unlock()
+
 	if inst != nil {
 		_ = inst.Close()
 		time.Sleep(100 * time.Millisecond)
 	}
-	if err := startSingBoxInstance(proto, rawCfg, opts); err != nil {
+	if err := activateSingBoxInstance(proto, rawCfg, prepared); err != nil {
 		log.Printf("bypass reload failed: %v", err)
+		if ks {
+			_ = enableKillSwitch(defaultTunAlias, "", v6)
+		}
 	}
 }
 
