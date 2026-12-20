@@ -1,4 +1,4 @@
-﻿// ignore_for_file: deprecated_member_use
+// ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'dart:convert';
 
@@ -39,7 +39,7 @@ enum _AutoState { idle, fetching, testing, ready, connecting, connected, error }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Show UI immediately â€” heavy init runs after first frame.
+  // Show UI immediately — heavy init runs after first frame.
   runApp(const KryvnoxApp());
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     await StorageService.instance.init();
@@ -142,7 +142,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _busy = true;
   _ConnectionMode _connectionMode = _ConnectionMode.automatic;
   _AutoState _autoState = _AutoState.idle;
-  String _statusDetail = 'Startingâ€¦';
+  String _statusDetail = 'Starting…';
   String _ip = 'Checking...';
   String _country = '-';
   String _city = '-';
@@ -181,12 +181,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
   bool _forceHttps = false;
   final Connectivity _connectivity = Connectivity();
 
-  // Trusted Apps â€” per-app allow-list that always routes outside the VPN
+  // Trusted Apps — per-app allow-list that always routes outside the VPN
   // (bypass), tracked separately from split-tunnel bypass/only rules.
   List<String> _trustedApps = [];
   final TextEditingController _trustedAppController = TextEditingController();
 
-  // Sticky IP â€” pins the egress IP for 30 minutes so banking/WhatsApp
+  // Sticky IP — pins the egress IP for 30 minutes so banking/WhatsApp
   // sessions survive rotation and reconnect.
   bool _stickyIp = false;
   String? _stickyIpLastIp;
@@ -200,7 +200,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   int _lastTx = 0;
   Timer? _graphTimer;
 
-  // Connection watchdog â€” keeps VPN alive across system service kills
+  // Connection watchdog — keeps VPN alive across system service kills
   Timer? _watchdogTimer;
   String? _lastConnectProtocol;
   String? _lastConnectConfig;
@@ -244,7 +244,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _ip = 'Offline';
             _country = '--';
             _city = '--';
-            // Reset stale connecting/status text on disconnect â€” unless an
+            // Reset stale connecting/status text on disconnect — unless an
             // Automatic gateway loop is actively driving attempts (it
             // overwrites status itself and must keep its connecting state).
             if (_autoState != _AutoState.connecting) {
@@ -260,7 +260,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _daemon.onStatusUpdate = (status) {
       if (!mounted) return;
       // Drop stale daemon progress text (e.g. a previous session's
-      // "Connecting (Hop 1 Â· WIREGUARD)...") once nothing is connecting.
+      // "Connecting (Hop 1 · WIREGUARD)...") once nothing is connecting.
       // Manual connect sets _busy first, so its live status still passes.
       if (!_connected &&
           !_busy &&
@@ -355,7 +355,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         }
         if (_stickyIpExpiry != null &&
             _stickyIpExpiry!.isBefore(DateTime.now())) {
-          // Sticky IP expired â€” clear it.
+          // Sticky IP expired — clear it.
           _stickyIpLastIp = null;
           _stickyIpExpiry = null;
           unawaited(
@@ -364,7 +364,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               StorageService.instance.setPreference('sticky_ip_expiry', ''));
         }
 
-        // Trusted Apps â€” per-app bypass list, separate from split tunnel.
+        // Trusted Apps — per-app bypass list, separate from split tunnel.
         final trustedJson =
             StorageService.instance.getPreference('trusted_apps');
         if (trustedJson.isNotEmpty) {
@@ -396,7 +396,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() => _autoState = _poolReadyState);
       }
       // Seed the IP card with the last fetched result so it never shows
-      // "Checkingâ€¦/Offline" while the fresh lookup runs.
+      // "Checking…/Offline" while the fresh lookup runs.
       final cachedIp = StorageService.instance.getPreference('ip_cache_ip');
       if (cachedIp.isNotEmpty && mounted) {
         final cachedCountry =
@@ -426,7 +426,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _busy = false;
       if (storageError != null) {
         _statusDetail = storageError;
-      } else if (_statusDetail == 'Startingâ€¦') {
+      } else if (_statusDetail == 'Starting…') {
         _statusDetail = '';
       }
     });
@@ -458,7 +458,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (!hasInternet && _connected) {
         setState(() => _captivePortalDetected = true);
         _statusDetail =
-            'No internet detected â€” tunnel may be behind a captive portal';
+            'No internet detected — tunnel may be behind a captive portal';
       } else if (hasInternet && _captivePortalDetected) {
         setState(() => _captivePortalDetected = false);
         if (_connected) {
@@ -524,7 +524,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           await _disconnect();
         }
       } catch (_) {
-        // Not Android, or the method is not implemented â€” ignore.
+        // Not Android, or the method is not implemented — ignore.
       }
     });
   }
@@ -537,7 +537,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         Timer.periodic(const Duration(seconds: 10), (_) => _fetchCurrentIp());
   }
 
-  /// Connection watchdog â€” periodically verifies the tunnel is still up and
+  /// Connection watchdog — periodically verifies the tunnel is still up and
   /// reconnects automatically if the Android VpnService was killed by the
   /// system (memory pressure, battery optimization, etc.).
   void _startWatchdog() {
@@ -617,8 +617,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     // Detect captive portal / no-internet: tunnel is up but egress IP check fails.
     if (_connected && !stillConnected && _captivePortalDetected) {
-      // Don't reconnect yet â€” wait for internet to return.
-      _statusDetail = 'Waiting for internet â€” captive portal detected';
+      // Don't reconnect yet — wait for internet to return.
+      _statusDetail = 'Waiting for internet — captive portal detected';
       if (!mounted) return;
       setState(() => _statusDetail = _statusDetail);
       return;
@@ -626,14 +626,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     if (stillConnected) return;
 
-    // Tunnel is down â€” attempt to reconnect with the last known config
-    _statusDetail = 'Tunnel dropped â€” reconnectingâ€¦';
+    // Tunnel is down — attempt to reconnect with the last known config
+    _statusDetail = 'Tunnel dropped — reconnecting…';
     if (!mounted) return;
-    setState(() => _statusDetail = 'Tunnel dropped â€” reconnectingâ€¦');
+    setState(() => _statusDetail = 'Tunnel dropped — reconnecting…');
 
     if (_lastConnectProtocol == null || _lastConnectConfig == null) {
       setState(
-          () => _statusDetail = 'Connection lost â€” tap Connect to restore');
+          () => _statusDetail = 'Connection lost — tap Connect to restore');
       _connected = false;
       _stateText = 'Disconnected';
       _ip = 'Offline';
@@ -659,7 +659,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _connected = false;
           _stateText = 'Disconnected';
-          _statusDetail = 'Reconnection failed â€” tap Connect to restore';
+          _statusDetail = 'Reconnection failed — tap Connect to restore';
           _ip = 'Offline';
           _country = '--';
           _city = '--';
@@ -681,7 +681,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   /// Refreshes the IP card. Works connected (shows tunnel egress) and
-  /// disconnected (shows the real IP â€” the card is user-visible, so the
+  /// disconnected (shows the real IP — the card is user-visible, so the
   /// explicit allowWhenDisconnected opt-in applies). Successful results
   /// are cached to preferences and survive restarts; failures keep the
   /// last known/cached values instead of blanking to Offline.
@@ -692,7 +692,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       final ip = (data['ip'] ?? '').trim();
       if (ip.isEmpty || ip == 'Offline' || ip == 'Unknown') {
         _ipFetchFailures++;
-        if (_ip == 'Checkingâ€¦' && _ipFetchFailures >= 2) {
+        if (_ip == 'Checking…' && _ipFetchFailures >= 2) {
           setState(() {
             _ip = 'Unknown';
             _country = '--';
@@ -731,7 +731,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     } catch (_) {
       _ipFetchFailures++;
       if (!mounted) return;
-      if (_ip == 'Checkingâ€¦' && _ipFetchFailures >= 2) {
+      if (_ip == 'Checking…' && _ipFetchFailures >= 2) {
         setState(() {
           _ip = 'Unknown';
           _country = '--';
@@ -882,11 +882,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return 'Connection failed. Please allow the permission prompt and try again.';
     }
     if (raw.contains('not found next to')) {
-      return 'Connection failed. The app files are incomplete â€” please reinstall Kryvnox.';
+      return 'Connection failed. The app files are incomplete — please reinstall Kryvnox.';
     }
-    if (raw.startsWith('Connecting')) return 'Connectingâ€¦';
+    if (raw.startsWith('Connecting')) return 'Connecting…';
     if (raw.startsWith('Refreshing public configs')) {
-      return 'Finding the fastest serverâ€¦';
+      return 'Finding the fastest server…';
     }
     if (raw.startsWith('Connected')) return 'Connected';
     if (raw.contains('timed out') || raw.contains('Timed out')) {
@@ -905,7 +905,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
     if (raw.contains('not included in this build') ||
         raw.contains('rebuild with -tags')) {
-      return 'A VPN feature is missing in this build â€” please reinstall Kryvnox.';
+      return 'A VPN feature is missing in this build — please reinstall Kryvnox.';
     }
     return raw;
   }
@@ -976,11 +976,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   /// Automatic single-hop candidates in priority buckets:
-  /// 1. WireGuard/AmneziaWG â€” native engine, proven on device. UDP configs
+  /// 1. WireGuard/AmneziaWG — native engine, proven on device. UDP configs
   ///    are never TCP-probed, so their pingMs stays 0 and a pure ping sort
   ///    buried them below every tested proxy (they never got tried).
   /// 2. Latency-tested sing-box proxies, lowest ping first.
-  /// 3. OpenVPN (VPNGate) â€” sing-box endpoint; source-reported ping only.
+  /// 3. OpenVPN (VPNGate) — sing-box endpoint; source-reported ping only.
   /// 4. Untested sing-box proxies by protocol rank, then reputation.
   List<VpnConfig> _singleHopCandidates() {
     int byReputation(VpnConfig a, VpnConfig b) =>
@@ -1080,7 +1080,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         .toList();
     if (candidates.isEmpty) {
       _logAttempt(
-          'No single-hop candidates in pool (need WireGuard/OpenVPN/Trojan/VLESS/VMess/Shadowsocks/Hysteria2â€¦).');
+          'No single-hop candidates in pool (need WireGuard/OpenVPN/Trojan/VLESS/VMess/Shadowsocks/Hysteria2…).');
     }
     var index = 0;
     for (final config in candidates) {
@@ -1093,13 +1093,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (_daemon.wireGuardUnsupported &&
           _isWireGuardProtocol(config.protocol)) {
         _logAttempt(
-            '${config.protocol.toUpperCase()} ${config.country}: skipped â€” '
+            '${config.protocol.toUpperCase()} ${config.country}: skipped — '
             'WireGuard not supported in this build');
         continue;
       }
       final label = '${config.protocol.toUpperCase()} ${config.country}'
-          '${config.pingMs > 0 ? ' Â· ${config.pingMs}ms' : ''} ($index/${candidates.length})';
-      setState(() => _statusDetail = 'Connecting single-hop via $labelâ€¦');
+          '${config.pingMs > 0 ? ' · ${config.pingMs}ms' : ''} ($index/${candidates.length})';
+      setState(() => _statusDetail = 'Connecting single-hop via $label…');
 
       final String connectProtocol;
       final String connectConfig;
@@ -1127,7 +1127,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _autoState = _AutoState.connected;
           _stateText = 'Connected';
-          if (_ip == 'Offline' || _ip == 'Checkingâ€¦' || _ip.isEmpty) {
+          if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
             _ip = 'Connected';
           }
           if (_country == '--' || _country == '-') {
@@ -1149,8 +1149,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
     // fresh batch instead of giving up on a stale cache.
     if (allowPoolRefreshRetry) {
       _logAttempt(
-          'All single-hop candidates failed â€” refreshing pool and retrying with fresh configsâ€¦');
-      setState(() => _statusDetail = 'Refreshing public configs and retryingâ€¦');
+          'All single-hop candidates failed — refreshing pool and retrying with fresh configs…');
+      setState(() => _statusDetail = 'Refreshing public configs and retrying…');
       await _fetchFreePool(background: true);
       if (!mounted) return false;
       return _trySingleHopCandidates(
@@ -1182,7 +1182,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() {
       _busy = true;
       _attemptLog.clear();
-      _statusDetail = 'Connecting via ${config.protocol.toUpperCase()}â€¦';
+      _statusDetail = 'Connecting via ${config.protocol.toUpperCase()}…';
     });
     try {
       final String protocol;
@@ -1215,7 +1215,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _autoState = _AutoState.connected;
           _stateText = 'Connected';
-          if (_ip == 'Offline' || _ip == 'Checkingâ€¦' || _ip.isEmpty) {
+          if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
             _ip = 'Connected';
           }
           if (_country == '--' || _country == '-') {
@@ -1252,7 +1252,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _stickyIpLastIp != null) {
       setState(() {
         _statusDetail =
-            'Rotation paused â€” Sticky IP active until $_stickyIpExpiry.';
+            'Rotation paused — Sticky IP active until $_stickyIpExpiry.';
       });
       return;
     }
@@ -1272,7 +1272,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     setState(() {
       _rotationInProgress = true;
       _busy = true;
-      _statusDetail = 'Selecting and validating a replacement gatewayâ€¦';
+      _statusDetail = 'Selecting and validating a replacement gateway…';
     });
 
     try {
@@ -1407,7 +1407,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _setAutoState(_AutoState.connecting,
           status: _pool.isRefreshing || _pool.getAllConfigs().isEmpty
               ? 'Fetching public configs...'
-              : 'Preparing a supported routeâ€¦');
+              : 'Preparing a supported route…');
     });
     try {
       // Auto-fetch first when there is nothing cached to connect with.
@@ -1431,7 +1431,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (!mounted) return;
           if (_pool.getAllConfigs().isNotEmpty) {
             setState(
-                () => _statusDetail = 'Refresh failed â€” using cached configs.');
+                () => _statusDetail = 'Refresh failed — using cached configs.');
           } else {
             setState(() => _setAutoState(_AutoState.error,
                 status: 'Could not fetch public configs: $error'));
@@ -1485,7 +1485,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         // single-hop over the best Trojan/VLESS/VMess/Shadowsocks config.
         if (mounted) {
           setState(() => _statusDetail =
-              'No 3-hop route available â€” connecting single-hop via sing-boxâ€¦');
+              'No 3-hop route available — connecting single-hop via sing-box…');
         }
         if (await _trySingleHopConnects()) return;
 
@@ -1496,7 +1496,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (wgConfigs.isNotEmpty) {
           final wgConfig = wgConfigs.first;
           if (mounted) {
-            setState(() => _statusDetail = 'Connecting via WireGuard (1-hop)â€¦');
+            setState(() => _statusDetail = 'Connecting via WireGuard (1-hop)…');
           }
           final success =
               await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
@@ -1518,7 +1518,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (mounted) {
           setState(() => _setAutoState(_AutoState.error,
               status:
-                  'Could not connect â€” no single-hop sing-box config worked. See log below.'));
+                  'Could not connect — no single-hop sing-box config worked. See log below.'));
         }
         return;
       }
@@ -1530,7 +1530,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (refreshed) {
           if (mounted) {
             setState(
-                () => _statusDetail = 'Connecting single-hop via sing-boxâ€¦');
+                () => _statusDetail = 'Connecting single-hop via sing-box…');
           }
           if (await _trySingleHopConnects()) return;
           final wgConfigs = configsAfterRefresh
@@ -1540,7 +1540,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             final wgConfig = wgConfigs.first;
             if (mounted) {
               setState(
-                  () => _statusDetail = 'Connecting via WireGuard (1-hop)â€¦');
+                  () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
             final success =
                 await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
@@ -1563,12 +1563,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (mounted) {
             setState(() => _setAutoState(_AutoState.error,
                 status:
-                    'Could not connect â€” no single-hop sing-box config worked. See log below.'));
+                    'Could not connect — no single-hop sing-box config worked. See log below.'));
           }
           return;
         }
         if (mounted) {
-          setState(() => _statusDetail = 'Looking for compatible VPN configsâ€¦');
+          setState(() => _statusDetail = 'Looking for compatible VPN configs…');
         }
         await _pool.refresh(connected: _connected);
         refreshed = true;
@@ -1577,7 +1577,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         } on GatewayPlanningException {
           if (mounted) {
             setState(
-                () => _statusDetail = 'Connecting single-hop via sing-boxâ€¦');
+                () => _statusDetail = 'Connecting single-hop via sing-box…');
           }
           if (await _trySingleHopConnects()) return;
           final wgConfigs = _pool
@@ -1588,7 +1588,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             final wgConfig = wgConfigs.first;
             if (mounted) {
               setState(
-                  () => _statusDetail = 'Connecting via WireGuard (1-hop)â€¦');
+                  () => _statusDetail = 'Connecting via WireGuard (1-hop)…');
             }
             final success =
                 await _daemon.connect('singbox', _encodeSingleHopFor(wgConfig));
@@ -1611,7 +1611,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           if (mounted) {
             setState(() => _setAutoState(_AutoState.error,
                 status:
-                    'Could not connect â€” no single-hop sing-box config worked. See log below.'));
+                    'Could not connect — no single-hop sing-box config worked. See log below.'));
           }
           return;
         }
@@ -1647,7 +1647,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
         if (mounted) {
           setState(
-              () => _statusDetail = 'Testing route $attempt of $maxAttemptsâ€¦');
+              () => _statusDetail = 'Testing route $attempt of $maxAttempts…');
         }
         _lastConnectProtocol = 'singbox';
         _lastConnectConfig = candidate.value;
@@ -1750,12 +1750,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (_busy || _connected) return;
     setState(() {
       _busy = true;
-      _setAutoState(_AutoState.connecting, status: 'Building 3-hop gatewayâ€¦');
+      _setAutoState(_AutoState.connecting, status: 'Building 3-hop gateway…');
     });
     try {
       // Ensure pool has configs
       if (_pool.isStale) {
-        setState(() => _statusDetail = 'Fetching public configsâ€¦');
+        setState(() => _statusDetail = 'Fetching public configs…');
         await _pool.refresh(connected: _connected);
       }
 
@@ -1778,7 +1778,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         countries.add(c.country.toLowerCase());
       }
       setState(() => _statusDetail =
-          'Pool: ${allConfigs.length} configs Â· Protocols: ${protocols.join(', ')} Â· Countries: ${countries.join(', ')}');
+          'Pool: ${allConfigs.length} configs · Protocols: ${protocols.join(', ')} · Countries: ${countries.join(', ')}');
 
       // Check if 3-hop is possible
       bool threeHopPossible = false;
@@ -1834,7 +1834,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
         if (mounted) {
           setState(() =>
-              _statusDetail = 'Testing 3-hop route $attempt of $maxAttemptsâ€¦');
+              _statusDetail = 'Testing 3-hop route $attempt of $maxAttempts…');
         }
         _lastConnectProtocol = 'singbox';
         _lastConnectConfig = candidate.value;
@@ -1921,7 +1921,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   /// Manual 3-hop: user provides 3 configs (hop1, hop2, hop3) and we build
-  /// a real sing-box chained route (Entry â†’ Middle â†’ Exit).
+  /// a real sing-box chained route (Entry → Middle → Exit).
   Future<void> _connectManualThreeHop() async {
     final h1 = _hop1Controller.text.trim();
     final h2 = _hop2Controller.text.trim();
@@ -1994,7 +1994,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     setState(() {
       _busy = true;
-      _statusDetail = 'Building manual 3-hop routeâ€¦';
+      _statusDetail = 'Building manual 3-hop route…';
     });
 
     String? configText;
@@ -2044,7 +2044,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return;
     }
 
-    setState(() => _statusDetail = 'Starting sing-box tunnelâ€¦');
+    setState(() => _statusDetail = 'Starting sing-box tunnel…');
     try {
       _lastConnectProtocol = 'singbox';
       _lastConnectConfig = configText;
@@ -2293,7 +2293,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(() {
         _busy = true;
         _statusDetail =
-            'Connecting (Hop 1 Â· ${_manualProtocol.toUpperCase()})...';
+            'Connecting (Hop 1 · ${_manualProtocol.toUpperCase()})...';
       });
 
       final success = await _daemon.connect(_manualProtocol, configText);
@@ -2358,7 +2358,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       return;
     }
     setState(() {
-      _poolStatus = 'Refreshing Free Poolâ€¦';
+      _poolStatus = 'Refreshing Free Pool…';
       _autoState = _AutoState.fetching;
       _statusDetail = 'Fetching public configs...';
       if (!background) _busy = true;
@@ -2393,11 +2393,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
       } else if (stats.newConfigs == 0 && stats.sourcesFailed > 0) {
         if (_poolConfigs.isEmpty) {
           _setAutoState(_AutoState.error,
-              status: 'Refresh failed â€” no configs fetched. See Pool debug.');
+              status: 'Refresh failed — no configs fetched. See Pool debug.');
         } else {
           _setAutoState(_AutoState.ready,
               status:
-                  'All sources failed â€” using cached configs. See Pool debug.');
+                  'All sources failed — using cached configs. See Pool debug.');
         }
         _poolStatus = stats.toString();
       } else if (stats.error != null) {
@@ -2781,11 +2781,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Future<void> _runLeakTest() async {
     if (!_connected) {
       setState(() => _statusDetail =
-          'Connect the tunnel first â€” a leak test while disconnected '
+          'Connect the tunnel first — a leak test while disconnected '
               'would expose your real IP.');
       return;
     }
-    setState(() => _statusDetail = 'Running leak testâ€¦');
+    setState(() => _statusDetail = 'Running leak test…');
 
     final dns = await IpService.getDnsLeak();
     final webrtc = await IpService.getWebRTCLeak();
@@ -2828,7 +2828,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// Export crash logs to a shareable JSON file.
   Future<void> _exportCrashLogs() async {
-    setState(() => _statusDetail = 'Exporting crash logsâ€¦');
+    setState(() => _statusDetail = 'Exporting crash logs…');
     try {
       final file = await CrashLogService.instance.exportLogs();
       await Share.shareXFiles([XFile(file.path)],
@@ -2843,7 +2843,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// Clear app cache and free memory.
   Future<void> _cleanMemory() async {
-    setState(() => _statusDetail = 'Cleaning memoryâ€¦');
+    setState(() => _statusDetail = 'Cleaning memory…');
     try {
       await _daemon.clearMemoryCache();
     } catch (_) {}
@@ -2883,12 +2883,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
   /// Rotate the master encryption key, re-sealing everything stored.
   Future<void> _rotateKeys() async {
-    setState(() => _statusDetail = 'Rotating encryption keysâ€¦');
+    setState(() => _statusDetail = 'Rotating encryption keys…');
     try {
       final count = await StorageService.instance.rotateKeys();
       if (!mounted) return;
       setState(
-          () => _statusDetail = 'Keys rotated â€” $count value(s) re-sealed.');
+          () => _statusDetail = 'Keys rotated — $count value(s) re-sealed.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _statusDetail = 'Key rotation failed: $e');
@@ -2929,7 +2929,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
   /// storage directory and master key (panic wipe) so no envelope or key
   /// material survives on any platform.
   Future<void> _clearData() async {
-    setState(() => _statusDetail = 'Clearing all dataâ€¦');
+    setState(() => _statusDetail = 'Clearing all data…');
     try {
       await _daemon.clearAppData();
     } catch (_) {}
@@ -2987,7 +2987,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _busy = false;
           // Always land on a clean Disconnected state: no stale
-          // "Connectingâ€¦" text or IP from the finished session.
+          // "Connecting…" text or IP from the finished session.
           if (!_connected) _resetConnectionUi();
         });
         // Show the real (non-tunnel) IP on the card again.
@@ -3218,10 +3218,10 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     color: kBrandCyan)),
             const SizedBox(height: 8),
             const Text(
-                'Paste 3 configs: Hop 1 (WireGuard/OpenVPN entry) â†’ Hop 2 (VLESS/VMess/SS/etc middle) â†’ Hop 3 (Trojan/ShadowTLS exit).',
+                'Paste 3 configs: Hop 1 (WireGuard/OpenVPN entry) → Hop 2 (VLESS/VMess/SS/etc middle) → Hop 3 (Trojan/ShadowTLS exit).',
                 style: TextStyle(color: Colors.white54, fontSize: 12)),
             const SizedBox(height: 8),
-            const Text('Hop 1 Â· Entry (WireGuard / OpenVPN)',
+            const Text('Hop 1 · Entry (WireGuard / OpenVPN)',
                 style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
@@ -3239,7 +3239,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('Hop 2 Â· Middle (VLESS / VMess / Shadowsocks / etc)',
+            const Text('Hop 2 · Middle (VLESS / VMess / Shadowsocks / etc)',
                 style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
@@ -3256,7 +3256,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('Hop 3 Â· Exit (Trojan / ShadowTLS)',
+            const Text('Hop 3 · Exit (Trojan / ShadowTLS)',
                 style: TextStyle(fontSize: 11, color: Colors.white38)),
             const SizedBox(height: 4),
             TextField(
@@ -3321,7 +3321,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ============================================================
-            // LEFT PANEL â€” fixed 380px
+            // LEFT PANEL — fixed 380px
             // ============================================================
             SizedBox(
               width: 380,
@@ -3349,7 +3349,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             ),
             const SizedBox(width: 24),
             // ============================================================
-            // RIGHT PANEL â€” flexible
+            // RIGHT PANEL — flexible
             // ============================================================
             Expanded(
               child: Column(
@@ -3385,9 +3385,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  // â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // LEFT PANEL SECTIONS
-  // â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   Widget _buildHeader() {
     return Column(
@@ -3599,9 +3599,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
     );
   }
 
-  // â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   // RIGHT PANEL SECTIONS
-  // â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”
+  // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   Widget _buildTrafficCard() {
     final todayRx = TrafficStatsStore.instance.todayCached.rx;
@@ -3844,7 +3844,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             child: _poolConfigs.isEmpty
                 ? const Center(
                     child: Text(
-                      'No servers in the pool yet â€” tap Refresh public configs.',
+                      'No servers in the pool yet — tap Refresh public configs.',
                       style: TextStyle(color: Color(0xFF9AA0A6)),
                     ),
                   )
@@ -4147,14 +4147,14 @@ class LeakTestSheet extends StatelessWidget {
             const SizedBox(height: 10),
             _LeakRow(
               label: 'DNS',
-              value: '$dnsIp Â· $dnsCountry',
+              value: '$dnsIp · $dnsCountry',
               leaked: tunnelNotRouting || dnsLeak,
               detail: dnsBad
                   ? (dnsIp == 'Blocked'
                       ? 'DNS lookup refused'
                       : 'Tunnel not routing DNS')
                   : ipUnchanged
-                      ? 'Exit IP unchanged ($dnsIp) â€” tunnel not routing'
+                      ? 'Exit IP unchanged ($dnsIp) — tunnel not routing'
                       : dnsLeak
                           ? 'DNS egress differs from tunnel IP ($tunnelIp)'
                           : 'DNS egress matches tunnel IP',
@@ -4169,7 +4169,7 @@ class LeakTestSheet extends StatelessWidget {
                   : 'N/A (mobile)',
               leaked: webrtcLeak,
               detail: webrtcAvailable && webrtcLeak
-                  ? 'Public WebRTC IP exposed â€” tunnel bypassed'
+                  ? 'Public WebRTC IP exposed — tunnel bypassed'
                   : webrtcAvailable
                       ? 'No WebRTC leak detected'
                       : 'Not Tested',
