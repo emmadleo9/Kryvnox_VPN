@@ -3544,38 +3544,46 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   Widget _buildBottomPills(bool busy) {
+    final items = <Widget>[
+      _bottomPill(Icons.science, 'Leak test', _runLeakTest, busy),
+      _bottomPill(
+          _rotationPaused ? Icons.play_arrow : Icons.pause,
+          'Pause rotation',
+          _toggleRotation,
+          busy),
+      _bottomPill(Icons.query_stats, 'Traffic stats', _showTrafficStats,
+          busy),
+    ];
     return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          _bottomPill(Icons.science, 'Leak test', _runLeakTest, busy),
-          _bottomPill(
-              _rotationPaused ? Icons.play_arrow : Icons.pause,
-              'Pause rotation',
-              _toggleRotation,
-              busy),
-          _bottomPill(Icons.query_stats, 'Traffic stats', _showTrafficStats,
-              busy),
-        ],
+      height: 36,
+      child: Row(
+        children: items
+            .map((item) => Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: item,
+                  ),
+                ))
+            .toList(),
       ),
     );
   }
 
   Widget _bottomPill(IconData icon, String label, VoidCallback onPressed,
       bool busy) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: OutlinedButton.icon(
-        onPressed: busy ? null : onPressed,
-        icon: Icon(icon, color: kBrandCyan, size: 16),
-        label: Text(label,
-            style: const TextStyle(
-                fontSize: 10, color: Color(0xFFB0B5BA))),
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          side: const BorderSide(color: Color(0xFF3A3F44)),
-        ),
+    final disabled = !_connected || busy;
+    return OutlinedButton.icon(
+      onPressed: disabled ? null : onPressed,
+      icon: Icon(icon, color: disabled ? Colors.white54 : kBrandCyan, size: 16),
+      label: Text(label,
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: disabled ? Colors.white54 : const Color(0xFFAAAAAA))),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 36),
+        backgroundColor: disabled ? const Color(0xFF1E1E1E) : Colors.transparent,
+        side: const BorderSide(color: Color(0xFF3A3F44)),
       ),
     );
   }
