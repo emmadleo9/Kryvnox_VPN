@@ -11,6 +11,7 @@ import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
 import 'models/validated_gateway.dart';
 import 'models/vpn_config.dart';
+import 'services/app_log.dart';
 import 'services/app_settings.dart';
 import 'services/crash_log_service.dart';
 import 'services/free_pool_manager.dart';
@@ -46,6 +47,9 @@ Future<void> main() async {
     await TrafficStatsStore.instance.init();
     await AppSettings.instance.load();
     await CrashLogService.instance.init();
+    // Persist release-build errors from the logging funnel in the crash log.
+    logSink = (formatted) => CrashLogService.instance
+        .recordError(formatted, StackTrace.current, context: 'logE');
   });
 }
 
