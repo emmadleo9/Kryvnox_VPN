@@ -3611,41 +3611,67 @@ class _ConnectScreenState extends State<ConnectScreen> {
             'Traffic',
             style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.bold,
+                fontWeight: FontWeight.w500,
                 color: kBrandCyan),
           ),
           const SizedBox(height: 16),
           _trafficRow('IP', _ip, monospace: true),
-          _trafficRow('Country', '$_country Â· $_city'),
-          if (_connected) ...[
-            _trafficRow('Session', _durationText,
-                valueColor: kBrandCyan, monospace: true),
-            _trafficRow('Today',
-                '${_fmtBytes(todayRx)} â†“ / ${_fmtBytes(todayTx)} â†‘'),
-          ],
+          _trafficRow('Country', _countryDisplay()),
+          _trafficRow('Session',
+              _connected ? _durationText : '--',
+              valueColor: _connected ? kBrandCyan : const Color(0xFFAAAAAA),
+              monospace: true),
+          _trafficRow('Today', _todayDisplay(todayRx, todayTx)),
           const SizedBox(height: 16),
-          if (_connected) ...[
-            TrafficGraph(
-                rxSamples: _rxSamples, txSamples: _txSamples),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('RX: ${_fmtGraphLast(_rxSamples)}',
-                    style: const TextStyle(
-                        fontSize: 10, color: Color(0xFF9AA0A6))),
-                Text('TX: ${_fmtGraphLast(_txSamples)}',
-                    style: const TextStyle(
-                        fontSize: 10, color: Color(0xFF9AA0A6))),
-                Text('Peak: ${_fmtGraphPeak()}',
-                    style: const TextStyle(
-                        fontSize: 10, color: const Color(0xFF9AA0A6))),
-              ],
-            ),
-          ],
+          // Live graph + RX/TX/Peak shown once
+          SizedBox(
+            height: 100,
+            child: (_rxSamples.isEmpty && _txSamples.isEmpty)
+                ? const Center(
+                    child: Text('No traffic data yet',
+                        style: TextStyle(fontSize: 12, color: Color(0xFFAAAAAA))),
+                  )
+                : CustomPaint(
+                    size: Size(double.infinity, 100),
+                    painter: _TrafficPainter(_rxSamples, _txSamples, _graphScale()),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('RX: ${_fmtGraphLast(_rxSamples)}',
+                  style: const TextStyle(
+                      fontSize: 12, color: Color(0xFFAAAAAA))),
+              Text('TX: ${_fmtGraphLast(_txSamples)}',
+                  style: const TextStyle(
+                      fontSize: 12, color: Color(0xFFAAAAAA))),
+              Text('Peak: ${_fmtGraphPeak()}',
+                  style: const TextStyle(
+                      fontSize: 12, color: Color(0xFFAAAAAA))),
+            ],
+          ),
         ],
       ),
     );
+  }
+
+  String _countryDisplay() {
+    if (_country == '--' || _country.isEmpty || _country == '-') return '--';
+    final city = (_city.isNotEmpty && _city != '-' && _city != '--')
+        ? ' - $_city'
+        : '';
+    return '\$_country$city';
+  }
+
+  String _todayDisplay(int todayRx, int todayTx) {
+    if (todayRx == 0 && todayTx == 0) return '0 KB / 0 KB';
+    return '\${_fmtBytes(todayRx)} / \${_fmtBytes(todayTx)}';
+  }
+
+  double _graphScale() {
+    final max = <int>[..._rxSamples, ..._txSamples].reduce((a, b) => a > b ? a : b);
+    return max > 0 ? 120.0 / max : 1.0;
   }
 
   Widget _trafficRow(String label, String value,
