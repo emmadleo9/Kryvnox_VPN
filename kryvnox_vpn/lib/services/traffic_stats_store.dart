@@ -24,6 +24,7 @@ class TrafficStatsStore {
   int _pendingTx = 0;
   String? _pendingDayKey;
   DateTime? _lastFlushAt;
+  Future<void> _flushChain = Future.value();
   static const _flushInterval = Duration(seconds: 30);
 
   /// In-memory mirror of today's persisted totals (+ [_pendingRx]/[tx]) so
@@ -112,8 +113,12 @@ class TrafficStatsStore {
     }
   }
 
-  Future<void> _flushPending() async {
-    if (_pendingRx == 0 && _pendingTx == 0) return;
+  /// Flushes any buffered traffic deltas to disk immediately (safe to call
+  /// concurrently; writes are serialized).
+  Future<void> flush() => _flushPending();
+
+  Future<void> _flushPending() {
+    if (_pendingRx == 0 && _pendingTx == 0) return _flushChain;
     final rx = _pendingRx;
     final tx = _pendingTx;
     final dayKey = _pendingDayKey ?? _dayKey(DateTime.now());
@@ -121,11 +126,14 @@ class TrafficStatsStore {
     _pendingTx = 0;
     _pendingDayKey = null;
     _lastFlushAt = DateTime.now();
-    await _add(rx, tx, dayKey: dayKey);
     if (dayKey == _todayKey) {
       _todayRx += rx;
       _todayTx += tx;
     }
+    _flushChain = _flushChain.then((_) async {
+      await _add(rx, tx, dayKey: dayKey);
+    });
+    return _flushChain;
   }
 
   Future<void> _add(int rx, int tx, {String? dayKey}) async {
@@ -137,8 +145,8 @@ class TrafficStatsStore {
     final file = File('${dir.path}/traffic_$monthKey.json');
     try {
       Map<String, dynamic> data = {};
-      if (file.existsSync()) {
-        data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      if (await file.exists()) {
+        data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       }
       final day = (data[dayKey] as Map<String, dynamic>?) ?? {};
       data[dayKey] = {
@@ -164,9 +172,10 @@ class TrafficStatsStore {
     final monthKey =
         '${now.year}-${now.month.toString().padLeft(2, '0')}';
     final file = File('${dir.path}/traffic_$monthKey.json');
-    if (!file.existsSync()) return (0, 0);
+    if (!await file.exists()) return (0, 0);
     try {
-      final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       var rx = 0;
       var tx = 0;
       for (final day in data.values) {
@@ -189,9 +198,10 @@ class TrafficStatsStore {
     final dayKey =
         '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     final file = File('${dir.path}/traffic_$monthKey.json');
-    if (!file.existsSync()) return (0, 0);
+    if (!await file.exists()) return (0, 0);
     try {
-      final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      final data =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       final day = data[dayKey] as Map<String, dynamic>?;
       return (
         int.tryParse('${day?['rx']}') ?? 0,
