@@ -373,6 +373,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Export crash logs'**
   String get exportCrashLogs;
+
+  /// No description provided for @darkModeText.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark mode'**
+  String get darkModeText;
+
+  /// No description provided for @darkModeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Light theme available for daylight reading'**
+  String get darkModeSubtitle;
+
+  /// No description provided for @stickyIpSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep the same egress IP for 30 minutes so banking and WhatsApp sessions survive rotation.'**
+  String get stickyIpSubtitle;
+
+  /// No description provided for @trustedAppsHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Trusted Apps (always bypass VPN)'**
+  String get trustedAppsHeader;
+
+  /// No description provided for @trustedAppsExplanation.
+  ///
+  /// In en, this message translates to:
+  /// **'Package names that always route outside the VPN, separate from split-tunnel bypass/only rules.'**
+  String get trustedAppsExplanation;
+
+  /// No description provided for @killSwitchSubtitle2.
+  ///
+  /// In en, this message translates to:
+  /// **'Blocks all network traffic if the VPN disconnects'**
+  String get killSwitchSubtitle2;
+
+  /// No description provided for @dohSubtitle2.
+  ///
+  /// In en, this message translates to:
+  /// **'WireGuard DNS remains controlled by its config'**
+  String get dohSubtitle2;
+
+  /// No description provided for @blockIpv6Subtitle2.
+  ///
+  /// In en, this message translates to:
+  /// **'IPv6 traffic is blocked when the VPN is active'**
+  String get blockIpv6Subtitle2;
+
+  /// No description provided for @forceHttpsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Fetch public pool configs only over HTTPS sources.'**
+  String get forceHttpsSubtitle;
 }
 
 class _AppLocalizationsDelegate

@@ -147,4 +147,37 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get exportCrashLogs => 'Exportar logs de crash';
+
+  @override
+  String get darkModeText => 'Modo oscuro';
+
+  @override
+  String get darkModeSubtitle => 'Tema claro disponible para leer de dia';
+
+  @override
+  String get stickyIpSubtitle =>
+      'Mantener la misma IP de salida durante 30 minutos para que las sesiones de banca y WhatsApp sobrevivan a la rotacion.';
+
+  @override
+  String get trustedAppsHeader => 'Apps de confianza (siempre fuera de la VPN)';
+
+  @override
+  String get trustedAppsExplanation =>
+      'Nombres de paquete que siempre se enrutan fuera de la VPN, independientes de las reglas de bypass/only.';
+
+  @override
+  String get killSwitchSubtitle2 =>
+      'Bloquea todo el trafico de red si la VPN se desconecta';
+
+  @override
+  String get dohSubtitle2 =>
+      'El DNS de WireGuard sigue controlado por su configuracion';
+
+  @override
+  String get blockIpv6Subtitle2 =>
+      'El trafico IPv6 se bloquea cuando la VPN esta activa';
+
+  @override
+  String get forceHttpsSubtitle =>
+      'Obtener configs del pool publico solo por fuentes HTTPS.';
 }

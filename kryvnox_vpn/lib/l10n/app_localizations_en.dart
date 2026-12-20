@@ -147,4 +147,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get exportCrashLogs => 'Export crash logs';
+
+  @override
+  String get darkModeText => 'Dark mode';
+
+  @override
+  String get darkModeSubtitle => 'Light theme available for daylight reading';
+
+  @override
+  String get stickyIpSubtitle =>
+      'Keep the same egress IP for 30 minutes so banking and WhatsApp sessions survive rotation.';
+
+  @override
+  String get trustedAppsHeader => 'Trusted Apps (always bypass VPN)';
+
+  @override
+  String get trustedAppsExplanation =>
+      'Package names that always route outside the VPN, separate from split-tunnel bypass/only rules.';
+
+  @override
+  String get killSwitchSubtitle2 =>
+      'Blocks all network traffic if the VPN disconnects';
+
+  @override
+  String get dohSubtitle2 => 'WireGuard DNS remains controlled by its config';
+
+  @override
+  String get blockIpv6Subtitle2 =>
+      'IPv6 traffic is blocked when the VPN is active';
+
+  @override
+  String get forceHttpsSubtitle =>
+      'Fetch public pool configs only over HTTPS sources.';
 }
