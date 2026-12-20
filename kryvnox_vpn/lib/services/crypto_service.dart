@@ -11,29 +11,31 @@ import 'package:pointycastle/export.dart';
 
 /// At-rest encryption for sensitive config files.
 ///
-/// A per-install 256-bit AES key is generated with a CSPRNG and stored in
-/// [FlutterSecureStorage], which on Android protects it with the Android
-/// Keystore (EncryptedSharedPreferences / RSA-OAEP wrapping — non-exportable).
-/// Every payload is sealed with a hybrid scheme:
+/// WARNING: The 256-bit master key is currently stored in [SharedPreferences]
+/// on mobile/non-Windows platforms and in a plaintext file in the Documents
+/// directory on Windows (`kryvnox_kryvnox_master_key_v2.txt`). This protects
+/// against casual inspection only until OS keychain storage
+/// (`flutter_secure_storage` / Android Keystore / Windows DPAPI) is wired in.
 ///
-///   KRYVNOX2:<kem-id>:<base64(salt)>:<base64(iv)>:<base64(ciphertext||gcmTag)>
+/// Every payload is sealed into a 6-part envelope:
+///
+///   `KRYVNOX2:<kem-id>:<base64(salt)>:<base64(iv)>:<base64(kemBlob)>:<base64(ct||gcmTag)>`
 ///
 /// Depending on the selected mode, the per-payload content-encryption key
 /// (CEK) is derived differently:
 ///
-///  * [_kemModePq]:  ML-KEM-768 (FIPS 203) KEM — a fresh ML-KEM keypair is
-///    generated for each payload, its public key travels inside the envelope
-///    and its decapsulation key is encrypted (AES-256-GCM) under the master
-///    key. The CEK is derived as
-///    `HKDF-SHA256(MLKEM-SS || ECDH-SS, salt, "kryvnox-cek-v2-pq")`, a
-///    hybrid post-quantum design in the spirit of X25519+Kyber768.
-///  * [_kemModeEcdhP384]: NIST P-384 ECDH — the sender side of a static-ephemeral
-///    exchange; the CEK is derived as
-///    `HKDF-SHA256(ECDH-SS, salt, "kryvnox-cek-v2-p384")`.
+///  * [_kemModePq]:  ML-KEM-768 (FIPS 203) — generates a fresh ML-KEM keypair
+///    per payload and seals `cipherText || decapsulationKey` under the master
+///    key with AES-256-GCM inside `<kemBlob>`. The CEK is derived as
+///    `HKDF-SHA256(MLKEM-SS, salt, "kryvnox-pq-cek-v2")`. Note: because the
+///    decapsulation key is wrapped under the symmetric master key, at-rest
+///    confidentiality is bounded by that master key.
+///  * [_kemModeP384]: NIST P-384 ECDH — ephemeral-static exchange against a
+///    static P-384 key derived from the master key; the CEK is derived as
+///    `HKDF-SHA256(ECDH-SS, salt, "kryvnox-p384-cek-v2")`.
 ///
-/// AES-256-GCM (128-bit tag) authenticates every payload, so tampering is
-/// detected and reported instead of silently returning corrupted data. HMAC
-/// verification keys are derived from the master key via HKDF.
+/// AES-256-GCM (128-bit tag) authenticates every payload with `<kem-id>` as
+/// AAD, so tampering is detected instead of silently returning corrupted data.
 class CryptoService {
   static CryptoService? _instance;
   static CryptoService get instance => _instance ??= CryptoService._();
@@ -142,10 +144,12 @@ class CryptoService {
   Future<void> init() async {
     if (_initialized && _masterKey != null) return;
     var encoded = await _readKey(_masterKeyName);
+    var migratedFromV1 = false;
     if (encoded == null || encoded.isEmpty) {
       // Migration: v1 (AES-only) installs reuse their key material so legacy
-      // data stays readable, then we rewrite it under the v2 name.
+      // data stays readable, then persist it under the v2 key name.
       encoded = await _readKey(_masterKeyNameV1);
+      migratedFromV1 = encoded != null && encoded.isNotEmpty;
     }
     if (encoded == null || encoded.isEmpty) {
       encoded = base64Encode(_randomBytes(_keyBytes));
@@ -154,6 +158,9 @@ class CryptoService {
     try {
       final keyBytes = base64Decode(encoded);
       if (keyBytes.length != _keyBytes) throw const FormatException('bad key');
+      if (migratedFromV1) {
+        await _writeKey(_masterKeyName, encoded);
+      }
       _masterKey = Uint8List.fromList(keyBytes);
       _initialized = true;
     } catch (_) {
@@ -203,16 +210,20 @@ class CryptoService {
     }
 
     // ── Payload encryption ──────────────────────────────────
-    final cipher = GCMBlockCipher(AESEngine())
-      ..init(true, AEADParameters(
-        KeyParameter(cek),
-        16 * 8, // 128-bit MAC
-        iv,
-        Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
-      ));
-    final encrypted = cipher.process(Uint8List.fromList(utf8.encode(plaintext)));
-    // Best-effort scrub of the per-payload CEK now that the cipher is done.
-    zero(cek);
+    late final Uint8List encrypted;
+    try {
+      final cipher = GCMBlockCipher(AESEngine())
+        ..init(true, AEADParameters(
+          KeyParameter(cek),
+          16 * 8, // 128-bit MAC
+          iv,
+          Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
+        ));
+      encrypted = cipher.process(Uint8List.fromList(utf8.encode(plaintext)));
+    } finally {
+      // Best-effort scrub of the per-payload CEK even if encryption throws.
+      zero(cek);
+    }
     return '$_magic:$kemId'
         ':${base64Encode(salt)}'
         ':${base64Encode(iv)}'
@@ -268,17 +279,19 @@ class CryptoService {
       }
 
       // ── Payload decryption ─────────────────────────
-      final cipher = GCMBlockCipher(AESEngine())
-        ..init(false, AEADParameters(
-          KeyParameter(cek),
-          16 * 8,
-          iv,
-          Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
-        ));
-      final clear = cipher.process(encrypted);
-      final plaintext = utf8.decode(clear, allowMalformed: false);
-      zero(cek);
-      return plaintext;
+      try {
+        final cipher = GCMBlockCipher(AESEngine())
+          ..init(false, AEADParameters(
+            KeyParameter(cek),
+            16 * 8,
+            iv,
+            Uint8List.fromList(utf8.encode(kemId)), // AAD binds KEM id
+          ));
+        final clear = cipher.process(encrypted);
+        return utf8.decode(clear, allowMalformed: false);
+      } finally {
+        zero(cek);
+      }
     } on InvalidCipherTextException {
       return null; // tampered / wrong key
     } catch (_) {
