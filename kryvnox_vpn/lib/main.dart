@@ -4000,12 +4000,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
           children: [
             Expanded(
               child: Text(
-                '$country - $protocol - $pingText',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: selected ? Colors.white : const Color(0xFFAAAAAA),
-                ),
+                  '$country - $protocol - $pingText',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: selected ? Colors.white : pingColor,
+                  ),
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
               ),

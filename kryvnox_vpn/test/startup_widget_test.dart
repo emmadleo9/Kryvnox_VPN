@@ -32,6 +32,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('CONNECT'), findsOneWidget);
+
+    // The storage error is no longer inline (it would shift the layout);
+    // it surfaces as a red toast/SnackBar. Wait for the async init and the
+    // post-frame toast to appear, then assert the message is visible.
+    for (var i = 0; i < 10 && find.textContaining('Storage initialization failed:').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(
       find.textContaining('Storage initialization failed:'),
       findsOneWidget,
