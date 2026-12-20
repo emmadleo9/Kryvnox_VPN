@@ -331,7 +331,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         _forceHttps = StorageService.instance
             .getBoolPreference('force_https', defaultValue: false);
         final savedConfig =
-            StorageService.instance.getConfig('manual_${_manualProtocol}');
+            StorageService.instance.getConfig('manual_$_manualProtocol');
         if (savedConfig != null) {
           if (_manualProtocol == 'openvpn') {
             _ovpnController.text = savedConfig.rawConfig;
@@ -1160,15 +1160,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
       );
     }
     return false;
-  }
-
-  String _countryFlag(String country) {
-    final code = country.trim().toLowerCase();
-    if (code.length != 2) return '';
-    final first = 0x1F1E6 + (code.codeUnitAt(0) - 0x61);
-    final second = 0x1F1E6 + (code.codeUnitAt(1) - 0x61);
-    if (first > 0x1F1FF || second > 0x1F1FF) return '';
-    return String.fromCharCodes([first, second]);
   }
 
   Future<void> _connectSelectedPoolConfig() async {
@@ -2580,8 +2571,9 @@ class _ConnectScreenState extends State<ConnectScreen> {
                               color: kBrandCyan, size: 20),
                           onPressed: () async {
                             final pkg = _trustedAppController.text.trim();
-                            if (pkg.isEmpty || _trustedApps.contains(pkg))
+                            if (pkg.isEmpty || _trustedApps.contains(pkg)) {
                               return;
+                            }
                             setState(() {
                               _trustedApps = [..._trustedApps, pkg];
                             });
@@ -3004,7 +2996,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
 
     await StorageService.instance.saveConfig(
       VpnConfig(
-        id: 'manual_${_manualProtocol}',
+        id: 'manual_$_manualProtocol',
         name: 'Manual ${_manualProtocol.toUpperCase()}',
         protocol: _manualProtocol,
         country: '-',
@@ -3696,7 +3688,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             width: 72,
             child: Text(label,
                 style: const TextStyle(
-                    fontSize: 12, color: const Color(0xFFAAAAAA))),
+                    fontSize: 12, color: Color(0xFFAAAAAA))),
           ),
           Expanded(
             child: Text(value,
@@ -3849,13 +3841,14 @@ class _ConnectScreenState extends State<ConnectScreen> {
                     ),
                   )
                 : ListView(
-                    children: [...(_selectedPoolProtocol == null
-                            ? _poolConfigs
-                            : _poolProtocolGroups[_selectedPoolProtocol!] ??
-                                [])
-                        .take(20)
-                        .map((config) => _serverRow(config))
-                        .toList()],
+                    children: [
+                      ...(_selectedPoolProtocol == null
+                              ? _poolConfigs
+                              : _poolProtocolGroups[_selectedPoolProtocol!] ??
+                                  [])
+                          .take(20)
+                          .map((config) => _serverRow(config)),
+                    ],
                   ),
           ),
           if (hasConfigs) ...[
