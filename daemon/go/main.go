@@ -110,9 +110,9 @@ func main() {
 	log.SetOutput(os.Stderr)
 
 	connectBack = flag.String("connect-back", "", "loopback host:port for authenticated elevated IPC")
-	token = flag.String("token", "", "session authentication token for --connect-back")
+	token = flag.String("token", "", "legacy: session authentication token for --connect-back (prefer --token-file)")
 	listenAddr = flag.String("listen", "127.0.0.1:47832", "service-mode IPC listen address")
-	tokenFile = flag.String("token-file", "", "IPC token file (service mode; default %ProgramData%\\Kryvnox\\ipc-token)")
+	tokenFile = flag.String("token-file", "", "IPC token file (service mode default %ProgramData%\\Kryvnox\\ipc-token; deleted after read in --connect-back mode)")
 	genToken = flag.Bool("gen-token", false, "generate the IPC token file if missing and exit")
 	installSvc := flag.Bool("install-service", false, "register kryvnox as a Windows service (auto-start at boot)")
 	removeSvc := flag.Bool("remove-service", false, "unregister the kryvnox Windows service")
@@ -164,10 +164,15 @@ func serveStdio() {
 		writer = conn
 
 		// Authenticate immediately using the per-session random secret token.
+		// Prefer --token-file so the secret never appears in process command lines.
+		authToken, err := resolveConnectBackToken(tokenFile, token)
+		if err != nil {
+			log.Fatalf("connect-back token: %v", err)
+		}
 		authBytes, _ := json.Marshal(map[string]any{
 			"type": "auth",
 			"payload": map[string]any{
-				"token":    *token,
+				"token":    authToken,
 				"elevated": isElevated(),
 			},
 		})
@@ -175,6 +180,28 @@ func serveStdio() {
 	}
 
 	serveJSON(reader, writer, true)
+}
+
+// resolveConnectBackToken loads the one-shot IPC auth token from filePath (and
+// immediately removes the file) when provided, falling back to legacyToken.
+func resolveConnectBackToken(filePath, legacyToken *string) (string, error) {
+	if filePath != nil && strings.TrimSpace(*filePath) != "" {
+		path := strings.TrimSpace(*filePath)
+		raw, err := os.ReadFile(path)
+		_ = os.Remove(path)
+		if err != nil {
+			return "", fmt.Errorf("read token file: %w", err)
+		}
+		tok := strings.TrimSpace(string(raw))
+		if tok == "" {
+			return "", fmt.Errorf("token file is empty")
+		}
+		return tok, nil
+	}
+	if legacyToken != nil && strings.TrimSpace(*legacyToken) != "" {
+		return strings.TrimSpace(*legacyToken), nil
+	}
+	return "", fmt.Errorf("no authentication token supplied")
 }
 
 // serveJSON processes one JSON command per line from reader and writes one
