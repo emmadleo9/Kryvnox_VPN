@@ -9,6 +9,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:share_plus/share_plus.dart';
 import 'native/vpn_daemon_bridge.dart';
 import 'models/gateway.dart';
+import 'models/validated_gateway.dart';
 import 'models/vpn_config.dart';
 import 'services/app_settings.dart';
 import 'services/crash_log_service.dart';
@@ -25,10 +26,8 @@ import 'widgets/pool_debug_sheet.dart';
 import 'widgets/profile_manager_sheet.dart';
 import 'widgets/split_tunnel_sheet.dart';
 import 'widgets/traffic_stats_sheet.dart';
-
-const kBrandCyan = Color(0xFF00E5FF);
-const kBrandPink = Color(0xFFFF2E88);
-const kDark = Color(0xFF1A1E22);
+import 'widgets/leak_test_sheet.dart';
+import 'widgets/traffic_graph.dart';
 
 enum _ConnectionMode { automatic, manual, threeHop }
 
@@ -1347,7 +1346,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     }
   }
 
-  Future<_ValidatedGateway> _createValidatedGatewayConfig() async {
+  Future<ValidatedGateway> _createValidatedGatewayConfig() async {
     final currentGateway = StorageService.instance.getActiveGateway();
     if (currentGateway == null) {
       throw StateError('No saved active gateway is available for rollback.');
@@ -1370,7 +1369,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final replacement = _createGatewayConfig(
       excludedConfigIds: currentGateway.hops.map((hop) => hop.configId).toSet(),
     );
-    return _ValidatedGateway(
+    return ValidatedGateway(
       key: replacement.key,
       value: replacement.value,
       previousConfig: previousConfig,
@@ -3462,7 +3461,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                   )
                 : CustomPaint(
                     size: Size(double.infinity, 100),
-                    painter: _TrafficPainter(_rxSamples, _txSamples, _graphScale()),
+                    painter: TrafficPainter(_rxSamples, _txSamples, _graphScale()),
                   ),
           ),
           const SizedBox(height: 8),
@@ -3850,336 +3849,4 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _ovpnController.dispose();
     super.dispose();
   }
-}
-
-class _ValidatedGateway {
-  final Gateway key;
-  final String value;
-  final String previousConfig;
-
-  _ValidatedGateway({
-    required this.key,
-    required this.value,
-    required this.previousConfig,
-  });
-}
-
-/// DNS + WebRTC leak test results sheet, shown while the tunnel is up.
-class LeakTestSheet extends StatelessWidget {
-  final String dnsIp;
-  final String dnsCountry;
-  final String tunnelIp;
-  final String preConnectIp;
-  final bool webrtcAvailable;
-  final List<String> webrtcIps;
-  final bool webrtcLeak;
-
-  const LeakTestSheet({
-    super.key,
-    required this.dnsIp,
-    required this.dnsCountry,
-    required this.tunnelIp,
-    required this.preConnectIp,
-    required this.webrtcAvailable,
-    required this.webrtcIps,
-    required this.webrtcLeak,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // Verdict rules:
-    // - FAILED / tunnel not routing: the DNS-test egress is unavailable,
-    //   or it still equals the real IP captured before connect (traffic
-    //   never entered the tunnel).
-    // - LEAK: DNS egress differs from the tunnel's verified egress IP.
-    // - NO LEAKS: DNS egress matches the tunnel IP (and changed vs the
-    //   pre-connect IP when that was captured) and no WebRTC leak.
-    const badIps = {'Offline', 'Unknown', 'Blocked', '-', ''};
-    final dnsBad = badIps.contains(dnsIp);
-    final ipUnchanged = !badIps.contains(preConnectIp) && dnsIp == preConnectIp;
-    final tunnelNotRouting = dnsBad || ipUnchanged;
-    final dnsThroughTunnel =
-        !tunnelNotRouting && !badIps.contains(tunnelIp) && dnsIp == tunnelIp;
-    final dnsLeak = !tunnelNotRouting && !dnsThroughTunnel;
-    final anyLeak = dnsLeak || webrtcLeak;
-    final allClear = dnsThroughTunnel && !anyLeak;
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Leak Test',
-                style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: kBrandCyan)),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: tunnelNotRouting
-                        ? Colors.redAccent.withValues(alpha: 0.2)
-                        : anyLeak
-                            ? Colors.redAccent.withValues(alpha: 0.2)
-                            : kBrandCyan.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: tunnelNotRouting
-                          ? Colors.redAccent
-                          : anyLeak
-                              ? Colors.redAccent
-                              : kBrandCyan,
-                      width: 1,
-                    ),
-                  ),
-                  child: Text(
-                    tunnelNotRouting
-                        ? 'FAILED - TUNNEL NOT ROUTING'
-                        : allClear
-                            ? 'NO LEAKS'
-                            : 'LEAK DETECTED',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: tunnelNotRouting
-                          ? Colors.redAccent
-                          : anyLeak
-                              ? Colors.redAccent
-                              : kBrandCyan,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            _LeakRow(
-              label: 'Tunnel',
-              value: tunnelIp,
-              leaked: tunnelNotRouting,
-              detail: 'IP before connect: $preConnectIp',
-            ),
-            const SizedBox(height: 10),
-            _LeakRow(
-              label: 'DNS',
-              value: '$dnsIp · $dnsCountry',
-              leaked: tunnelNotRouting || dnsLeak,
-              detail: dnsBad
-                  ? (dnsIp == 'Blocked'
-                      ? 'DNS lookup refused'
-                      : 'Tunnel not routing DNS')
-                  : ipUnchanged
-                      ? 'Exit IP unchanged ($dnsIp) — tunnel not routing'
-                      : dnsLeak
-                          ? 'DNS egress differs from tunnel IP ($tunnelIp)'
-                          : 'DNS egress matches tunnel IP',
-            ),
-            const SizedBox(height: 10),
-            _LeakRow(
-              label: 'WebRTC',
-              value: webrtcAvailable
-                  ? (webrtcIps.isNotEmpty
-                      ? webrtcIps.join(', ')
-                      : 'none detected')
-                  : 'N/A (mobile)',
-              leaked: webrtcLeak,
-              detail: webrtcAvailable && webrtcLeak
-                  ? 'Public WebRTC IP exposed — tunnel bypassed'
-                  : webrtcAvailable
-                      ? 'No WebRTC leak detected'
-                      : 'Not Tested',
-            ),
-            const SizedBox(height: 16),
-            const Divider(color: Colors.white12),
-            const SizedBox(height: 12),
-            const Text(
-              'A "leak" means a DNS resolver or WebRTC candidate reveals an IP '
-              'outside the VPN tunnel. DNS results reflect the resolver the '
-              'tunnel uses; WebRTC only applies when a WebView with '
-              'RTCPeerConnection is in use.',
-              style: TextStyle(fontSize: 11, color: Colors.white38),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: () => Navigator.pop(context),
-                style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: kBrandCyan)),
-                child: const Text('Close'),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _LeakRow extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool leaked;
-  final String? detail;
-
-  const _LeakRow({
-    required this.label,
-    required this.value,
-    required this.leaked,
-    this.detail,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 70,
-          child: Text(label,
-              style: const TextStyle(fontSize: 12, color: Colors.white38)),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: leaked ? Colors.redAccent : kBrandCyan,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(value,
-                        style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.white,
-                            fontFamily: 'monospace')),
-                  ),
-                ],
-              ),
-              if (detail != null) ...[
-                const SizedBox(height: 2),
-                Text(detail!,
-                    style:
-                        const TextStyle(fontSize: 10, color: Colors.white54)),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Real-time traffic speed graph shown while the tunnel is active.
-/// Displays RX/TX bytes-per-second samples collected every second.
-class TrafficGraph extends StatelessWidget {
-  final List<int> rxSamples;
-  final List<int> txSamples;
-
-  const TrafficGraph({
-    super.key,
-    required this.rxSamples,
-    required this.txSamples,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (rxSamples.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final max =
-        <int>[...rxSamples, ...txSamples].reduce((a, b) => a > b ? a : b);
-    final scale = max > 0 ? 120.0 / max : 1.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('Traffic',
-            style: TextStyle(
-                fontSize: 13, fontWeight: FontWeight.bold, color: kBrandCyan)),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 100,
-          child: CustomPaint(
-            size: Size(double.infinity, 100),
-            painter: _TrafficPainter(rxSamples, txSamples, scale),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text('RX: ${_fmtGraph(rxSamples.last)}',
-                style: const TextStyle(fontSize: 10, color: Colors.white54)),
-            Text('TX: ${_fmtGraph(txSamples.last)}',
-                style: const TextStyle(fontSize: 10, color: Colors.white54)),
-            Text('Peak: ${_fmtGraph(max)}',
-                style: const TextStyle(fontSize: 10, color: Colors.white38)),
-          ],
-        ),
-      ],
-    );
-  }
-
-  String _fmtGraph(int bytes) {
-    if (bytes < 1024) return '$bytes B/s';
-    if (bytes < 1_048_576) return '${(bytes / 1024).toStringAsFixed(1)} KB/s';
-    return '${(bytes / 1_048_576).toStringAsFixed(2)} MB/s';
-  }
-}
-
-class _TrafficPainter extends CustomPainter {
-  final List<int> rxSamples;
-  final List<int> txSamples;
-  final double scale;
-
-  _TrafficPainter(this.rxSamples, this.txSamples, this.scale);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rxPaint = Paint()
-      ..color = kBrandCyan
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    final txPaint = Paint()
-      ..color = kBrandPink
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-
-    if (rxSamples.isEmpty) return;
-    final step = size.width / (rxSamples.length - 1).clamp(1, double.maxFinite);
-
-    void drawPath(List<int> samples, Paint paint) {
-      final path = Path();
-      for (var i = 0; i < samples.length; i++) {
-        final x = i * step;
-        final y = size.height - (samples[i] * scale);
-        if (i == 0) {
-          path.moveTo(x, y);
-        } else {
-          path.lineTo(x, y);
-        }
-      }
-      canvas.drawPath(path, paint);
-    }
-
-    drawPath(rxSamples, rxPaint);
-    drawPath(txSamples, txPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TrafficPainter old) =>
-      old.rxSamples != rxSamples ||
-      old.txSamples != txSamples ||
-      old.scale != scale;
 }
