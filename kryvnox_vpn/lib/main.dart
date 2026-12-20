@@ -1163,30 +1163,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
   }
 
   String _countryFlag(String country) {
-    const flags = {
-      'pk': 'ðŸ‡µðŸ‡°',
-      'ae': 'ðŸ‡¦ðŸ‡ª',
-      'sg': 'ðŸ‡¸ðŸ‡¬',
-      'us': 'ðŸ‡ºðŸ‡¸',
-      'gb': 'ðŸ‡¬ðŸ‡§',
-      'de': 'ðŸ‡©ðŸ‡ª',
-      'fr': 'ðŸ‡«ðŸ‡·',
-      'jp': 'ðŸ‡¯ðŸ‡µ',
-      'kr': 'ðŸ‡°ðŸ‡·',
-      'hk': 'ðŸ‡­ðŸ‡°',
-      'nl': 'ðŸ‡³ðŸ‡±',
-      'ca': 'ðŸ‡¨ðŸ‡¦',
-      'in': 'ðŸ‡®ðŸ‡³',
-      'ru': 'ðŸ‡·ðŸ‡º',
-      'br': 'ðŸ‡§ðŸ‡·',
-      'au': 'ðŸ‡¦ðŸ‡º',
-      'tr': 'ðŸ‡¹ðŸ‡·',
-      'vn': 'ðŸ‡»ðŸ‡³',
-      'id': 'ðŸ‡®ðŸ‡©',
-      'th': 'ðŸ‡¹ðŸ‡­',
-    };
     final code = country.trim().toLowerCase();
-    return flags[code] ?? 'ðŸŒ';
+    if (code.length != 2) return '';
+    final first = 0x1F1E6 + (code.codeUnitAt(0) - 0x61);
+    final second = 0x1F1E6 + (code.codeUnitAt(1) - 0x61);
+    if (first > 0x1F1FF || second > 0x1F1FF) return '';
+    return String.fromCharCodes([first, second]);
   }
 
   Future<void> _connectSelectedPoolConfig() async {
