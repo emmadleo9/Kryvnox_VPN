@@ -101,22 +101,56 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
     _reload();
   }
 
+  void _purgeStaleExports(Directory exportDir) {
+    try {
+      for (final entity in exportDir.listSync()) {
+        if (entity is File &&
+            entity.uri.pathSegments.last.startsWith('kryvnox_profiles_')) {
+          try {
+            entity.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _exportProfiles() async {
     if (_profiles.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('No profiles to export')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No profiles to export')));
       return;
     }
+    File? file;
     try {
+      final exportDir =
+          Directory('${Directory.systemTemp.path}/kryvnox_profile_exports');
+      if (!exportDir.existsSync()) {
+        await exportDir.create(recursive: true);
+      } else {
+        _purgeStaleExports(exportDir);
+      }
       final json = jsonEncode(_profiles.map((p) => p.toJson()).toList());
-      final tempDir = Directory.systemTemp;
-      final file = File('${tempDir.path}/kryvnox_profiles_${DateTime.now().millisecondsSinceEpoch}.json');
-      await file.writeAsString(json);
-      await Share.shareXFiles([XFile(file.path)],
-          text: 'Kryvnox VPN Profiles Export');
+      file = File(
+          '${exportDir.path}/kryvnox_profiles_${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(json, flush: true);
+      final result = await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text: 'Kryvnox VPN Profiles Export',
+        ),
+      );
+      if (result.status == ShareResultStatus.dismissed) {
+        try {
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Export failed: $e')));
+      try {
+        if (file != null && await file.exists()) await file.delete();
+      } catch (_) {}
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Export failed: $e')));
     }
   }
 
@@ -133,7 +167,7 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
         jsonText = await File(file.path!).readAsString();
       } else {
         final bytes = await file.readAsBytes();
-        jsonText = String.fromCharCodes(bytes);
+        jsonText = utf8.decode(bytes);
       }
       final List<dynamic> decoded = jsonDecode(jsonText) as List<dynamic>;
       var imported = 0;
@@ -144,12 +178,14 @@ class _ProfileManagerSheetState extends State<ProfileManagerSheet> {
           imported++;
         } catch (_) {}
       }
+      if (!mounted) return;
       _reload();
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Imported $imported profile(s)')));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import failed: $e')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Import failed: $e')));
     }
   }
 
