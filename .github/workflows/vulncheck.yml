@@ -38,13 +38,13 @@ jobs:
         run: |
           go mod tidy
           go build ./...
-          go build -o kryvnox-daemon.exe .
+          go build -tags "with_gvisor with_quic with_utls with_acme with_clash_api with_wireguard with_dhcp" -o kryvnox_daemon.exe .
 
       - name: Scan (source mode)
-        run: govulncheck ./...
+        run: govulncheck -tags "with_gvisor with_quic with_utls with_acme with_clash_api with_wireguard with_dhcp" ./...
 
       - name: Scan (binary mode - authoritative)
-        run: govulncheck -mode binary ./kryvnox-daemon.exe
+        run: govulncheck -mode binary ./kryvnox_daemon.exe
 
       - name: Upload scan result
         if: always()
