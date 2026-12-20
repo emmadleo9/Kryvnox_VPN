@@ -137,7 +137,6 @@ class _ConnectScreenState extends State<ConnectScreen> {
     if (mounted) setState(() => _connectedDuration = Duration.zero);
   }
 
-  String _stateText = 'Disconnected';
   bool _connected = false;
   bool _busy = true;
   _ConnectionMode _connectionMode = _ConnectionMode.automatic;
@@ -220,7 +219,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       IpService.tunnelUp = connected;
       setState(() {
         _connected = connected;
-        _stateText = connected ? 'Connected' : 'Disconnected';
+        
         _busy = false;
         if (connected) {
           if (_connectionMode != _ConnectionMode.manual) {
@@ -635,7 +634,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       setState(
           () => _statusDetail = 'Connection lost — tap Connect to restore');
       _connected = false;
-      _stateText = 'Disconnected';
+      
       _ip = 'Offline';
       _country = '--';
       _city = '--';
@@ -658,7 +657,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (!mounted) return;
         setState(() {
           _connected = false;
-          _stateText = 'Disconnected';
+          
           _statusDetail = 'Reconnection failed — tap Connect to restore';
           _ip = 'Offline';
           _country = '--';
@@ -669,7 +668,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       if (!mounted) return;
       setState(() {
         _connected = false;
-        _stateText = 'Disconnected';
+        
         _statusDetail = 'Reconnection error: $e';
         _ip = 'Offline';
         _country = '--';
@@ -802,7 +801,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _ip = 'Offline';
     _country = '--';
     _city = '--';
-    _stateText = _connected ? 'Connected' : 'Disconnected';
+    
     _busy = false;
     _autoState = _connected ? _AutoState.connected : _poolReadyState;
   }
@@ -813,16 +812,13 @@ class _ConnectScreenState extends State<ConnectScreen> {
     _autoState = state;
     if (status != null) _statusDetail = status;
     switch (state) {
-      case _AutoState.connecting:
-        _stateText = 'Connecting';
-      case _AutoState.connected:
-        _stateText = 'Connected';
       case _AutoState.idle:
-      case _AutoState.ready:
-      case _AutoState.error:
-        if (!_connected) _stateText = 'Disconnected';
       case _AutoState.fetching:
       case _AutoState.testing:
+      case _AutoState.ready:
+      case _AutoState.connecting:
+      case _AutoState.connected:
+      case _AutoState.error:
         break;
     }
   }
@@ -1126,7 +1122,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (!mounted) return true;
         setState(() {
           _autoState = _AutoState.connected;
-          _stateText = 'Connected';
+          
           if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
             _ip = 'Connected';
           }
@@ -1205,7 +1201,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         if (!mounted) return;
         setState(() {
           _autoState = _AutoState.connected;
-          _stateText = 'Connected';
+          
           if (_ip == 'Offline' || _ip == 'Checking…' || _ip.isEmpty) {
             _ip = 'Connected';
           }
@@ -1500,7 +1496,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
               _country = wgConfig.country;
               _statusDetail = 'WireGuard 1-hop connected';
               _autoState = _AutoState.connected;
-              _stateText = 'Connected';
+              
             });
             return;
           }
@@ -1544,7 +1540,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
                 _autoState = _AutoState.connected;
-                _stateText = 'Connected';
+                
               });
               return;
             }
@@ -1592,7 +1588,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 _country = wgConfig.country;
                 _statusDetail = 'WireGuard 1-hop connected';
                 _autoState = _AutoState.connected;
-                _stateText = 'Connected';
+                
               });
               return;
             }
@@ -1682,7 +1678,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _statusDetail =
                 'Route established; individual hop health and server trust are unverified.';
             _autoState = _AutoState.connected;
-            _stateText = 'Connected';
+            
           });
           return;
         }
@@ -1725,8 +1721,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _busy = false;
           if (_autoState == _AutoState.connecting) {
-            _autoState = _connected ? _AutoState.connected : _poolReadyState;
-            if (!_connected) _stateText = 'Disconnected';
+            _autoState = _connected ? _AutoState.connected : _poolReadyState; 
           }
         });
         // Restore the real IP on the card when not connected.
@@ -1870,7 +1865,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             _city = egress['city'] ?? '-';
             _statusDetail = '3-hop route established; hop health unverified.';
             _autoState = _AutoState.connected;
-            _stateText = 'Connected';
+            
           });
           return;
         }
@@ -1903,8 +1898,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
         setState(() {
           _busy = false;
           if (_autoState == _AutoState.connecting) {
-            _autoState = _connected ? _AutoState.connected : _poolReadyState;
-            if (!_connected) _stateText = 'Disconnected';
+            _autoState = _connected ? _AutoState.connected : _poolReadyState; 
           }
         });
       }
@@ -2944,7 +2938,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
       _poolStatus = '';
       _selectedPoolProtocol = null;
       _connected = false;
-      _stateText = 'Disconnected';
+      
       _wgController.clear();
       _ovpnController.clear();
       _hop1Controller.clear();
