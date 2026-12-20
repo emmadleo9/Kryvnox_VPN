@@ -10,9 +10,7 @@ import java.io.FileReader;
 import java.nio.charset.StandardCharsets;
 
 import javax.crypto.Cipher;
-import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
@@ -122,8 +120,17 @@ public final class BootAutoConnect {
 
     private static final String KS_ALIAS = "kryvnox_boot_keystore";
 
-    /** Creates (once) the non-exportable Keystore wrapping key. */
+    /** Returns (creating once) the non-exportable Keystore wrapping key. */
     private static javax.crypto.SecretKey keystoreKey() throws Exception {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (ks.containsAlias(KS_ALIAS)) {
+            java.security.Key existing = ks.getKey(KS_ALIAS, null);
+            if (existing instanceof javax.crypto.SecretKey) {
+                return (javax.crypto.SecretKey) existing;
+            }
+        }
+
         android.security.keystore.KeyGenParameterSpec spec =
                 new android.security.keystore.KeyGenParameterSpec.Builder(
                         KS_ALIAS,
@@ -138,19 +145,16 @@ public final class BootAutoConnect {
                 android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
                 "AndroidKeyStore");
         kg.init(spec);
-        // generateKey returns null for AndroidKeyStore; the key stays inside.
-        kg.generateKey();
-        javax.crypto.SecretKey key = null;
-        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
+        // generateKey returns null on some AndroidKeyStore versions; reload it.
+        javax.crypto.SecretKey generated = kg.generateKey();
+        if (generated != null) {
+            return generated;
+        }
         java.security.Key k = ks.getKey(KS_ALIAS, null);
         if (k instanceof javax.crypto.SecretKey) {
-            key = (javax.crypto.SecretKey) k;
+            return (javax.crypto.SecretKey) k;
         }
-        if (key == null) {
-            throw new IllegalStateException("Keystore key unavailable");
-        }
-        return key;
+        throw new IllegalStateException("Keystore key unavailable");
     }
 
     /** Randomized GCM wrap: output = iv(12) || ct+tag. */
