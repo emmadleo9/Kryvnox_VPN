@@ -44,5 +44,14 @@
   "warningBanner": "Banner de aviso",
   "connectSelectedVpn": "Conectar VPN seleccionada",
   "autoPickBestServer": "Auto-seleccionar mejor servidor",
-  "exportCrashLogs": "Exportar logs de crash"
+  "exportCrashLogs": "Exportar logs de crash",
+  "stickyIpSubtitle": "Mantener la misma IP de salida durante 30 minutos para que las sesiones de banca y WhatsApp sobrevivan a la rotacion.",
+  "dohSubtitle2": "El DNS de WireGuard sigue controlado por su configuracion",
+  "trustedAppsExplanation": "Nombres de paquete que siempre se enrutan fuera de la VPN, independientes de las reglas de bypass/only.",
+  "trustedAppsHeader": "Apps de confianza (siempre fuera de la VPN)",
+  "darkModeText": "Modo oscuro",
+  "blockIpv6Subtitle2": "El trafico IPv6 se bloquea cuando la VPN esta activa",
+  "darkModeSubtitle": "Tema claro disponible para leer de dia",
+  "killSwitchSubtitle2": "Bloquea todo el trafico de red si la VPN se desconecta",
+  "forceHttpsSubtitle": "Obtener configs del pool publico solo por fuentes HTTPS."
 }

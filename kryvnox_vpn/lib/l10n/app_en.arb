@@ -44,5 +44,14 @@
   "warningBanner": "Warning Banner",
   "connectSelectedVpn": "Connect Selected VPN",
   "autoPickBestServer": "Auto-pick best server",
-  "exportCrashLogs": "Export crash logs"
+  "exportCrashLogs": "Export crash logs",
+  "darkModeText": "Dark mode",
+  "darkModeSubtitle": "Light theme available for daylight reading",
+  "stickyIpSubtitle": "Keep the same egress IP for 30 minutes so banking and WhatsApp sessions survive rotation.",
+  "trustedAppsHeader": "Trusted Apps (always bypass VPN)",
+  "trustedAppsExplanation": "Package names that always route outside the VPN, separate from split-tunnel bypass/only rules.",
+  "killSwitchSubtitle2": "Blocks all network traffic if the VPN disconnects",
+  "dohSubtitle2": "WireGuard DNS remains controlled by its config",
+  "blockIpv6Subtitle2": "IPv6 traffic is blocked when the VPN is active",
+  "forceHttpsSubtitle": "Fetch public pool configs only over HTTPS sources."
 }
