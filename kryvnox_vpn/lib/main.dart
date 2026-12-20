@@ -25,7 +25,7 @@ import 'theme.dart';
 import 'widgets/qr_import_sheet.dart';
 import 'widgets/pool_debug_sheet.dart';
 import 'widgets/profile_manager_sheet.dart';
-import 'widgets/split_tunnel_sheet.dart';
+import 'widgets/settings_sheet.dart';
 import 'widgets/traffic_stats_sheet.dart';
 import 'widgets/leak_test_sheet.dart';
 import 'widgets/traffic_graph.dart';
@@ -2254,8 +2254,8 @@ class _ConnectScreenState extends State<ConnectScreen> {
         height: MediaQuery.of(context).size.height * 0.85,
         child: SettingsSheet(
           onBootBundleChanged: _syncBootBundle,
-          onRunLeakTest: _runLeakTest,
-          onExportCrashLogs: _exportCrashLogs,
+          onRunLeakTest: () async => _runLeakTest(),
+          onExportCrashLogs: () async => _exportCrashLogs(),
           onRotateKeys: _confirmRotateKeys,
           onCleanMemory: _cleanMemory,
           onClearData: _confirmClearData,
