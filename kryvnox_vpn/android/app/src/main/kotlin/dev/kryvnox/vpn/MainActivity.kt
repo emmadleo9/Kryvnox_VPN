@@ -244,6 +244,9 @@ class MainActivity : FlutterActivity() {
             result.success(true)
             return
         }
+        // Complete any superseded permission request so Flutter's caller
+        // doesn't hang forever waiting on a dropped MethodChannel.Result.
+        pendingResult?.error("VPN_PERMISSION_CANCELLED", "Superseded by a new prepare request", null)
         pendingResult = result
         startActivityForResult(intent, VPN_PERMISSION_REQUEST)
     }
@@ -368,5 +371,11 @@ class MainActivity : FlutterActivity() {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        pendingResult?.error("ACTIVITY_DESTROYED", "Activity destroyed before VPN permission completed", null)
+        pendingResult = null
+        super.onDestroy()
     }
 }
