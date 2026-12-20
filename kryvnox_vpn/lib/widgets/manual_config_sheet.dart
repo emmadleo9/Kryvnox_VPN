@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../models/app_profile.dart';
-import '../models/vpn_config.dart';
 import '../services/storage_service.dart';
 import 'qr_import_sheet.dart';
 

@@ -167,7 +167,7 @@ class _SplitTunnelSheetState extends State<_SplitTunnelSheet> {
                   FilledButton(
                     onPressed: () async {
                       await _apply();
-                      if (!mounted) return;
+                      if (!context.mounted) return;
                       Navigator.pop(context);
                     },
                     style: FilledButton.styleFrom(backgroundColor: _cyan),
