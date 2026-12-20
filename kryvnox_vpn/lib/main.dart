@@ -3661,12 +3661,12 @@ class _ConnectScreenState extends State<ConnectScreen> {
     final city = (_city.isNotEmpty && _city != '-' && _city != '--')
         ? ' - $_city'
         : '';
-    return '\$_country$city';
+    return '$_country$city';
   }
 
   String _todayDisplay(int todayRx, int todayTx) {
     if (todayRx == 0 && todayTx == 0) return '0 KB / 0 KB';
-    return '\${_fmtBytes(todayRx)} / \${_fmtBytes(todayTx)}';
+    return '${_fmtBytes(todayRx)} / ${_fmtBytes(todayTx)}';
   }
 
   double _graphScale() {
@@ -3682,16 +3682,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           SizedBox(
-            width: 56,
+            width: 72,
             child: Text(label,
                 style: const TextStyle(
-                    fontSize: 11, color: Color(0xFF9AA0A6))),
+                    fontSize: 12, color: const Color(0xFFAAAAAA))),
           ),
           Expanded(
             child: Text(value,
                 style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
                     color: valueColor ?? Colors.white,
                     fontFamily: monospace ? 'monospace' : null),
                 overflow: TextOverflow.ellipsis),
@@ -3940,12 +3940,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
   Widget _serverRow(VpnConfig config) {
     final selected = _selectedPoolConfig?.id == config.id;
     final pingColor = config.pingMs == 0
-        ? Colors.white54
+        ? const Color(0xFFAAAAAA)
         : config.pingMs < 100
             ? Colors.green
             : config.pingMs < 300
                 ? Colors.orange
                 : Colors.red;
+    final pingText = config.pingMs == 0 ? '-- ms' : '${config.pingMs}ms';
+    final country = config.country == '-' ? '--' : config.country.toUpperCase();
+    final protocol = config.protocol.toUpperCase();
 
     return InkWell(
       onTap: () async {
@@ -3966,48 +3969,16 @@ class _ConnectScreenState extends State<ConnectScreen> {
         ),
         child: Row(
           children: [
-            Text(_countryFlag(config.country),
-                style: const TextStyle(fontSize: 16)),
-            const SizedBox(width: 8),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        config.name.length > 25
-                            ? '${config.name.substring(0, 25)}â€¦'
-                            : config.name,
-                        style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white),
-                      ),
-                      if (config.pingMs > 0) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: pingColor.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            '${config.pingMs}ms',
-                            style: TextStyle(fontSize: 10, color: pingColor),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${config.protocol.toUpperCase()} Â· ${config.country.toUpperCase()}',
-                    style: const TextStyle(
-                        fontSize: 10, color: Color(0xFF9AA0A6)),
-                  ),
-                ],
+              child: Text(
+                '$country - $protocol - $pingText',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: selected ? Colors.white : const Color(0xFFAAAAAA),
+                ),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
               ),
             ),
             if (selected)
@@ -4015,7 +3986,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             IconButton(
               tooltip: 'Copy config',
               icon: const Icon(Icons.copy,
-                  color: Color(0xFF9AA0A6), size: 16),
+                  color: Color(0xFFAAAAAA), size: 18),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: config.rawConfig));
                 if (!mounted) return;
